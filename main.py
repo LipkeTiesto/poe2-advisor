@@ -1,0 +1,114 @@
+"""Entry point for PoE2 Advisor (WebView2 desktop app)."""
+from __future__ import annotations
+
+import ctypes
+import sys
+import threading
+import time
+from pathlib import Path
+
+from poe2advisor import config
+from poe2advisor.app_api import Bridge
+
+
+def _resource_path(rel: str) -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        base = Path(sys._MEIPASS)
+    else:
+        base = Path(__file__).resolve().parent
+    return base / rel
+
+
+def _apply_win32_chrome(title: str, icon_path: Path) -> None:
+    """Apply Windows 11 rounded corners, dark border, and custom window/taskbar icon."""
+    try:
+        user32 = ctypes.windll.user32
+        dwmapi = ctypes.windll.dwmapi
+
+        hwnd = 0
+        for _ in range(30):
+            hwnd = user32.FindWindowW(None, title)
+            if hwnd:
+                break
+            time.sleep(0.1)
+        if not hwnd:
+            return
+
+        # DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+        dark = ctypes.c_int(1)
+        dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(dark), ctypes.sizeof(dark))
+
+        # DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2
+        corner = ctypes.c_int(2)
+        dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(corner), ctypes.sizeof(corner))
+
+        # DWMWA_BORDER_COLOR = 34, BGR for #2c3240 -> 0x0040322C
+        border_col = ctypes.c_int(0x0040322C)
+        dwmapi.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(border_col), ctypes.sizeof(border_col))
+
+        # Set small & big icons from icon.ico (IMAGE_ICON=1, LR_LOADFROMFILE=0x10)
+        if icon_path.exists():
+            ico_str = str(icon_path)
+            WM_SETICON = 0x0080
+            h_small = user32.LoadImageW(None, ico_str, 1, 16, 16, 0x0010)
+            h_big = user32.LoadImageW(None, ico_str, 1, 32, 32, 0x0010)
+            if h_small:
+                user32.SendMessageW(hwnd, WM_SETICON, 0, h_small)
+            if h_big:
+                user32.SendMessageW(hwnd, WM_SETICON, 1, h_big)
+    except Exception:
+        pass
+
+
+def main() -> None:
+    index_path = _resource_path("poe2advisor/web/index.html")
+    web_icon = _resource_path("poe2advisor/web/icon.png")
+    ico_path = _resource_path("assets/icon.ico")
+    settings = config.load()
+    bridge = Bridge(settings)
+
+    if "--smoke-test" in sys.argv:
+        assert index_path.exists(), f"Missing UI file: {index_path}"
+        assert web_icon.exists(), f"Missing web icon: {web_icon}"
+        assert ico_path.exists(), f"Missing exe icon: {ico_path}"
+        state = bridge.get_init_state()
+        assert "settings" in state and "manual" in state
+        print("SMOKE OK")
+        return
+
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PoE2Advisor.App.v02")
+    except Exception:
+        pass
+
+    import webview
+
+    title = "PoE2 Порадник" if settings.language == "uk" else "PoE2 Advisor"
+    win = webview.create_window(
+        title,
+        url=index_path.as_uri(),
+        js_api=bridge,
+        width=1240,
+        height=840,
+        min_size=(960, 640),
+        frameless=True,
+        easy_drag=False,
+        resizable=True,
+        background_color="#0d0f12",
+    )
+    bridge._attach_window(win)
+
+    def on_shown():
+        threading.Thread(target=_apply_win32_chrome, args=(title, ico_path), daemon=True).start()
+
+    def on_closed():
+        bridge._stop_background()
+
+    win.events.shown += on_shown
+    win.events.closed += on_closed
+    bridge._start_background()
+    webview.start(gui="edgechromium")
+
+
+if __name__ == "__main__":
+    main()

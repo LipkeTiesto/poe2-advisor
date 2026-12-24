@@ -1,0 +1,744 @@
+"""pywebview JS bridge connecting the minimalist dark WebView2 UI to Python backend modules."""
+from __future__ import annotations
+
+import base64
+import json
+import threading
+import webbrowser
+from dataclasses import asdict
+
+from . import analysis as analysis_mod
+from . import clipboard, config, i18n, llm, manual, oauth, pob, prompts, trade
+from .compare import Comparison, compare
+from .items import GEAR_SLOTS, STAT_LABELS, extract_stats, parse_game_item
+
+VERDICT_COLOR = {
+    "up": "#34d399",
+    "side": "#fbbf24",
+    "down": "#f87171",
+    "noslot": "#8b93a5",
+    "nobuild": "#8b93a5",
+    "blocked": "#8b93a5",
+}
+
+
+class Bridge:
+    """Exposed to JavaScript via pywebview js_api.
+    All internal attributes and helpers MUST start with '_' so pywebview ignores them.
+    """
+
+    def __init__(self, settings: config.Settings | None = None):
+        self._s = settings or config.load()
+        i18n.set_lang(self._s.language)
+        self._manual = manual.load()
+        self._build: pob.Build | None = None
+        self._analysis: analysis_mod.Analysis | None = None
+        self._source: str = self._s.active_source or "manual"
+        self._chat_history: list[dict] = []
+        self._chat_started_direct: bool = False
+        self._first_direct_q: str = ""
+        self._trade_rows: list[trade.TradeSearch] = []
+        self._last_compare: Comparison | None = None
+        self._capture_mode: bool = False
+        self._leagues: list[str] = [self._s.league] if self._s.league else ["Standard"]
+        self._win = None
+        self._toast = None
+        self._watcher: clipboard.ClipboardWatcher | None = None
+        self._lock = threading.Lock()
+        self._busy_ai: bool = False
+        self._is_max: bool = False
+
+        # Restore manual character analysis on startup if anything was previously captured
+        if self._manual.items or self._manual.stats or self._manual.skills:
+            self._build = manual.to_build(self._manual)
+            self._analysis = analysis_mod.analyze(self._build)
+            self._source = "manual"
+
+    # ------------------------------------------------------------ lifecycle
+    def _attach_window(self, win) -> None:
+        self._win = win
+
+    def _start_background(self) -> None:
+        from .popup import CompareToast
+        self._toast = CompareToast()
+        self._toast.start()
+        self._watcher = clipboard.ClipboardWatcher(self._on_clipboard_change)
+        self._watcher.start()
+        threading.Thread(target=self._load_leagues_bg, daemon=True).start()
+
+    def _stop_background(self) -> None:
+        if self._watcher:
+            self._watcher.stop()
+        if self._toast:
+            self._toast.stop()
+
+    def _emit(self, event_type: str, payload=None) -> None:
+        if not self._win:
+            return
+        msg = json.dumps({"type": event_type, "data": payload}, ensure_ascii=False)
+        try:
+            self._win.evaluate_js(f"window.onAppEvent && window.onAppEvent({msg});")
+        except Exception:
+            pass
+
+    def _load_leagues_bg(self) -> None:
+        names = trade.leagues()
+        if names:
+            self._leagues = names
+            if not self._s.league or self._s.league not in names:
+                pref = next((n for n in names if not n.startswith(("HC", "Hardcore", "SSF", "Standard"))), names[0])
+                self._s.league = pref
+            self._emit("leagues", {"leagues": names, "selected": self._s.league})
+
+    # ------------------------------------------------------------ serializers
+    def _serialize_item(self, it) -> dict | None:
+        if not it:
+            return None
+        return {
+            "rarity": it.rarity,
+            "name": it.name,
+            "base": it.base,
+            "title": it.title,
+            "item_class": it.item_class,
+            "item_level": it.item_level,
+            "properties": dict(it.properties),
+            "implicits": list(it.implicits),
+            "explicits": list(it.explicits),
+            "corrupted": it.corrupted,
+            "stats": extract_stats(it),
+            "text": it.to_text(),
+        }
+
+    def _serialize_manual(self) -> dict:
+        return {
+            "name": self._manual.name,
+            "level": self._manual.level,
+            "class_name": self._manual.class_name,
+            "ascendancy": self._manual.ascendancy,
+            "stats": dict(self._manual.stats),
+            "items": {slot: self._serialize_item(it) for slot, it in self._manual.items.items()},
+            "skills": list(self._manual.skills),
+            "notes": self._manual.notes,
+            "gear_count": sum(1 for s in GEAR_SLOTS if s in self._manual.items),
+            "gear_total": len(GEAR_SLOTS),
+        }
+
+    def _serialize_issues(self, a: analysis_mod.Analysis) -> list[dict]:
+        out = []
+        for i in a.issues:
+            p = dict(i.params)
+            if "res" in p:
+                p["res"] = STAT_LABELS.get(p["res"], p["res"])
+            out.append({
+                "severity": i.severity,
+                "key": i.key,
+                "text": i18n.t("issue_" + i.key, **p),
+            })
+        return out
+
+    def _serialize_analysis(self, a: analysis_mod.Analysis | None) -> dict | None:
+        if not a:
+            return None
+        b = a.build
+        weakest = a.slots[0].slot if a.slots else ""
+        slots_out = []
+        for ss in a.weapons + a.slots:
+            slots_out.append({
+                "slot": ss.slot,
+                "score": None if ss.slot.startswith("Weapon") else round(ss.score, 1),
+                "weakest": ss.slot == weakest and ss.slot in [x.slot for x in a.slots],
+                "blocked_by": "",
+                "item": self._serialize_item(ss.item),
+                "stats": {k: v for k, v in ss.stats.items() if v and k != "total_ele_res"},
+            })
+        for bslot, reason in a.blocked_slots.items():
+            slots_out.append({
+                "slot": bslot,
+                "score": None,
+                "weakest": False,
+                "blocked_by": reason,
+                "item": None,
+                "stats": {},
+            })
+        skills_out = []
+        main = b.main_skill
+        for g in b.skills:
+            if not g.gems:
+                continue
+            skills_out.append({
+                "is_main": g is main,
+                "enabled": g.enabled,
+                "slot": g.slot,
+                "active": [{"name": x.name, "level": x.level, "quality": x.quality} for x in g.active],
+                "supports": [{"name": x.name, "level": x.level, "quality": x.quality} for x in g.supports],
+            })
+        tree_out = None
+        if a.tree_info:
+            ti = a.tree_info
+            tree_out = {
+                "allocated": len(b.nodes),
+                "small": ti["small"],
+                "jewels": ti["jewel"],
+                "keystones": [{"name": n.name, "stats": n.stats} for n in ti["keystone"]],
+                "ascendancy": [{"name": n.name, "stats": n.stats} for n in ti["ascendancy"]],
+                "notables": [{"name": n.name, "stats": n.stats} for n in ti["notable"]],
+                "nearby": [{"dist": d, "name": n.name, "stats": n.stats} for d, n in a.nearby[:24]],
+            }
+        stats_map = {}
+        for k in (
+            "Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved",
+            "CombinedDPS", "TotalDPS", "FullDPS", "TotalEHP", "Armour", "Evasion",
+            "EvadeChance", "EffectiveBlockChance", "Str", "Dex", "Int",
+            "ReqStr", "ReqDex", "ReqInt", "EffectiveMovementSpeedMod",
+        ):
+            if k in b.stats:
+                try:
+                    stats_map[k] = float(b.stats[k])
+                except (TypeError, ValueError):
+                    pass
+        return {
+            "source": self._source,
+            "level": b.level,
+            "class_name": b.class_name,
+            "ascendancy": b.ascendancy,
+            "es_based": a.es_based,
+            "ci": a.ci,
+            "blocked_slots": dict(a.blocked_slots),
+            "keystones": list(a.keystones),
+            "res": dict(a.res),
+            "stats": stats_map,
+            "issues": self._serialize_issues(a),
+            "slots": slots_out,
+            "skills": skills_out,
+            "tree": tree_out,
+            "notes": b.notes,
+        }
+
+    def _serialize_comparison(self, c: Comparison) -> dict:
+        if c.verdict == "blocked":
+            verdict_text = i18n.t("verdict_blocked", reason=c.blocked_reason)
+        else:
+            verdict_text = i18n.t("verdict_" + c.verdict)
+        return {
+            "new": self._serialize_item(c.new),
+            "current": self._serialize_item(c.current),
+            "slot": c.slot,
+            "verdict": c.verdict,
+            "verdict_text": verdict_text,
+            "verdict_color": VERDICT_COLOR.get(c.verdict, "#8b93a5"),
+            "blocked_reason": c.blocked_reason,
+            "delta_score": round(c.delta_score, 1),
+            "diff": [
+                {"key": k, "label": STAT_LABELS.get(k, k), "new": n, "cur": o, "delta": d}
+                for k, n, o, d in c.diff
+            ],
+        }
+
+    def _serialize_trade(self) -> list[dict]:
+        rows = []
+        for s in self._trade_rows:
+            what = ", ".join(f"{STAT_LABELS.get(lbl, lbl)}{f' ≥{mn:g}' if mn else ''}" for _sid, lbl, mn in s.stats)
+            rows.append({
+                "slot": s.slot,
+                "what": what,
+                "total": s.total if s.url else None,
+                "price": s.price_text if s.url else "…",
+                "source": "AI" if s.source == "ai" else "rules",
+                "url": s.url,
+                "error": s.error,
+            })
+        return rows
+
+    def _serialize_settings(self) -> dict:
+        return {
+            "language": self._s.language,
+            "provider": self._s.provider,
+            "api_keys": dict(self._s.api_keys),
+            "models": dict(self._s.models),
+            "ollama_url": self._s.ollama_url,
+            "league": self._s.league,
+            "budget_amount": self._s.budget_amount,
+            "budget_currency": self._s.budget_currency,
+            "watch_clipboard": self._s.watch_clipboard,
+            "show_popup": self._s.show_popup,
+            "last_pob_code": self._s.last_pob_code,
+            "active_source": self._source,
+            "oauth_client_id": self._s.oauth_client_id,
+            "oauth_contact_email": self._s.oauth_contact_email,
+            "oauth_signed_in": bool(self._s.oauth_access_token),
+            "oauth_last_character": self._s.oauth_last_character,
+            "providers": [{"id": p, "name": llm.PROVIDER_NAMES[p]} for p in llm.PROVIDERS],
+            "default_models": dict(config.DEFAULT_MODELS),
+            "has_api_key": bool(self._s.provider == "ollama" or self._s.api_key),
+        }
+
+    def _set_active_build(self, b: pob.Build, source: str) -> dict:
+        self._build = b
+        self._source = source
+        self._s.active_source = source
+        self._analysis = analysis_mod.analyze(b)
+        self._chat_history = []
+        self._chat_started_direct = False
+        self._first_direct_q = ""
+        config.save(self._s)
+        return self._serialize_analysis(self._analysis)
+
+    def _on_clipboard_change(self, text: str) -> None:
+        if not text:
+            return
+        if self._capture_mode:
+            res = manual.add_clipboard_item(self._manual, text)
+            if res:
+                slot, it = res
+                manual.save(self._manual)
+                data = self._set_active_build(manual.to_build(self._manual), "manual")
+                self._emit("manual_captured", {
+                    "slot": slot,
+                    "title": it.title,
+                    "manual": self._serialize_manual(),
+                    "analysis": data,
+                })
+                if self._toast and self._s.show_popup:
+                    label = f"✓ {slot}: {it.title}" if self._s.language == "uk" else f"✓ {slot}: {it.title}"
+                    sub = "Додано до персонажа" if self._s.language == "uk" else "Added to character"
+                    self._toast.show_message(label, sub, "#34d399", 2600)
+                return
+        if not self._s.watch_clipboard:
+            return
+        it = parse_game_item(text)
+        if not it:
+            return
+        c = compare(it, self._analysis)
+        self._last_compare = c
+        sc = self._serialize_comparison(c)
+        self._emit("clipboard_compare", sc)
+        if self._toast and self._s.show_popup:
+            rows = [(r["label"], f"{r['delta']:+g}", "#34d399" if r["delta"] > 0 else "#f87171" if r["delta"] < 0 else "#8b93a5")
+                    for r in sc["diff"]]
+            self._toast.show_comparison(it.title, c.slot, sc["verdict_text"], sc["verdict_color"], rows)
+
+    # ------------------------------------------------------------ JS API
+    def get_init_state(self) -> dict:
+        return {
+            "settings": self._serialize_settings(),
+            "leagues": list(self._leagues),
+            "manual": self._serialize_manual(),
+            "analysis": self._serialize_analysis(self._analysis),
+            "trade": self._serialize_trade(),
+            "capture_mode": self._capture_mode,
+            "oauth_email_template": oauth.ggg_email_template(self._s.oauth_contact_email),
+        }
+
+    def save_settings(self, data: dict) -> dict:
+        if "language" in data and data["language"] in ("uk", "en"):
+            self._s.language = data["language"]
+            i18n.set_lang(self._s.language)
+        if "provider" in data and data["provider"] in llm.PROVIDERS:
+            self._s.provider = data["provider"]
+        if isinstance(data.get("api_keys"), dict):
+            self._s.api_keys = {k: str(v).strip() for k, v in data["api_keys"].items()}
+        if isinstance(data.get("models"), dict):
+            merged = dict(config.DEFAULT_MODELS)
+            merged.update({k: str(v).strip() for k, v in data["models"].items() if str(v).strip()})
+            self._s.models = merged
+        if "ollama_url" in data:
+            self._s.ollama_url = str(data["ollama_url"]).strip() or "http://localhost:11434"
+        if "watch_clipboard" in data:
+            self._s.watch_clipboard = bool(data["watch_clipboard"])
+        if "show_popup" in data:
+            self._s.show_popup = bool(data["show_popup"])
+        if "oauth_client_id" in data:
+            self._s.oauth_client_id = str(data["oauth_client_id"]).strip()
+        if "oauth_contact_email" in data:
+            self._s.oauth_contact_email = str(data["oauth_contact_email"]).strip()
+        if "league" in data and data["league"]:
+            self._s.league = str(data["league"])
+        if "budget_amount" in data:
+            try:
+                self._s.budget_amount = max(0.1, float(data["budget_amount"]))
+            except (TypeError, ValueError):
+                pass
+        if "budget_currency" in data and data["budget_currency"] in ("exalted", "divine", "chaos"):
+            self._s.budget_currency = data["budget_currency"]
+        config.save(self._s)
+        return {
+            "ok": True,
+            "settings": self._serialize_settings(),
+            "analysis": self._serialize_analysis(self._analysis),
+            "oauth_email_template": oauth.ggg_email_template(self._s.oauth_contact_email),
+        }
+
+    def list_models(self, provider: str, key: str, ollama_url: str = "") -> dict:
+        try:
+            models = llm.list_models(provider, key.strip(), ollama_url.strip())
+            return {"ok": True, "models": models}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def test_llm(self, provider: str, key: str, model: str, ollama_url: str = "") -> dict:
+        try:
+            tmp = config.Settings(
+                provider=provider,
+                api_keys={provider: key.strip()},
+                models={provider: model.strip()},
+                ollama_url=ollama_url.strip() or "http://localhost:11434",
+            )
+            reply = llm.chat(tmp, "Reply with one word.", [{"role": "user", "content": "Say OK"}], timeout=25)
+            return {"ok": True, "reply": reply[:200]}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def set_capture_mode(self, enabled: bool) -> dict:
+        self._capture_mode = bool(enabled)
+        return {"ok": True, "capture_mode": self._capture_mode}
+
+    def paste_manual_item(self, text: str = "", slot: str | None = None) -> dict:
+        src = text or clipboard.get_clipboard_text()
+        if not src:
+            return {"ok": False, "error": i18n.t("compare_not_item")}
+        res = manual.add_clipboard_item(self._manual, src, preferred_slot=slot)
+        if not res:
+            return {"ok": False, "error": i18n.t("compare_not_item")}
+        assigned_slot, it = res
+        manual.save(self._manual)
+        a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
+        return {
+            "ok": True,
+            "slot": assigned_slot,
+            "title": it.title,
+            "manual": self._serialize_manual(),
+            "analysis": a_dict,
+        }
+
+    def remove_manual_item(self, slot: str) -> dict:
+        self._manual.items.pop(slot, None)
+        manual.save(self._manual)
+        a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
+        return {"ok": True, "manual": self._serialize_manual(), "analysis": a_dict}
+
+    def remove_manual_skill(self, index: int) -> dict:
+        if 0 <= int(index) < len(self._manual.skills):
+            self._manual.skills.pop(int(index))
+            manual.save(self._manual)
+            a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
+            return {"ok": True, "manual": self._serialize_manual(), "analysis": a_dict}
+        return {"ok": False, "error": "Invalid skill index"}
+
+    def clear_manual(self) -> dict:
+        self._manual = manual.ManualCharacter()
+        manual.save(self._manual)
+        if self._source == "manual":
+            self._build = None
+            self._analysis = None
+        return {"ok": True, "manual": self._serialize_manual(), "analysis": self._serialize_analysis(self._analysis)}
+
+    def update_manual_meta(self, meta: dict) -> dict:
+        if "name" in meta:
+            self._manual.name = str(meta["name"]).strip()
+        if "class_name" in meta:
+            self._manual.class_name = str(meta["class_name"]).strip()
+        if "ascendancy" in meta:
+            self._manual.ascendancy = str(meta["ascendancy"]).strip()
+        if "level" in meta:
+            try:
+                self._manual.level = max(1, int(meta["level"] or 1))
+            except (TypeError, ValueError):
+                pass
+        if isinstance(meta.get("stats"), dict):
+            for k in manual.STAT_KEYS:
+                if k in meta["stats"]:
+                    val = meta["stats"][k]
+                    if val is None or str(val).strip() == "":
+                        self._manual.stats.pop(k, None)
+                    else:
+                        try:
+                            num = float(str(val).replace(",", "."))
+                            self._manual.stats[k] = int(num) if num.is_integer() else num
+                        except ValueError:
+                            pass
+        manual.save(self._manual)
+        a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
+        return {"ok": True, "manual": self._serialize_manual(), "analysis": a_dict}
+
+    def _run_screenshot_extraction(self, mime: str, b64: str) -> dict:
+        if self._s.provider != "ollama" and not self._s.api_key:
+            return {"ok": False, "error": i18n.t("ai_no_key")}
+        try:
+            extracted = manual.extract_from_screenshot(self._s, b64, mime)
+            updated = manual.merge_extracted(self._manual, extracted)
+            manual.save(self._manual)
+            a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
+            return {
+                "ok": True,
+                "updated": updated,
+                "manual": self._serialize_manual(),
+                "analysis": a_dict,
+            }
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def import_screenshot_clipboard(self) -> dict:
+        img = clipboard.get_clipboard_image_b64()
+        if not img:
+            msg = "У буфері обміну немає зображення." if self._s.language == "uk" else "Clipboard does not contain an image."
+            return {"ok": False, "error": msg}
+        mime, b64 = img
+        return self._run_screenshot_extraction(mime, b64)
+
+    def import_screenshot_data_url(self, data_url: str) -> dict:
+        try:
+            if "," not in data_url:
+                raise ValueError("Invalid image data")
+            header, b64 = data_url.split(",", 1)
+            mime = "image/png"
+            if header.startswith("data:") and ";" in header:
+                mime = header[5:header.index(";")]
+            # Verify valid base64
+            base64.b64decode(b64[:64] + "=" * (-len(b64[:64]) % 4))
+            return self._run_screenshot_extraction(mime, b64)
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def import_pob(self, code: str) -> dict:
+        code = (code or "").strip()
+        if not code:
+            return {"ok": False, "error": i18n.t("err_no_code")}
+        try:
+            b = pob.load(code)
+            self._s.last_pob_code = code
+            a_dict = self._set_active_build(b, "pob")
+            return {"ok": True, "analysis": a_dict}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def oauth_login(self) -> dict:
+        def worker():
+            try:
+                oauth.authorize(self._s)
+                chars = oauth.list_characters(self._s)
+                self._emit("oauth_done", {"ok": True, "characters": chars})
+            except Exception as e:
+                self._emit("oauth_done", {"ok": False, "error": str(e)})
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True, "started": True}
+
+    def oauth_logout(self) -> dict:
+        self._s.oauth_access_token = ""
+        self._s.oauth_refresh_token = ""
+        self._s.oauth_token_expiry = 0.0
+        config.save(self._s)
+        return {"ok": True, "settings": self._serialize_settings()}
+
+    def oauth_list_characters(self) -> dict:
+        try:
+            chars = oauth.list_characters(self._s)
+            return {"ok": True, "characters": chars}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def oauth_import_character(self, name: str) -> dict:
+        try:
+            b = oauth.fetch_character(self._s, name)
+            self._s.oauth_last_character = name
+            a_dict = self._set_active_build(b, "oauth")
+            return {"ok": True, "analysis": a_dict}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def run_analysis(self, budget: float | None = None, currency: str | None = None, league: str | None = None) -> dict:
+        if budget is not None:
+            try:
+                self._s.budget_amount = max(0.1, float(budget))
+            except (TypeError, ValueError):
+                pass
+        if currency in ("exalted", "divine", "chaos"):
+            self._s.budget_currency = currency
+        if league:
+            self._s.league = league
+        config.save(self._s)
+
+        if not self._build:
+            if self._manual.items or self._manual.stats or self._manual.skills:
+                self._set_active_build(manual.to_build(self._manual), "manual")
+            else:
+                msg = "Спершу додай персонажа (Ctrl+C, OAuth або PoB2)." if self._s.language == "uk" else "Import a character first (Ctrl+C, OAuth, or PoB2)."
+                return {"ok": False, "error": msg}
+
+        a = analysis_mod.analyze(self._build)
+        self._analysis = a
+        searches = trade.rule_searches(a)
+        self._trade_rows = list(searches)
+
+        lg = self._s.league or "Standard"
+        b_amt = self._s.budget_amount
+        b_cur = self._s.budget_currency
+        lvl = a.build.level
+
+        def run_trade_bg(items_to_search):
+            for s in items_to_search:
+                trade.run_search(s, lg, lvl, b_amt, b_cur)
+                self._emit("trade_update", self._serialize_trade())
+
+        threading.Thread(target=run_trade_bg, args=(searches,), daemon=True).start()
+
+        ai_started = False
+        if self._s.provider == "ollama" or self._s.api_key:
+            ai_started = True
+            msgs = prompts.analysis_messages(a, b_amt, b_cur, lg)
+            self._chat_history = list(msgs)
+            self._chat_started_direct = False
+            self._first_direct_q = ""
+            sysmsg = prompts.system_prompt(self._s.language)
+            self._busy_ai = True
+
+            def run_ai_bg():
+                try:
+                    reply = llm.chat(self._s, sysmsg, msgs)
+                    md, spec = prompts.extract_trade_json(reply)
+                    self._chat_history.append({"role": "assistant", "content": reply})
+                    self._busy_ai = False
+                    self._emit("ai_done", {"markdown": md, "full_chat": self._build_chat_view()})
+                    if spec:
+                        extra = trade.ai_searches(spec, a)
+                        if extra:
+                            self._trade_rows.extend(extra)
+                            self._emit("trade_update", self._serialize_trade())
+                            run_trade_bg(extra)
+                except Exception as e:
+                    self._busy_ai = False
+                    self._emit("ai_error", {"error": str(e)})
+
+            threading.Thread(target=run_ai_bg, daemon=True).start()
+
+        return {
+            "ok": True,
+            "analysis": self._serialize_analysis(a),
+            "trade": self._serialize_trade(),
+            "ai_started": ai_started,
+        }
+
+    def _build_chat_view(self) -> list[dict]:
+        out = []
+        if self._chat_started_direct and self._first_direct_q:
+            out.append({"role": "user", "content": self._first_direct_q})
+        for m in self._chat_history[1:]:
+            if m["role"] == "assistant":
+                md, _ = prompts.extract_trade_json(m["content"])
+                out.append({"role": "assistant", "content": md})
+            else:
+                out.append({"role": "user", "content": m["content"]})
+        return out
+
+    def send_chat(self, question: str) -> dict:
+        q = (question or "").strip()
+        if not q:
+            return {"ok": False, "error": "Empty question"}
+        if self._s.provider != "ollama" and not self._s.api_key:
+            return {"ok": False, "error": i18n.t("ai_no_key")}
+        if not self._chat_history:
+            if not self._analysis:
+                msg = "Спершу імпортуй персонажа." if self._s.language == "uk" else "Import a character first."
+                return {"ok": False, "error": msg}
+            ctx = prompts.build_context(self._analysis, self._s.budget_amount,
+                                        self._s.budget_currency, self._s.league)
+            self._chat_history = [{"role": "user", "content": f"{ctx}\n\n# Question\n{q}"}]
+            self._chat_started_direct = True
+            self._first_direct_q = q
+        else:
+            self._chat_history.append({"role": "user", "content": q})
+
+        history_copy = list(self._chat_history)
+        sysmsg = prompts.system_prompt(self._s.language)
+        self._busy_ai = True
+
+        def worker():
+            try:
+                reply = llm.chat(self._s, sysmsg, history_copy)
+                self._chat_history.append({"role": "assistant", "content": reply})
+                self._busy_ai = False
+                self._emit("chat_done", {"full_chat": self._build_chat_view()})
+            except Exception as e:
+                self._busy_ai = False
+                self._emit("ai_error", {"error": str(e)})
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True, "full_chat": self._build_chat_view()}
+
+    def compare_clipboard(self) -> dict:
+        txt = clipboard.get_clipboard_text()
+        if not txt:
+            return {"ok": False, "error": i18n.t("compare_not_item")}
+        return self.compare_text(txt)
+
+    def compare_text(self, text: str) -> dict:
+        it = parse_game_item(text or "")
+        if not it:
+            return {"ok": False, "error": i18n.t("compare_not_item")}
+        c = compare(it, self._analysis)
+        self._last_compare = c
+        return {"ok": True, "comparison": self._serialize_comparison(c)}
+
+    def ask_ai_compare(self) -> dict:
+        c = self._last_compare
+        if not c:
+            return {"ok": False, "error": "Nothing to compare"}
+        if self._s.provider != "ollama" and not self._s.api_key:
+            return {"ok": False, "error": i18n.t("ai_no_key")}
+        msgs = prompts.compare_prompt(
+            self._analysis,
+            c.slot,
+            c.new.to_text(),
+            c.current.to_text() if c.current else "",
+            self._s.language,
+        )
+        sysmsg = prompts.system_prompt(self._s.language)
+
+        def worker():
+            try:
+                reply = llm.chat(self._s, sysmsg, msgs)
+                self._emit("compare_ai_done", {"markdown": reply})
+            except Exception as e:
+                self._emit("compare_ai_error", {"error": str(e)})
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True, "started": True}
+
+    def open_url(self, url: str) -> dict:
+        if url and url.startswith(("https://", "http://")):
+            webbrowser.open(url)
+            return {"ok": True}
+        return {"ok": False}
+
+    def copy_text(self, text: str) -> dict:
+        ok = clipboard.set_clipboard_text(str(text))
+        return {"ok": ok}
+
+    # ------------------------------------------------------------ window chrome
+    def win_minimize(self) -> dict:
+        if self._win:
+            try:
+                self._win.minimize()
+            except Exception:
+                pass
+        return {"ok": True}
+
+    def win_toggle_maximize(self) -> dict:
+        if self._win:
+            try:
+                if self._is_max:
+                    self._win.restore()
+                    self._is_max = False
+                else:
+                    self._win.maximize()
+                    self._is_max = True
+            except Exception:
+                pass
+        return {"ok": True, "maximized": self._is_max}
+
+    def win_close(self) -> dict:
+        if self._win:
+            try:
+                self._win.destroy()
+            except Exception:
+                pass
+        return {"ok": True}

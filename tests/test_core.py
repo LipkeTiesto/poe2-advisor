@@ -1,0 +1,559 @@
+"""Automated tests for PoE2 Advisor v0.2 core modules, combo import, OAuth, LLM vision, and Bridge."""
+from __future__ import annotations
+
+import base64
+import tempfile
+import unittest
+import zlib
+from pathlib import Path
+from unittest import mock
+
+from poe2advisor import analysis, app_api, compare, config, i18n, items, llm, manual, oauth, pob, prompts, trade
+
+SAMPLE_XML = """<PathOfBuilding2>
+<Build level="42" className="Warrior" ascendClassName="Titan" mainSocketGroup="1">
+  <PlayerStat stat="Life" value="420"/>
+  <PlayerStat stat="EnergyShield" value="20"/>
+  <PlayerStat stat="Mana" value="210"/>
+  <PlayerStat stat="Spirit" value="60"/>
+  <PlayerStat stat="SpiritUnreserved" value="60"/>
+  <PlayerStat stat="CombinedDPS" value="3450"/>
+  <PlayerStat stat="TotalEHP" value="2500"/>
+  <PlayerStat stat="FireResist" value="45"/>
+  <PlayerStat stat="ColdResist" value="75"/>
+  <PlayerStat stat="LightningResist" value="30"/>
+  <PlayerStat stat="ChaosResist" value="-10"/>
+  <PlayerStat stat="Armour" value="1200"/>
+  <PlayerStat stat="Str" value="80"/>
+  <PlayerStat stat="ReqStr" value="100"/>
+  <PlayerStat stat="Dex" value="40"/>
+  <PlayerStat stat="Int" value="30"/>
+</Build>
+<Tree activeSpec="1"><Spec treeVersion="1_0" nodes="4,11578"/></Tree>
+<Skills activeSkillSet="1"><SkillSet id="1">
+  <Skill enabled="true" slot="">
+    <Gem nameSpec="Rolling Slam" skillId="RollingSlamPlayer" gemId="Metadata/Items/Gems/SkillGemRollingSlam" level="11" quality="5" enabled="true"/>
+    <Gem nameSpec="Brutality" skillId="SupportBrutalityPlayer" gemId="Metadata/Items/Gems/SupportGemBrutality" level="1" quality="0" enabled="true"/>
+  </Skill>
+  <Skill enabled="true" slot="">
+    <Gem nameSpec="Leap Slam" skillId="LeapSlamPlayer" gemId="Metadata/Items/Gems/SkillGemLeapSlam" level="8" quality="0" enabled="true"/>
+  </Skill>
+</SkillSet></Skills>
+<Items activeItemSet="1">
+  <Item id="1">Rarity: RARE
+Doom Visor
+Iron Helmet
+Armour: 120
+Item Level: 40
+Implicits: 0
++42 to maximum Life
++18% to Fire Resistance</Item>
+  <Item id="2">Rarity: MAGIC
+Stout Boots
+Rawhide Boots
+Item Level: 35
+Implicits: 0
+10% increased Movement Speed</Item>
+  <Item id="3">Rarity: RARE
+Strong Band
+Ruby Ring
+Item Level: 40
+Implicits: 1
++25% to Fire Resistance
++65 to maximum Life
++30% to Cold Resistance</Item>
+  <Item id="4">Rarity: RARE
+Weak Band
+Iron Ring
+Item Level: 20
+Implicits: 1
+Adds 1 to 4 Physical Damage to Attacks
++15 to maximum Life</Item>
+  <ItemSet id="1">
+    <Slot name="Helmet" itemId="1"/>
+    <Slot name="Boots" itemId="2"/>
+    <Slot name="Ring 1" itemId="3"/>
+    <Slot name="Ring 2" itemId="4"/>
+  </ItemSet>
+</Items>
+<Notes>Test build notes</Notes>
+</PathOfBuilding2>"""
+
+HELM_TEXT = """Item Class: Helmets
+Rarity: Rare
+Brimstone Crown
+Iron Helmet
+--------
+Armour: 185 (augmented)
+--------
+Requirements:
+Level: 40
+Str: 72
+--------
+Item Level: 42
+--------
++12% to Cold Resistance (implicit)
+--------
++10% to Fire Resistance (rune)
+--------
+{ Prefix Modifier "Vigorous" (Tier: 2) }
++68(60-69) to maximum Life
++28% to Fire Resistance
++24% to Lightning Resistance
++12 to Strength
+"""
+
+RING1_TEXT = """Item Class: Rings
+Rarity: Rare
+Ruby Band
+Ruby Ring
+--------
++20% to Fire Resistance (implicit)
+--------
++50 to maximum Life
+"""
+
+RING2_TEXT = """Item Class: Rings
+Rarity: Rare
+Sapphire Band
+Sapphire Ring
+--------
++20% to Cold Resistance (implicit)
+--------
++45 to maximum Life
+"""
+
+SKILL_GEM_TEXT = """Item Class: Skill Gems
+Rarity: Gem
+Rolling Slam
+--------
+Level: 11
+"""
+
+SUPPORT_GEM_TEXT = """Item Class: Support Gems
+Rarity: Gem
+Brutality
+--------
+Level: 1
+"""
+
+
+def _encode_pob(xml_text: str) -> str:
+    return base64.urlsafe_b64encode(zlib.compress(xml_text.encode("utf-8"))).decode("ascii")
+
+
+def _sample_analysis_no_tree() -> analysis.Analysis:
+    b = pob.parse(SAMPLE_XML)
+    b.nodes = []
+    return analysis.analyze(b)
+
+
+class TestPobAndItems(unittest.TestCase):
+    def test_decode_compressed_and_raw(self):
+        code = _encode_pob(SAMPLE_XML)
+        self.assertIn("<PathOfBuilding2>", pob.decode(code))
+        self.assertEqual(pob.decode(SAMPLE_XML), SAMPLE_XML)
+
+    def test_parse_build(self):
+        b = pob.load(_encode_pob(SAMPLE_XML))
+        self.assertEqual(b.level, 42)
+        self.assertEqual(b.ascendancy, "Titan")
+        self.assertEqual([g.name for g in b.skills[0].active], ["Rolling Slam"])
+        self.assertEqual([g.name for g in b.skills[0].supports], ["Brutality"])
+        self.assertIn("Helmet", b.items)
+        self.assertEqual(b.notes, "Test build notes")
+
+    def test_parse_pob_item(self):
+        raw = """Rarity: UNIQUE
+Test Crown
+Iron Helmet
+Armour: 200
+Item Level: 50
+Implicits: 1
++10% to all Elemental Resistances
++55 to maximum Life
+{range:0.5}+(20-30)% to Fire Resistance
+Corrupted"""
+        it = items.parse_pob_item(raw)
+        self.assertEqual(it.rarity, "Unique")
+        self.assertTrue(it.corrupted)
+        st = items.extract_stats(it)
+        self.assertEqual(st["life"], 55)
+        self.assertEqual(st["fire_res"], 10)
+        self.assertEqual(st["base_armour"], 200)
+
+    def test_parse_game_item_with_tags_and_alt_c(self):
+        it = items.parse_game_item(HELM_TEXT)
+        self.assertIsNotNone(it)
+        self.assertEqual(len(it.implicits), 2)
+        st = items.extract_stats(it)
+        self.assertEqual(st["life"], 68)
+        self.assertEqual(st["fire_res"], 38)
+        self.assertEqual(st["cold_res"], 12)
+        self.assertEqual(st["lightning_res"], 24)
+        self.assertEqual(st["total_ele_res"], 74)
+
+    def test_parse_non_item_returns_none(self):
+        self.assertIsNone(items.parse_game_item("just some random clipboard text"))
+
+
+class TestAnalysisAndCompare(unittest.TestCase):
+    def test_detects_key_issues_and_sorts_slots(self):
+        a = _sample_analysis_no_tree()
+        keys = {i.key for i in a.issues}
+        for k in ("res_uncapped", "chaos_negative", "low_pool", "spirit_free",
+                  "attr_missing", "no_supports", "empty_slot", "low_rarity"):
+            self.assertIn(k, keys)
+        scores = [s.score for s in a.slots]
+        self.assertEqual(scores, sorted(scores))
+
+    def test_upgrade_downgrade_and_resist_hole(self):
+        a = _sample_analysis_no_tree()
+        c_up = compare.compare(items.parse_game_item(HELM_TEXT), a)
+        self.assertEqual(c_up.verdict, "up")
+        worse = items.parse_game_item("Item Class: Helmets\nRarity: Magic\nPlain Cap\nIron Helmet\n--------\n+5 to maximum Mana\n")
+        self.assertEqual(compare.compare(worse, a).verdict, "down")
+
+        b = pob.parse(SAMPLE_XML)
+        b.nodes = []
+        b.items["Ring 2"] = b.items["Ring 1"]
+        a2 = analysis.analyze(b)
+        ring = items.parse_game_item("Item Class: Rings\nRarity: Rare\nGlass Band\nIron Ring\n--------\n+120 to maximum Life\n")
+        self.assertEqual(compare.compare(ring, a2).verdict, "down")
+
+    def test_picks_weaker_ring_and_non_gear(self):
+        a = _sample_analysis_no_tree()
+        ring = items.parse_game_item(RING1_TEXT)
+        self.assertEqual(compare.compare(ring, a).slot, "Ring 2")
+        jewel = items.parse_game_item("Item Class: Jewels\nRarity: Rare\nSparkle\nRuby\n--------\n+10% increased Damage\n")
+        self.assertEqual(compare.compare(jewel, a).verdict, "noslot")
+        self.assertEqual(compare.compare(items.parse_game_item(HELM_TEXT), None).verdict, "nobuild")
+
+
+class TestManualImport(unittest.TestCase):
+    def test_capture_auto_slot_ring_alternation_and_gems(self):
+        mc = manual.ManualCharacter(level=40, class_name="Warrior")
+        res1 = manual.add_clipboard_item(mc, HELM_TEXT)
+        self.assertEqual(res1[0], "Helmet")
+        r1 = manual.add_clipboard_item(mc, RING1_TEXT)
+        r2 = manual.add_clipboard_item(mc, RING2_TEXT)
+        self.assertEqual(r1[0], "Ring 1")
+        self.assertEqual(r2[0], "Ring 2")
+        # Next different ring should alternate
+        r3 = manual.add_clipboard_item(mc, "Item Class: Rings\nRarity: Rare\nTopaz Band\nTopaz Ring\n--------\n+20% to Lightning Resistance (implicit)\n")
+        self.assertEqual(r3[0], "Ring 1")
+
+        # Skill + support capture
+        g1 = manual.add_clipboard_item(mc, SKILL_GEM_TEXT)
+        g2 = manual.add_clipboard_item(mc, SUPPORT_GEM_TEXT)
+        self.assertEqual(g1[0], "Skill")
+        self.assertEqual(g2[0], "Skill")
+        self.assertEqual(mc.skills[0]["active"], "Rolling Slam")
+        self.assertEqual(mc.skills[0]["supports"], ["Brutality"])
+
+        b = manual.to_build(mc)
+        self.assertEqual(b.level, 40)
+        self.assertIn("FireResist", b.stats)
+        self.assertEqual(b.skills[0].active[0].name, "Rolling Slam")
+        self.assertEqual(b.skills[0].supports[0].name, "Brutality")
+
+    def test_save_load_roundtrip(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "manual_character.json"
+            with mock.patch.object(config, "manual_profile_path", return_value=p):
+                mc = manual.ManualCharacter(name="Berthold", level=44, class_name="Warrior", stats={"Life": 1100})
+                manual.add_clipboard_item(mc, HELM_TEXT)
+                manual.save(mc)
+                loaded = manual.load()
+                self.assertEqual(loaded.name, "Berthold")
+                self.assertEqual(loaded.level, 44)
+                self.assertEqual(loaded.stats["Life"], 1100)
+                self.assertIn("Helmet", loaded.items)
+
+    def test_extract_from_screenshot_merges_non_null(self):
+        s = config.Settings(provider="gemini", api_keys={"gemini": "fake"})
+        fake_json = """```json
+{"name": "Berthold", "level": 45, "class_name": "Warrior", "ascendancy": "Titan",
+ "stats": {"Life": 1250, "FireResist": "62%", "ColdResist": null, "LightningResist": 75, "ChaosResist": -10},
+ "skills": [{"active": "Rolling Slam", "level": 12, "supports": ["Brutality"]}]}
+```"""
+        mc = manual.ManualCharacter(stats={"ColdResist": 40})
+        with mock.patch.object(llm, "chat", return_value=fake_json):
+            data = manual.extract_from_screenshot(s, "ZmFrZQ==", "image/png")
+        updated = manual.merge_extracted(mc, data)
+        self.assertIn("Life", updated)
+        self.assertEqual(mc.stats["Life"], 1250)
+        self.assertEqual(mc.stats["FireResist"], 62)
+        self.assertEqual(mc.stats["ColdResist"], 40)  # preserved when null in screenshot
+        self.assertEqual(mc.skills[0]["active"], "Rolling Slam")
+
+
+class TestOAuth(unittest.TestCase):
+    def test_parse_ggg_character(self):
+        payload = {
+            "character": {
+                "name": "BertholdRockeater",
+                "class": "Titan",
+                "level": 48,
+                "equipment": [
+                    {
+                        "inventoryId": "Helm",
+                        "frameType": 2,
+                        "name": "Doom Visor",
+                        "typeLine": "Iron Helmet",
+                        "ilvl": 45,
+                        "properties": [{"name": "Armour", "values": [["160", 1]]}],
+                        "implicitMods": ["+10% to [Fire Resistance|Fire Resistance]"],
+                        "explicitMods": ["+70 to maximum Life", "+25% to Cold Resistance"],
+                        "corrupted": False,
+                    }
+                ],
+                "skills": [
+                    {
+                        "typeLine": "Rolling Slam",
+                        "properties": [{"name": "Level", "values": [["11", 0]]}],
+                        "socketedItems": [
+                            {"typeLine": "Brutality", "properties": [{"name": "Level", "values": [["1", 0]]}]}
+                        ],
+                    }
+                ],
+                "passives": {"hashes": [4, 11578], "specialisations": {"set1": [30]}},
+            }
+        }
+        b = oauth.parse_ggg_character(payload)
+        self.assertEqual(b.level, 48)
+        self.assertEqual(b.class_name, "Titan")
+        self.assertIn("Helmet", b.items)
+        self.assertEqual(b.items["Helmet"].rarity, "Rare")
+        self.assertEqual(b.items["Helmet"].implicits[0], "+10% to Fire Resistance")
+        self.assertEqual(b.skills[0].active[0].name, "Rolling Slam")
+        self.assertEqual(b.skills[0].supports[0].name, "Brutality")
+        self.assertEqual(b.nodes, [4, 11578, 30])
+
+    def test_email_template(self):
+        tpl = oauth.ggg_email_template("test@example.com")
+        self.assertIn("oauth@grindinggear.com", tpl)
+        self.assertIn("PKCE", tpl)
+        self.assertIn("test@example.com", tpl)
+
+
+class TestMultimodalLLM(unittest.TestCase):
+    def _mock_resp(self, body):
+        r = mock.MagicMock()
+        r.status_code = 200
+        r.json.return_value = body
+        return r
+
+    def test_image_payload_formats(self):
+        msgs = [{"role": "user", "content": "Read", "images": [("image/png", "QUJD")]}]
+
+        with mock.patch("requests.post", return_value=self._mock_resp(
+            {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}
+        )) as p:
+            llm.chat(config.Settings(provider="gemini", api_keys={"gemini": "k"}), "sys", msgs)
+            parts = p.call_args.kwargs["json"]["contents"][0]["parts"]
+            self.assertEqual(parts[1]["inline_data"]["data"], "QUJD")
+
+        with mock.patch("requests.post", return_value=self._mock_resp(
+            {"choices": [{"message": {"content": "ok"}}]}
+        )) as p:
+            llm.chat(config.Settings(provider="openai", api_keys={"openai": "k"}), "sys", msgs)
+            content = p.call_args.kwargs["json"]["messages"][1]["content"]
+            self.assertEqual(content[1]["type"], "image_url")
+
+        with mock.patch("requests.post", return_value=self._mock_resp(
+            {"content": [{"text": "ok"}]}
+        )) as p:
+            llm.chat(config.Settings(provider="anthropic", api_keys={"anthropic": "k"}), "sys", msgs)
+            content = p.call_args.kwargs["json"]["messages"][0]["content"]
+            self.assertEqual(content[0]["type"], "image")
+
+        with mock.patch("requests.post", return_value=self._mock_resp(
+            {"message": {"content": "ok"}}
+        )) as p:
+            llm.chat(config.Settings(provider="ollama"), "sys", msgs)
+            msg = p.call_args.kwargs["json"]["messages"][1]
+            self.assertEqual(msg["images"], ["QUJD"])
+
+
+class TestPromptsTradeAndBridge(unittest.TestCase):
+    def test_prompts_and_trade(self):
+        a = _sample_analysis_no_tree()
+        ctx = prompts.build_context(a, 20, "exalted", "Standard")
+        self.assertIn("Rolling Slam", ctx)
+        md, spec = prompts.extract_trade_json('Advice\n```json\n{"trade":[{"slot":"Helmet","stats":[{"text":"+# total maximum Life","min":60}]}]}\n```')
+        self.assertNotIn("```json", md)
+        self.assertEqual(len(spec), 1)
+        searches = trade.rule_searches(a, count=3)
+        q = trade.build_query(searches[0], level=42, budget=15, currency="exalted")
+        self.assertEqual(q["query"]["filters"]["trade_filters"]["filters"]["price"]["max"], 15)
+
+    def test_bridge_lifecycle_and_actions(self):
+        i18n.set_lang("uk")
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "manual.json"
+            cfg_p = Path(td) / "config.json"
+            with mock.patch.object(config, "manual_profile_path", return_value=p), \
+                 mock.patch.object(config, "_path", return_value=cfg_p):
+                br = app_api.Bridge(config.Settings(language="uk"))
+                st = br.get_init_state()
+                self.assertIn("settings", st)
+                self.assertIn("oauth_email_template", st)
+                self.assertTrue(br.set_capture_mode(True)["capture_mode"])
+
+                res = br.paste_manual_item(HELM_TEXT)
+                self.assertTrue(res["ok"])
+                self.assertEqual(res["slot"], "Helmet")
+
+                cmp_res = br.compare_text(HELM_TEXT)
+                self.assertTrue(cmp_res["ok"])
+                self.assertEqual(cmp_res["comparison"]["slot"], "Helmet")
+
+                pob_res = br.import_pob(_encode_pob(SAMPLE_XML))
+                self.assertTrue(pob_res["ok"])
+                self.assertEqual(pob_res["analysis"]["source"], "pob")
+
+
+THIEFS_TORMENT_TEXT = """Item Class: Rings
+Rarity: Unique
+Thief's Torment
+Emerald Ring
+--------
++140 to Accuracy Rating (implicit)
+--------
+35% increased Rarity of Items found
++14% to all Elemental Resistances
+Gain 25 Life per Enemy Hit with Attacks
+Gain 15 Mana per Enemy Hit with Attacks
+Can't use other Rings
+50% reduced Duration of Curses on you
+"""
+
+BRINGER_OF_RAIN_TEXT = """Item Class: Helmets
+Rarity: Unique
+The Bringer of Rain
+Iron Helmet
+--------
+Armour: 420
+--------
+Can't use Body Armour
+You can wield Two-Handed Axes, Maces and Swords in one hand
+"""
+
+QUARTERSTAFF_TEXT = """Item Class: Quarterstaves
+Rarity: Rare
+Storm Stick
+Quarterstaff
+--------
+Physical Damage: 50-90
+"""
+
+BOW_TEXT = """Item Class: Bows
+Rarity: Rare
+Wind Bow
+Shortbow
+--------
+Physical Damage: 30-55
+"""
+
+TWO_HAND_MACE_TEXT = """Item Class: Two Hand Maces
+Rarity: Rare
+Crusher
+Great Maul
+--------
+Physical Damage: 80-120
+"""
+
+
+class TestSlotBlockingAndKeystones(unittest.TestCase):
+    def test_thiefs_torment_blocks_ring2_everywhere(self):
+        mc = manual.ManualCharacter(level=45, class_name="Mercenary")
+        # Equip two normal rings first, then Thief's Torment replaces Ring 2 and clears the other
+        manual.add_clipboard_item(mc, RING1_TEXT)
+        manual.add_clipboard_item(mc, RING2_TEXT)
+        manual.add_clipboard_item(mc, THIEFS_TORMENT_TEXT)
+        self.assertEqual(len([s for s in ("Ring 1", "Ring 2") if s in mc.items]), 1)
+
+        # Explicitly put Thief's Torment in Ring 1 to verify Ring 2 is blocked
+        mc.items.pop("Ring 2", None)
+        mc.items["Ring 1"] = items.parse_game_item(THIEFS_TORMENT_TEXT)
+        st = items.extract_stats(mc.items["Ring 1"])
+        self.assertGreaterEqual(st.get("sustain", 0), 2)
+
+        b = manual.to_build(mc)
+        a = analysis.analyze(b)
+        self.assertIn("Ring 2", a.blocked_slots)
+        empty_slots = [i.params["slot"] for i in a.issues if i.key == "empty_slot"]
+        self.assertNotIn("Ring 2", empty_slots)
+        self.assertNotIn("Ring 2", [s.slot for s in a.slots])
+
+        # Trade searches (rules & AI) must skip Ring 2
+        self.assertNotIn("Ring 2", [ts.slot for ts in trade.rule_searches(a, count=10)])
+        ai_res = trade.ai_searches(
+            [{"slot": "Ring 2", "stats": [{"text": "+# total maximum Life", "min": 50}]}],
+            a,
+        )
+        self.assertEqual(ai_res, [])
+
+        # Prompt must mention Ring 2 is BLOCKED
+        ctx = prompts.build_context(a, 10, "exalted", "Standard")
+        self.assertIn("Ring 2 (BLOCKED", ctx)
+
+        # Comparing a new ring must target Ring 1, not the blocked Ring 2
+        c = compare.compare(items.parse_game_item(RING2_TEXT), a)
+        self.assertEqual(c.slot, "Ring 1")
+
+        # Capturing another ring replaces Ring 1 (where Thief's Torment sits) instead of Ring 2
+        placed_slot, _ = manual.add_clipboard_item(mc, RING2_TEXT)
+        self.assertEqual(placed_slot, "Ring 1")
+
+    def test_bringer_of_rain_blocks_body_and_allows_1h_2h_mace(self):
+        b = pob.Build(level=60, class_name="Warrior", stats={"Life": "1500"})
+        b.items["Helmet"] = items.parse_game_item(BRINGER_OF_RAIN_TEXT)
+        b.items["Weapon 1"] = items.parse_game_item(TWO_HAND_MACE_TEXT)
+        a = analysis.analyze(b)
+        self.assertIn("Body Armour", a.blocked_slots)
+        self.assertNotIn("Weapon 2", a.blocked_slots)
+        empty_slots = [i.params["slot"] for i in a.issues if i.key == "empty_slot"]
+        self.assertNotIn("Body Armour", empty_slots)
+
+        body = items.parse_game_item("Item Class: Body Armours\nRarity: Rare\nPlate\nFull Plate\n--------\n+100 to maximum Life\n")
+        c = compare.compare(body, a)
+        self.assertEqual(c.verdict, "blocked")
+        self.assertIn("Bringer of Rain", c.blocked_reason)
+
+        # Manual capture with Bringer of Rain clears any equipped Body Armour
+        mc = manual.ManualCharacter(level=60, class_name="Warrior")
+        manual.add_clipboard_item(mc, "Item Class: Body Armours\nRarity: Rare\nPlate\nFull Plate\n--------\n+100 to maximum Life\n")
+        self.assertIn("Body Armour", mc.items)
+        manual.add_clipboard_item(mc, BRINGER_OF_RAIN_TEXT)
+        self.assertNotIn("Body Armour", mc.items)
+
+    def test_two_handed_weapon_blocks_offhand_except_bow(self):
+        b1 = pob.Build(level=30, class_name="Monk", stats={"Life": "600"})
+        b1.items["Weapon 1"] = items.parse_game_item(QUARTERSTAFF_TEXT)
+        a1 = analysis.analyze(b1)
+        self.assertIn("Weapon 2", a1.blocked_slots)
+
+        b2 = pob.Build(level=30, class_name="Ranger", stats={"Life": "600"})
+        b2.items["Weapon 1"] = items.parse_game_item(BOW_TEXT)
+        a2 = analysis.analyze(b2)
+        self.assertNotIn("Weapon 2", a2.blocked_slots)
+
+    def test_chaos_inoculation_ignores_chaos_res_and_life_weight(self):
+        b = pob.Build(
+            level=70,
+            class_name="Witch",
+            stats={"Life": "1", "EnergyShield": "2500", "FireResist": "75", "ColdResist": "75",
+                   "LightningResist": "75", "ChaosResist": "-60"},
+        )
+        a = analysis.analyze(b)
+        self.assertTrue(a.ci)
+        self.assertNotIn("chaos_negative", {i.key for i in a.issues})
+        w = analysis.weights_for(b, a.deficits, ci=a.ci)
+        self.assertEqual(w["life"], 0.0)
+        self.assertEqual(w["chaos_res"], 0.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

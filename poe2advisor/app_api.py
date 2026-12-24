@@ -7,8 +7,10 @@ import threading
 import webbrowser
 from dataclasses import asdict
 
+from pathlib import Path
+
 from . import analysis as analysis_mod
-from . import clipboard, config, i18n, llm, manual, oauth, pob, prompts, trade
+from . import client_log, clipboard, config, goals as goals_mod, i18n, llm, manual, oauth, pob, prompts, trade
 from .compare import Comparison, compare
 from .items import GEAR_SLOTS, STAT_LABELS, extract_stats, parse_game_item
 
@@ -31,12 +33,14 @@ class Bridge:
         self._s = settings or config.load()
         i18n.set_lang(self._s.language)
         self._manual = manual.load()
+        self._goals: list[goals_mod.Goal] = goals_mod.load()
         self._build: pob.Build | None = None
         self._analysis: analysis_mod.Analysis | None = None
         self._source: str = self._s.active_source or "manual"
         self._chat_history: list[dict] = []
         self._chat_started_direct: bool = False
         self._first_direct_q: str = ""
+        self._last_failed_ai: dict | None = None
         self._trade_rows: list[trade.TradeSearch] = []
         self._last_compare: Comparison | None = None
         self._capture_mode: bool = False
@@ -44,6 +48,7 @@ class Bridge:
         self._win = None
         self._toast = None
         self._watcher: clipboard.ClipboardWatcher | None = None
+        self._log_watcher: client_log.ClientLogWatcher | None = None
         self._lock = threading.Lock()
         self._busy_ai: bool = False
         self._is_max: bool = False
@@ -58,17 +63,68 @@ class Bridge:
     def _attach_window(self, win) -> None:
         self._win = win
 
+    def _resolve_client_log(self) -> Path | None:
+        custom = (self._s.client_log_path or "").strip()
+        if custom:
+            p = Path(custom)
+            if p.is_file():
+                return p
+        return client_log.detect_client_log()
+
+    def _restart_log_watcher(self) -> None:
+        if self._log_watcher:
+            self._log_watcher.stop()
+            self._log_watcher = None
+        if not self._s.watch_client_log:
+            return
+        p = self._resolve_client_log()
+        if p:
+            self._log_watcher = client_log.ClientLogWatcher(p, self._on_client_level_up)
+            self._log_watcher.start()
+
+    def _on_client_level_up(self, name: str, cls: str, level: int) -> None:
+        if not self._s.watch_client_log:
+            return
+        # Party-member safety: only auto-update if character name matches the user's character
+        if not self._manual.name or self._manual.name.strip().lower() != name.strip().lower():
+            return
+        if level <= int(self._manual.level or 1):
+            return
+        self._manual.level = int(level)
+        if cls and not self._manual.ascendancy:
+            self._manual.ascendancy = cls
+        if cls and not self._manual.class_name:
+            self._manual.class_name = cls
+        manual.save(self._manual)
+        a_dict = None
+        if self._source == "manual" or not self._build:
+            a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
+        self._emit("level_up", {
+            "name": name,
+            "class_name": cls,
+            "level": level,
+            "manual": self._serialize_manual(),
+            "analysis": a_dict,
+        })
+        if self._toast and self._s.show_popup:
+            title = f"↑ {name}: Lv {level}"
+            sub = "Рівень оновлено з Client.txt" if self._s.language == "uk" else "Level updated from Client.txt"
+            self._toast.show_message(title, sub, "#d9b468", 3000)
+
     def _start_background(self) -> None:
         from .popup import CompareToast
         self._toast = CompareToast()
         self._toast.start()
         self._watcher = clipboard.ClipboardWatcher(self._on_clipboard_change)
         self._watcher.start()
+        self._restart_log_watcher()
         threading.Thread(target=self._load_leagues_bg, daemon=True).start()
 
     def _stop_background(self) -> None:
         if self._watcher:
             self._watcher.stop()
+        if self._log_watcher:
+            self._log_watcher.stop()
         if self._toast:
             self._toast.stop()
 
@@ -261,6 +317,8 @@ class Bridge:
             "budget_currency": self._s.budget_currency,
             "watch_clipboard": self._s.watch_clipboard,
             "show_popup": self._s.show_popup,
+            "watch_client_log": self._s.watch_client_log,
+            "client_log_path": self._s.client_log_path,
             "last_pob_code": self._s.last_pob_code,
             "active_source": self._source,
             "oauth_client_id": self._s.oauth_client_id,
@@ -317,15 +375,23 @@ class Bridge:
                     for r in sc["diff"]]
             self._toast.show_comparison(it.title, c.slot, sc["verdict_text"], sc["verdict_color"], rows)
 
+    def _serialize_goals(self) -> list[dict]:
+        return [asdict(g) for g in goals_mod.sort_goals(self._goals)]
+
     # ------------------------------------------------------------ JS API
     def get_init_state(self) -> dict:
+        log_path = self._resolve_client_log()
+        recent = client_log.scan_recent_characters(log_path) if log_path else []
         return {
             "settings": self._serialize_settings(),
             "leagues": list(self._leagues),
             "manual": self._serialize_manual(),
             "analysis": self._serialize_analysis(self._analysis),
             "trade": self._serialize_trade(),
+            "goals": self._serialize_goals(),
             "capture_mode": self._capture_mode,
+            "detected_client_log": str(log_path) if log_path else "",
+            "recent_client_chars": recent,
             "oauth_email_template": oauth.ggg_email_template(self._s.oauth_contact_email),
         }
 
@@ -347,6 +413,17 @@ class Bridge:
             self._s.watch_clipboard = bool(data["watch_clipboard"])
         if "show_popup" in data:
             self._s.show_popup = bool(data["show_popup"])
+        log_changed = False
+        if "watch_client_log" in data:
+            new_watch = bool(data["watch_client_log"])
+            if new_watch != self._s.watch_client_log:
+                self._s.watch_client_log = new_watch
+                log_changed = True
+        if "client_log_path" in data:
+            new_path = str(data["client_log_path"]).strip()
+            if new_path != self._s.client_log_path:
+                self._s.client_log_path = new_path
+                log_changed = True
         if "oauth_client_id" in data:
             self._s.oauth_client_id = str(data["oauth_client_id"]).strip()
         if "oauth_contact_email" in data:
@@ -361,12 +438,75 @@ class Bridge:
         if "budget_currency" in data and data["budget_currency"] in ("exalted", "divine", "chaos"):
             self._s.budget_currency = data["budget_currency"]
         config.save(self._s)
+        if log_changed and self._log_watcher is not None or (log_changed and self._s.watch_client_log):
+            self._restart_log_watcher()
+        log_path = self._resolve_client_log()
         return {
             "ok": True,
             "settings": self._serialize_settings(),
             "analysis": self._serialize_analysis(self._analysis),
+            "detected_client_log": str(log_path) if log_path else "",
             "oauth_email_template": oauth.ggg_email_template(self._s.oauth_contact_email),
         }
+
+    # ------------------------------------------------------------ goals API
+    def get_goals(self) -> dict:
+        return {"ok": True, "goals": self._serialize_goals()}
+
+    def toggle_goal(self, goal_id: str) -> dict:
+        for g in self._goals:
+            if g.id == goal_id:
+                g.done = not g.done
+                goals_mod.save(self._goals)
+                return {"ok": True, "goals": self._serialize_goals()}
+        return {"ok": False, "error": "Goal not found"}
+
+    def add_goal(self, title: str, category: str = "other", priority: int = 2,
+                 details: str = "", slot: str = "") -> dict:
+        if not (title or "").strip():
+            return {"ok": False, "error": "Empty title"}
+        g = goals_mod.new_goal(title=title, category=category, priority=priority,
+                               details=details, slot=slot, source="user")
+        self._goals.append(g)
+        goals_mod.save(self._goals)
+        return {"ok": True, "goals": self._serialize_goals()}
+
+    def delete_goal(self, goal_id: str) -> dict:
+        self._goals = [g for g in self._goals if g.id != goal_id]
+        goals_mod.save(self._goals)
+        return {"ok": True, "goals": self._serialize_goals()}
+
+    def clear_done_goals(self) -> dict:
+        self._goals = [g for g in self._goals if not g.done]
+        goals_mod.save(self._goals)
+        return {"ok": True, "goals": self._serialize_goals()}
+
+    def refresh_goals_from_rules(self) -> dict:
+        if not self._analysis:
+            return {"ok": False, "error": "No character loaded"}
+        incoming = goals_mod.from_rules(self._analysis, self._s.language)
+        self._goals = goals_mod.merge_generated(self._goals, incoming)
+        goals_mod.save(self._goals)
+        return {"ok": True, "goals": self._serialize_goals()}
+
+    # ------------------------------------------------------------ Client.txt API
+    def scan_client_log(self) -> dict:
+        p = self._resolve_client_log()
+        chars = client_log.scan_recent_characters(p) if p else []
+        return {"ok": True, "path": str(p) if p else "", "characters": chars}
+
+    def apply_client_character(self, name: str, class_name: str, level: int) -> dict:
+        self._manual.name = str(name or "").strip()
+        if class_name:
+            self._manual.class_name = str(class_name).strip()
+            self._manual.ascendancy = str(class_name).strip()
+        try:
+            self._manual.level = max(1, int(level or 1))
+        except (TypeError, ValueError):
+            pass
+        manual.save(self._manual)
+        a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
+        return {"ok": True, "manual": self._serialize_manual(), "analysis": a_dict}
 
     def list_models(self, provider: str, key: str, ollama_url: str = "") -> dict:
         try:
@@ -566,6 +706,9 @@ class Bridge:
 
         a = analysis_mod.analyze(self._build)
         self._analysis = a
+        if not any(not g.done for g in self._goals):
+            self._goals = goals_mod.merge_generated(self._goals, goals_mod.from_rules(a, self._s.language))
+            goals_mod.save(self._goals)
         searches = trade.rule_searches(a)
         self._trade_rows = list(searches)
 
@@ -588,25 +731,37 @@ class Bridge:
             self._chat_history = list(msgs)
             self._chat_started_direct = False
             self._first_direct_q = ""
+            self._last_failed_ai = None
             sysmsg = prompts.system_prompt(self._s.language)
             self._busy_ai = True
 
+            def on_retry(attempt, total, err):
+                self._emit("ai_retry", {"attempt": attempt, "total": total, "error": err})
+
             def run_ai_bg():
                 try:
-                    reply = llm.chat(self._s, sysmsg, msgs)
-                    md, spec = prompts.extract_trade_json(reply)
+                    reply = llm.chat(self._s, sysmsg, msgs, on_retry=on_retry)
+                    md, trade_spec, goals_spec = prompts.extract_structured_json(reply)
                     self._chat_history.append({"role": "assistant", "content": reply})
                     self._busy_ai = False
+                    self._last_failed_ai = None
+                    if goals_spec:
+                        incoming = goals_mod.from_ai_spec(goals_spec)
+                        if incoming:
+                            self._goals = goals_mod.merge_generated(self._goals, incoming)
+                            goals_mod.save(self._goals)
+                            self._emit("goals_update", self._serialize_goals())
                     self._emit("ai_done", {"markdown": md, "full_chat": self._build_chat_view()})
-                    if spec:
-                        extra = trade.ai_searches(spec, a)
+                    if trade_spec:
+                        extra = trade.ai_searches(trade_spec, a)
                         if extra:
                             self._trade_rows.extend(extra)
                             self._emit("trade_update", self._serialize_trade())
                             run_trade_bg(extra)
                 except Exception as e:
                     self._busy_ai = False
-                    self._emit("ai_error", {"error": str(e)})
+                    self._last_failed_ai = {"kind": "analysis"}
+                    self._emit("ai_error", {"error": str(e), "retryable": True, "kind": "analysis"})
 
             threading.Thread(target=run_ai_bg, daemon=True).start()
 
@@ -614,6 +769,7 @@ class Bridge:
             "ok": True,
             "analysis": self._serialize_analysis(a),
             "trade": self._serialize_trade(),
+            "goals": self._serialize_goals(),
             "ai_started": ai_started,
         }
 
@@ -623,7 +779,7 @@ class Bridge:
             out.append({"role": "user", "content": self._first_direct_q})
         for m in self._chat_history[1:]:
             if m["role"] == "assistant":
-                md, _ = prompts.extract_trade_json(m["content"])
+                md, _, _ = prompts.extract_structured_json(m["content"])
                 out.append({"role": "assistant", "content": md})
             else:
                 out.append({"role": "user", "content": m["content"]})
@@ -635,6 +791,9 @@ class Bridge:
             return {"ok": False, "error": "Empty question"}
         if self._s.provider != "ollama" and not self._s.api_key:
             return {"ok": False, "error": i18n.t("ai_no_key")}
+        prev_len = len(self._chat_history)
+        prev_direct = self._chat_started_direct
+        prev_first_q = self._first_direct_q
         if not self._chat_history:
             if not self._analysis:
                 msg = "Спершу імпортуй персонажа." if self._s.language == "uk" else "Import a character first."
@@ -650,19 +809,39 @@ class Bridge:
         history_copy = list(self._chat_history)
         sysmsg = prompts.system_prompt(self._s.language)
         self._busy_ai = True
+        self._last_failed_ai = None
+
+        def on_retry(attempt, total, err):
+            self._emit("ai_retry", {"attempt": attempt, "total": total, "error": err})
 
         def worker():
             try:
-                reply = llm.chat(self._s, sysmsg, history_copy)
+                reply = llm.chat(self._s, sysmsg, history_copy, on_retry=on_retry)
                 self._chat_history.append({"role": "assistant", "content": reply})
                 self._busy_ai = False
+                self._last_failed_ai = None
                 self._emit("chat_done", {"full_chat": self._build_chat_view()})
             except Exception as e:
+                # Roll back failed turn so user can retry cleanly without duplicating messages
+                self._chat_history = self._chat_history[:prev_len]
+                self._chat_started_direct = prev_direct
+                self._first_direct_q = prev_first_q
                 self._busy_ai = False
-                self._emit("ai_error", {"error": str(e)})
+                self._last_failed_ai = {"kind": "chat", "question": q}
+                self._emit("ai_error", {"error": str(e), "retryable": True, "kind": "chat", "question": q})
 
         threading.Thread(target=worker, daemon=True).start()
         return {"ok": True, "full_chat": self._build_chat_view()}
+
+    def retry_last_ai(self) -> dict:
+        last = self._last_failed_ai
+        if not last:
+            return {"ok": False, "error": "Nothing to retry"}
+        if last.get("kind") == "chat" and last.get("question"):
+            return self.send_chat(last["question"])
+        if last.get("kind") == "analysis":
+            return self.run_analysis(self._s.budget_amount, self._s.budget_currency, self._s.league)
+        return {"ok": False, "error": "Nothing to retry"}
 
     def compare_clipboard(self) -> dict:
         txt = clipboard.get_clipboard_text()

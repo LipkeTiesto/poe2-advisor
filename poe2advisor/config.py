@@ -27,6 +27,10 @@ def manual_profile_path() -> Path:
     return app_dir() / "manual_character.json"
 
 
+def goals_path() -> Path:
+    return app_dir() / "goals.json"
+
+
 DEFAULT_MODELS = {
     "gemini": "gemini-3.5-flash-lite",
     "openai": "gpt-4o-mini",
@@ -47,6 +51,8 @@ class Settings:
     budget_currency: str = "exalted"
     watch_clipboard: bool = True
     show_popup: bool = True
+    watch_client_log: bool = True
+    client_log_path: str = ""
     last_pob_code: str = ""
     active_source: str = "manual"  # "manual" | "oauth" | "pob"
     oauth_client_id: str = ""

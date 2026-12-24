@@ -47,6 +47,11 @@
           <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
           <span data-i18n="nav_overview">Огляд</span>
         </button>
+        <button class="nav-item" data-view="goals">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/></svg>
+          <span data-i18n="nav_goals">Цілі</span>
+          <span class="nav-pill count" id="nav-goals-pill" hidden>0</span>
+        </button>
         <button class="nav-item" data-view="import">
           <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
           <span data-i18n="nav_import">Персонаж</span>
@@ -101,6 +106,39 @@
         <!-- OVERVIEW -->
         <section id="view-overview" class="view active"></section>
 
+        <!-- GOALS -->
+        <section id="view-goals" class="view">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3 data-i18n="goals_title">Цілі покращення</h3>
+                <p class="muted small" data-i18n="goals_desc">AI автоматично складає список кроків після аналізу. Можна відмічати виконане й додавати власні цілі.</p>
+              </div>
+              <div class="btn-row">
+                <button class="btn-secondary small" id="btn-goals-rules" data-i18n="goals_from_rules">З аналізу</button>
+                <button class="btn-ghost small danger" id="btn-goals-clear-done" data-i18n="goals_clear_done">Очистити виконані</button>
+              </div>
+            </div>
+            <form id="goal-form" class="goal-add-row">
+              <input id="goal-title-in" type="text" data-i18n-ph="goal_add_ph" placeholder="Нова ціль (напр. знайти черевики 25% MS + резисти)…" />
+              <select id="goal-cat-in">
+                <option value="gear" data-i18n="cat_gear">Шмот</option>
+                <option value="skills" data-i18n="cat_skills">Скіли</option>
+                <option value="passives" data-i18n="cat_passives">Пасивки</option>
+                <option value="defences" data-i18n="cat_defences">Виживання</option>
+                <option value="other" data-i18n="cat_other">Інше</option>
+              </select>
+              <select id="goal-prio-in">
+                <option value="1">P1</option>
+                <option value="2" selected>P2</option>
+                <option value="3">P3</option>
+              </select>
+              <button type="submit" class="btn-primary small" data-i18n="goal_add_btn">Додати</button>
+            </form>
+          </div>
+          <div id="goals-list" class="goals-list"></div>
+        </section>
+
         <!-- IMPORT -->
         <section id="view-import" class="view">
           <div class="segmented" id="import-tabs">
@@ -128,6 +166,17 @@
                 <button class="btn-ghost danger" id="btn-clear-manual" data-i18n="clear_char">Очистити</button>
               </div>
               <div class="slot-chips" id="manual-slots"></div>
+            </div>
+
+            <div class="card client-log-card">
+              <div class="card-head">
+                <div>
+                  <h3 data-i18n="client_log_title">Авто-рівень із Client.txt</h3>
+                  <p class="muted small" id="client-log-status"></p>
+                </div>
+                <button class="btn-secondary small" id="btn-scan-log" data-i18n="client_log_scan">Оновити</button>
+              </div>
+              <div id="client-log-chars" class="chip-list"></div>
             </div>
 
             <div class="grid-2">
@@ -309,6 +358,14 @@
           <label class="check-row span-2">
             <input type="checkbox" id="s-popup" />
             <span data-i18n="s_popup">Показувати міні-вікно поверх гри (без втрати фокусу)</span>
+          </label>
+          <label class="check-row span-2">
+            <input type="checkbox" id="s-watch-log" />
+            <span data-i18n="s_watch_log">Авто-оновлення рівня персонажа з Client.txt</span>
+          </label>
+          <label class="span-2">
+            <span data-i18n="s_log_path">Шлях до Client.txt (порожньо = автопошук)</span>
+            <input id="s-log-path" placeholder="A:\SteamLibrary\...\Path of Exile 2\logs\Client.txt" />
           </label>
         </div>
         <div id="s-test-out" class="muted small" style="margin-top:8px"></div>

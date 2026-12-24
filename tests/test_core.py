@@ -8,7 +8,7 @@ import zlib
 from pathlib import Path
 from unittest import mock
 
-from poe2advisor import analysis, app_api, compare, config, i18n, items, llm, manual, oauth, pob, prompts, trade
+from poe2advisor import analysis, app_api, client_log, compare, config, goals, i18n, items, llm, manual, oauth, pob, prompts, trade
 
 SAMPLE_XML = """<PathOfBuilding2>
 <Build level="42" className="Warrior" ascendClassName="Titan" mainSocketGroup="1">
@@ -553,6 +553,149 @@ class TestSlotBlockingAndKeystones(unittest.TestCase):
         w = analysis.weights_for(b, a.deficits, ci=a.ci)
         self.assertEqual(w["life"], 0.0)
         self.assertEqual(w["chaos_res"], 0.0)
+
+
+class TestGoalsClientLogAndRetry(unittest.TestCase):
+    def test_goals_rules_ai_merge_and_persistence(self):
+        a = _sample_analysis_no_tree()
+        rule_goals = goals.from_rules(a, "uk")
+        self.assertGreaterEqual(len(rule_goals), 2)
+        self.assertEqual(rule_goals[0].priority, 1)
+
+        user_g = goals.new_goal("Купити новий амулет", category="gear", priority=1, source="user")
+        done_ai = goals.new_goal("Стара виконана ціль", category="skills", priority=2, source="ai")
+        done_ai.done = True
+        old_ai = goals.new_goal("Застаріла AI ціль", category="gear", priority=2, source="ai")
+
+        ai_incoming = goals.from_ai_spec([
+            {"priority": 1, "category": "gear", "title": "Знайти черевики 25% MS", "details": "+res", "slot": "Boots"},
+            {"priority": 2, "category": "skills", "title": "Стара виконана ціль"},  # duplicate of done
+        ])
+        merged = goals.merge_generated([user_g, done_ai, old_ai], ai_incoming)
+        titles = [g.title for g in merged]
+        self.assertIn("Купити новий амулет", titles)
+        self.assertIn("Стара виконана ціль", titles)
+        self.assertIn("Знайти черевики 25% MS", titles)
+        self.assertNotIn("Застаріла AI ціль", titles)
+        self.assertEqual(titles.count("Стара виконана ціль"), 1)
+
+        with tempfile.TemporaryDirectory() as td:
+            gp = Path(td) / "goals.json"
+            with mock.patch.object(config, "goals_path", return_value=gp):
+                goals.save(merged)
+                loaded = goals.load()
+                self.assertEqual(len(loaded), len(merged))
+
+    def test_extract_structured_json_goals_and_trade(self):
+        raw = """## 1. Advice
+Upgrade boots.
+```json
+{"goals":[{"priority":1,"category":"gear","title":"New boots","slot":"Boots"}],"trade":[{"slot":"Boots","stats":[{"text":"+# total maximum Life","min":50}]}]}
+```"""
+        md, tr_spec, g_spec = prompts.extract_structured_json(raw)
+        self.assertNotIn("```json", md)
+        self.assertEqual(len(tr_spec), 1)
+        self.assertEqual(len(g_spec), 1)
+        self.assertEqual(g_spec[0]["slot"], "Boots")
+        # Backwards-compatible wrapper
+        md2, tr2 = prompts.extract_trade_json(raw)
+        self.assertEqual(md2, md)
+        self.assertEqual(tr2, tr_spec)
+
+    def test_client_log_parse_and_scan_recent(self):
+        sample_log = "\n".join([
+            "2026/12/24 18:56:02 7238812 3ef23181 [INFO Client 7080] : PLUXXXneLAME (Amazon) is now level 43",
+            "2026/12/24 19:28:41 9198640 3ef23181 [INFO Client 7080] : BertholdRockeater (Master at Arms) is now level 48",
+            "2026/12/24 20:09:19 11636015 3ef23181 [INFO Client 7080] : PLUXXXneLAME (Amazon) is now level 46",
+            "2026/12/24 20:10:00 11640000 3ef23181 [INFO Client 7080] : Entered area Town",
+        ])
+        self.assertEqual(
+            client_log.parse_level_up_line(sample_log.splitlines()[1]),
+            ("BertholdRockeater", "Master at Arms", 48),
+        )
+        self.assertIsNone(client_log.parse_level_up_line(sample_log.splitlines()[3]))
+
+        with tempfile.TemporaryDirectory() as td:
+            lp = Path(td) / "Client.txt"
+            lp.write_text(sample_log, encoding="utf-8")
+            chars = client_log.scan_recent_characters(lp)
+            self.assertEqual(chars[0]["name"], "PLUXXXneLAME")
+            self.assertEqual(chars[0]["level"], 46)
+            self.assertEqual(chars[1]["name"], "BertholdRockeater")
+            self.assertEqual(chars[1]["level"], 48)
+
+    def test_bridge_party_safe_level_up_goals_and_chat_rollback(self):
+        import time
+
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            with mock.patch.object(config, "manual_profile_path", return_value=tdp / "m.json"), \
+                 mock.patch.object(config, "goals_path", return_value=tdp / "g.json"), \
+                 mock.patch.object(config, "_path", return_value=tdp / "c.json"):
+                s = config.Settings(language="uk", provider="gemini", api_keys={"gemini": "fake"})
+                br = app_api.Bridge(s)
+                br.apply_client_character("BertholdRockeater", "Master at Arms", 48)
+
+                # Party member level-up MUST be ignored
+                br._on_client_level_up("PLUXXXneLAME", "Amazon", 49)
+                self.assertEqual(br._manual.level, 48)
+
+                # Own character level-up MUST update level
+                br._on_client_level_up("BertholdRockeater", "Master at Arms", 49)
+                self.assertEqual(br._manual.level, 49)
+
+                # Goals CRUD
+                res = br.add_goal("Test goal", "gear", 1)
+                self.assertTrue(res["ok"])
+                gid = res["goals"][0]["id"]
+                t_res = br.toggle_goal(gid)
+                self.assertTrue(t_res["goals"][0]["done"])
+                d_res = br.delete_goal(gid)
+                self.assertEqual(len(d_res["goals"]), 0)
+
+                # Failed chat rolls back history and stores retryable question
+                events = []
+                br._emit = lambda kind, data=None: events.append((kind, data))
+                with mock.patch.object(llm, "chat", side_effect=llm.LLMError("HTTP 503: busy", 503, True)):
+                    br.send_chat("Що краще качати?")
+                    for _ in range(30):
+                        if any(k == "ai_error" for k, _ in events):
+                            break
+                        time.sleep(0.05)
+                err_ev = next((d for k, d in events if k == "ai_error"), None)
+                self.assertIsNotNone(err_ev)
+                self.assertEqual(err_ev["question"], "Що краще качати?")
+                self.assertEqual(len(br._chat_history), 0)
+                self.assertEqual(br._last_failed_ai["question"], "Що краще качати?")
+
+    def test_llm_retry_on_503_and_no_retry_on_401(self):
+        r503 = mock.MagicMock()
+        r503.status_code = 503
+        r503.headers = {}
+        r503.json.return_value = {"error": {"message": "overloaded"}}
+        r200 = mock.MagicMock()
+        r200.status_code = 200
+        r200.json.return_value = {"candidates": [{"content": {"parts": [{"text": "recovered"}]}}]}
+        r401 = mock.MagicMock()
+        r401.status_code = 401
+        r401.headers = {}
+        r401.json.return_value = {"error": {"message": "invalid key"}}
+
+        s = config.Settings(provider="gemini", api_keys={"gemini": "k"})
+        retries_seen = []
+        with mock.patch("requests.post", side_effect=[r503, r200]) as mp, \
+             mock.patch("time.sleep"):
+            out = llm.chat(s, "sys", [{"role": "user", "content": "hi"}], retries=2,
+                           on_retry=lambda cur, tot, err: retries_seen.append((cur, tot)))
+            self.assertEqual(out, "recovered")
+            self.assertEqual(mp.call_count, 2)
+            self.assertEqual(retries_seen, [(2, 3)])
+
+        with mock.patch("requests.post", return_value=r401) as mp, \
+             mock.patch("time.sleep"):
+            with self.assertRaises(llm.LLMError):
+                llm.chat(s, "sys", [{"role": "user", "content": "hi"}], retries=2)
+            self.assertEqual(mp.call_count, 1)
 
 
 if __name__ == "__main__":

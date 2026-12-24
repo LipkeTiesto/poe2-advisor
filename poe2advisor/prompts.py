@@ -34,14 +34,14 @@ Resistances, life/ES, armour/evasion, recovery.
 ## 6. Action plan
 A short numbered list of steps in priority order (cheap/easy first).
 
-After the Markdown, output ONE fenced ```json block with trade searches for the 1-3 most important \
-gear upgrades, in this exact shape (stat text must be the in-game mod wording with # for numbers; \
-pseudo stats like "+#% total to Fire Resistance", "+# total maximum Life", "+#% total Elemental \
-Resistance" are allowed):
+After the Markdown, output ONE fenced ```json block containing BOTH:
+- `"goals"`: 3-6 prioritized, concrete next steps for the player (in the same language as your answer), with `priority` (1=urgent/first, 2=important, 3=nice-to-have), `category` (`gear`, `skills`, `passives`, `defences`, or `other`), short `title`, short `details`, and optional `slot` (if it relates to a gear slot).
+- `"trade"`: trade searches for the 1-3 most important gear upgrades (stat text must be the in-game mod wording with # for numbers; pseudo stats like "+#% total to Fire Resistance", "+# total maximum Life", "+#% total Elemental Resistance" are allowed).
+Exact shape:
 ```json
-{{"trade": [{{"slot": "Helmet", "reason": "...", "stats": [{{"text": "+# total maximum Life", "min": 60}}]}}]}}
+{{"goals": [{{"priority": 1, "category": "gear", "title": "...", "details": "...", "slot": "Boots"}}], "trade": [{{"slot": "Helmet", "reason": "...", "stats": [{{"text": "+# total maximum Life", "min": 60}}]}}]}}
 ```
-Valid slots: Helmet, Body Armour, Gloves, Boots, Amulet, Ring 1, Ring 2, Belt."""
+Valid slots: Helmet, Body Armour, Gloves, Boots, Amulet, Ring 1, Ring 2, Belt. Never suggest blocked slots."""
 
 ISSUE_TEXT = {
     "res_uncapped": "{res} is {value:g}% (cap 75%, missing {missing:g}%)",
@@ -156,14 +156,22 @@ def compare_prompt(a: Analysis | None, slot: str, new_text: str, cur_text: str, 
     return [{"role": "user", "content": q}]
 
 
-def extract_trade_json(text: str) -> tuple[str, list]:
-    """Split AI answer into (markdown without json block, trade spec list)."""
+def extract_structured_json(text: str) -> tuple[str, list, list]:
+    """Split AI answer into (markdown without json block, trade spec list, goals spec list)."""
     m = list(re.finditer(r"```json\s*(\{.*?\})\s*```", text, re.S))
     if not m:
-        return text, []
+        return text, [], []
     last = m[-1]
     try:
-        spec = json.loads(last.group(1)).get("trade", [])
+        parsed = json.loads(last.group(1))
+        trade_spec = parsed.get("trade", []) if isinstance(parsed, dict) else []
+        goals_spec = parsed.get("goals", []) if isinstance(parsed, dict) else []
     except Exception:
-        spec = []
-    return (text[:last.start()] + text[last.end():]).strip(), spec
+        trade_spec, goals_spec = [], []
+    return (text[:last.start()] + text[last.end():]).strip(), trade_spec, goals_spec
+
+
+def extract_trade_json(text: str) -> tuple[str, list]:
+    """Backwards-compatible wrapper returning (markdown without json block, trade spec list)."""
+    md, trade_spec, _goals = extract_structured_json(text)
+    return md, trade_spec

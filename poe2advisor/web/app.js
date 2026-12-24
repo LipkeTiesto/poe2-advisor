@@ -7,6 +7,7 @@
       no_char: "Персонаж не доданий",
       no_char_hint: "Перейди у «Персонаж»",
       nav_overview: "Огляд",
+      nav_goals: "Цілі",
       nav_import: "Персонаж",
       nav_ai: "Поради AI",
       nav_trade: "Трейд",
@@ -94,12 +95,39 @@
       empty_slot: "Порожньо",
       blocked: "заблоковано",
       blocked_by_label: "Заблоковано",
+      goals_title: "Цілі покращення",
+      goals_top: "Головні цілі зараз",
+      goals_all_link: "Усі цілі →",
+      goals_desc: "AI автоматично складає список кроків після аналізу. Можна відмічати виконане й додавати власні цілі.",
+      goals_from_rules: "З аналізу",
+      goals_clear_done: "Очистити виконані",
+      goals_empty: "Ще немає цілей. Натисни «Проаналізувати», «З аналізу» або додай свою вище.",
+      goals_done_section: "Виконані",
+      goal_add_ph: "Нова ціль (напр. знайти черевики 25% MS + резисти)…",
+      goal_add_btn: "Додати",
+      cat_gear: "Шмот",
+      cat_skills: "Скіли",
+      cat_passives: "Пасивки",
+      cat_defences: "Виживання",
+      cat_other: "Інше",
+      go_trade: "Трейд ↗",
+      client_log_title: "Авто-рівень із Client.txt",
+      client_log_scan: "Оновити",
+      client_log_found: "Знайдено:",
+      client_log_missing: "Client.txt не знайдено — вкажи шлях у Налаштуваннях.",
+      client_log_locked: "Стежимо за:",
+      s_watch_log: "Авто-оновлення рівня персонажа з Client.txt",
+      s_log_path: "Шлях до Client.txt (порожньо = автопошук)",
+      ai_retry_btn: "↻ Повторити",
+      ai_edit_btn: "У поле вводу",
+      ai_retry_status: "AI сервер зайнятий — повтор",
     },
     en: {
       app_title: "PoE2 Advisor",
       no_char: "No character loaded",
       no_char_hint: "Go to Import",
       nav_overview: "Overview",
+      nav_goals: "Goals",
       nav_import: "Import",
       nav_ai: "AI Advice",
       nav_trade: "Trade",
@@ -187,6 +215,32 @@
       empty_slot: "Empty",
       blocked: "blocked",
       blocked_by_label: "Blocked by",
+      goals_title: "Upgrade Goals",
+      goals_top: "Top priorities now",
+      goals_all_link: "All goals →",
+      goals_desc: "AI populates actionable steps after analysis. Check items off or add your own.",
+      goals_from_rules: "From rules",
+      goals_clear_done: "Clear completed",
+      goals_empty: "No goals yet. Click Analyze, From rules, or add one above.",
+      goals_done_section: "Completed",
+      goal_add_ph: "New goal (e.g. find boots with 25% MS + resists)…",
+      goal_add_btn: "Add",
+      cat_gear: "Gear",
+      cat_skills: "Skills",
+      cat_passives: "Passives",
+      cat_defences: "Defences",
+      cat_other: "Other",
+      go_trade: "Trade ↗",
+      client_log_title: "Auto level-up from Client.txt",
+      client_log_scan: "Refresh",
+      client_log_found: "Found:",
+      client_log_missing: "Client.txt not found — set path in Settings.",
+      client_log_locked: "Tracking:",
+      s_watch_log: "Auto-update character level from Client.txt",
+      s_log_path: "Client.txt path (empty = auto-detect)",
+      ai_retry_btn: "↻ Retry",
+      ai_edit_btn: "Edit in input",
+      ai_retry_status: "AI server busy — retry",
     }
   };
 
@@ -196,8 +250,13 @@
     manual: null,
     analysis: null,
     trade: [],
+    goals: [],
     chat: [],
     aiThinking: false,
+    aiRetryText: "",
+    aiError: null,
+    detectedClientLog: "",
+    recentClientChars: [],
     compare: null,
     compareAi: "",
     selectedSlot: null,
@@ -333,7 +392,18 @@
     if (!state.selectedSlot && a.slots.length) state.selectedSlot = a.slots[0].slot;
     const selObj = a.slots.find((s) => s.slot === state.selectedSlot) || a.slots[0];
 
+    const topGoals = (state.goals || []).filter((g) => !g.done).slice(0, 3);
+    const topGoalsHtml = topGoals.length ? `
+      <div class="card top-goals-card">
+        <div class="card-head">
+          <h3>${esc(tr("goals_top"))}</h3>
+          <button class="btn-ghost small" id="btn-jump-goals">${esc(tr("goals_all_link"))}</button>
+        </div>
+        <div class="goals-list">${topGoals.map(goalItemHtml).join("")}</div>
+      </div>` : "";
+
     el.innerHTML = `
+      ${topGoalsHtml}
       <div class="kpi-grid">
         ${kpis.map(([l, v]) => `<div class="kpi"><div class="kpi-label">${esc(l)}</div><div class="kpi-value">${esc(v)}</div></div>`).join("")}
       </div>
@@ -423,6 +493,102 @@
     el.querySelectorAll(".gear-slot").forEach((b) => {
       b.onclick = () => { state.selectedSlot = b.dataset.slot; renderOverview(); };
     });
+    const jg = $("btn-jump-goals");
+    if (jg) jg.onclick = () => switchView("goals");
+    wireGoalContainer(el);
+  }
+
+  function catLabel(cat) {
+    return tr("cat_" + (["gear", "skills", "passives", "defences"].includes(cat) ? cat : "other"));
+  }
+
+  function goalItemHtml(g) {
+    return `
+      <div class="goal-item ${g.done ? "done" : ""}" data-gid="${esc(g.id)}">
+        <input type="checkbox" class="goal-check" data-toggle-gid="${esc(g.id)}" ${g.done ? "checked" : ""} />
+        <div class="goal-body">
+          <div class="goal-title">${esc(g.title)}</div>
+          <div class="goal-meta">
+            <span class="prio-badge prio-${g.priority}">P${g.priority}</span>
+            <span class="cat-tag">${esc(catLabel(g.category))}</span>
+            ${g.slot ? `<span class="cat-tag">${esc(g.slot)}</span>` : ""}
+          </div>
+          ${g.details ? `<div class="goal-details">${esc(g.details)}</div>` : ""}
+        </div>
+        <div class="goal-actions">
+          ${g.slot ? `<button class="btn-secondary small" data-trade-slot="${esc(g.slot)}">${esc(tr("go_trade"))}</button>` : ""}
+          <button class="btn-ghost small danger" data-del-gid="${esc(g.id)}" title="Delete">×</button>
+        </div>
+      </div>`;
+  }
+
+  function wireGoalContainer(container) {
+    container.querySelectorAll("[data-toggle-gid]").forEach((cb) => {
+      cb.onchange = async () => {
+        const res = await api().toggle_goal(cb.dataset.toggleGid);
+        if (res.ok) { state.goals = res.goals; renderGoals(); renderOverview(); }
+      };
+    });
+    container.querySelectorAll("[data-del-gid]").forEach((b) => {
+      b.onclick = async () => {
+        const res = await api().delete_goal(b.dataset.delGid);
+        if (res.ok) { state.goals = res.goals; renderGoals(); renderOverview(); }
+      };
+    });
+    container.querySelectorAll("[data-trade-slot]").forEach((b) => {
+      b.onclick = () => switchView("trade");
+    });
+  }
+
+  function renderGoals() {
+    const all = state.goals || [];
+    const active = all.filter((g) => !g.done);
+    const done = all.filter((g) => g.done);
+    const pill = $("nav-goals-pill");
+    if (pill) {
+      pill.textContent = String(active.length);
+      pill.hidden = active.length === 0;
+    }
+    const el = $("goals-list");
+    if (!el) return;
+    if (!all.length) {
+      el.innerHTML = `<div class="card"><p class="muted">${esc(tr("goals_empty"))}</p></div>`;
+      return;
+    }
+    el.innerHTML = active.map(goalItemHtml).join("") +
+      (done.length ? `<div class="goals-divider">${esc(tr("goals_done_section"))} (${done.length})</div>` + done.map(goalItemHtml).join("") : "");
+    wireGoalContainer(el);
+  }
+
+  function renderClientLog() {
+    const stEl = $("client-log-status");
+    const listEl = $("client-log-chars");
+    if (!stEl || !listEl) return;
+    if (!state.detectedClientLog) {
+      stEl.textContent = tr("client_log_missing");
+      listEl.innerHTML = "";
+      return;
+    }
+    const locked = state.manual?.name ? ` · ${tr("client_log_locked")} ${state.manual.name}` : "";
+    stEl.textContent = `${tr("client_log_found")} ${state.detectedClientLog}${locked}`;
+    const chars = state.recentClientChars || [];
+    listEl.innerHTML = chars.map((c) => {
+      const isCur = state.manual?.name && state.manual.name.toLowerCase() === c.name.toLowerCase();
+      return `<button class="chip ${isCur ? "active" : ""}" data-clog-name="${esc(c.name)}" data-clog-cls="${esc(c.class_name)}" data-clog-lvl="${c.level}">
+        <b>${esc(c.name)}</b> <span class="muted">${esc(c.class_name)} · Lv ${c.level}</span>
+      </button>`;
+    }).join("");
+    listEl.querySelectorAll("[data-clog-name]").forEach((b) => {
+      b.onclick = async () => {
+        const res = await api().apply_client_character(b.dataset.clogName, b.dataset.clogCls, Number(b.dataset.clogLvl));
+        if (res.ok) {
+          state.manual = res.manual;
+          state.analysis = res.analysis;
+          renderAll();
+          toast(`✓ ${b.dataset.clogName} (Lv ${b.dataset.clogLvl})`, "ok");
+        }
+      };
+    });
   }
 
   function renderManual() {
@@ -487,15 +653,52 @@
 
   function renderChat() {
     const el = $("ai-stream");
-    if (!state.chat.length && !state.aiThinking) {
+    if (!state.chat.length && !state.aiThinking && !state.aiError) {
       el.innerHTML = `<div class="msg"><p class="muted">${esc(tr("ai_empty"))}</p></div>`;
       return;
     }
+    const errHtml = state.aiError ? `
+      <div class="msg error-card">
+        ${state.aiError.question ? `<div class="err-q">${esc(state.aiError.question)}</div>` : ""}
+        <div class="err-text"><b>Error:</b> ${esc(state.aiError.error)}</div>
+        <div class="btn-row">
+          <button class="btn-primary small" id="btn-ai-retry">${esc(tr("ai_retry_btn"))}</button>
+          ${state.aiError.question ? `<button class="btn-secondary small" id="btn-ai-edit">${esc(tr("ai_edit_btn"))}</button>` : ""}
+        </div>
+      </div>` : "";
+    const thinkingText = state.aiRetryText || tr("ai_thinking");
     el.innerHTML = state.chat.map((m) =>
       m.role === "user"
         ? `<div class="msg user">${esc(m.content)}</div>`
         : `<div class="msg md">${renderMd(m.content)}</div>`
-    ).join("") + (state.aiThinking ? `<div class="msg muted">${esc(tr("ai_thinking"))}</div>` : "");
+    ).join("") + (state.aiThinking ? `<div class="msg muted">${esc(thinkingText)}</div>` : "") + errHtml;
+    const rb = $("btn-ai-retry");
+    if (rb) {
+      rb.onclick = async () => {
+        state.aiError = null;
+        state.aiRetryText = "";
+        state.aiThinking = true;
+        renderChat();
+        const res = await api().retry_last_ai();
+        if (!res.ok) {
+          state.aiThinking = false;
+          toast(res.error, "err");
+          renderChat();
+        } else if (res.full_chat) {
+          state.chat = res.full_chat;
+          renderChat();
+        }
+      };
+    }
+    const eb = $("btn-ai-edit");
+    if (eb && state.aiError?.question) {
+      eb.onclick = () => {
+        $("chat-input").value = state.aiError.question;
+        $("chat-input").focus();
+        state.aiError = null;
+        renderChat();
+      };
+    }
     el.scrollTop = el.scrollHeight;
   }
 
@@ -569,8 +772,10 @@
   function renderAll() {
     applyI18n();
     renderBadge();
+    renderGoals();
     renderOverview();
     renderManual();
+    renderClientLog();
     renderOAuth();
     renderChat();
     renderTrade();
@@ -606,8 +811,26 @@
     } else if (type === "trade_update") {
       state.trade = data || [];
       renderTrade();
+    } else if (type === "goals_update") {
+      state.goals = data || [];
+      renderGoals();
+      renderOverview();
+    } else if (type === "level_up") {
+      state.manual = data.manual;
+      if (data.analysis) state.analysis = data.analysis;
+      renderBadge();
+      renderManual();
+      renderClientLog();
+      renderOverview();
+      toast(`↑ ${data.name}: Lv ${data.level}`, "ok");
+    } else if (type === "ai_retry") {
+      state.aiRetryText = `${tr("ai_retry_status")} ${data.attempt}/${data.total}…`;
+      $("status-text").textContent = state.aiRetryText;
+      renderChat();
     } else if (type === "ai_done") {
       state.aiThinking = false;
+      state.aiRetryText = "";
+      state.aiError = null;
       state.chat = data.full_chat || [{ role: "assistant", content: data.markdown }];
       $("status-text").textContent = "";
       $("btn-analyze").disabled = false;
@@ -615,14 +838,19 @@
       switchView("ai");
     } else if (type === "chat_done") {
       state.aiThinking = false;
+      state.aiRetryText = "";
+      state.aiError = null;
       state.chat = data.full_chat || [];
+      $("status-text").textContent = "";
       renderChat();
     } else if (type === "ai_error") {
       state.aiThinking = false;
+      state.aiRetryText = "";
+      state.aiError = data;
       $("status-text").textContent = "";
       $("btn-analyze").disabled = false;
-      state.chat.push({ role: "assistant", content: `**Error:** ${data.error}` });
       renderChat();
+      switchView("ai");
       toast(data.error, "err");
     } else if (type === "compare_ai_done") {
       state.compareAi = data.markdown;
@@ -668,6 +896,9 @@
     $("s-ollama").value = s.ollama_url || "http://localhost:11434";
     $("s-watch").checked = !!s.watch_clipboard;
     $("s-popup").checked = !!s.show_popup;
+    $("s-watch-log").checked = s.watch_client_log !== false;
+    $("s-log-path").value = s.client_log_path || "";
+    $("s-log-path").placeholder = state.detectedClientLog || "A:\\SteamLibrary\\...\\Path of Exile 2\\logs\\Client.txt";
     $("s-test-out").textContent = "";
     $("settings-modal").hidden = false;
   }
@@ -754,10 +985,13 @@
         ollama_url: $("s-ollama").value,
         watch_clipboard: $("s-watch").checked,
         show_popup: $("s-popup").checked,
+        watch_client_log: $("s-watch-log").checked,
+        client_log_path: $("s-log-path").value,
       });
       if (res.ok) {
         state.settings = res.settings;
         state.analysis = res.analysis;
+        state.detectedClientLog = res.detected_client_log || state.detectedClientLog;
         state.oauthEmailTpl = res.oauth_email_template;
         $("settings-modal").hidden = true;
         renderAll();
@@ -782,13 +1016,50 @@
       }
       state.analysis = res.analysis;
       state.trade = res.trade || [];
+      if (res.goals) state.goals = res.goals;
       if (res.ai_started) {
         state.aiThinking = true;
+        state.aiRetryText = "";
+        state.aiError = null;
       } else {
         $("btn-analyze").disabled = false;
         $("status-text").textContent = "";
       }
       renderAll();
+    };
+
+    // Goals
+    $("goal-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const title = $("goal-title-in").value.trim();
+      if (!title) return;
+      const res = await api().add_goal(title, $("goal-cat-in").value, Number($("goal-prio-in").value), "", "");
+      if (res.ok) {
+        $("goal-title-in").value = "";
+        state.goals = res.goals;
+        renderGoals();
+        renderOverview();
+      }
+    };
+    $("btn-goals-rules").onclick = async () => {
+      const res = await api().refresh_goals_from_rules();
+      if (res.ok) { state.goals = res.goals; renderGoals(); renderOverview(); toast(tr("saved"), "ok"); }
+      else toast(res.error, "err");
+    };
+    $("btn-goals-clear-done").onclick = async () => {
+      const res = await api().clear_done_goals();
+      if (res.ok) { state.goals = res.goals; renderGoals(); renderOverview(); }
+    };
+
+    // Client.txt scan
+    $("btn-scan-log").onclick = async () => {
+      const res = await api().scan_client_log();
+      if (res.ok) {
+        state.detectedClientLog = res.path || "";
+        state.recentClientChars = res.characters || [];
+        renderClientLog();
+        toast(res.path ? `${res.characters.length} chars` : tr("client_log_missing"), res.path ? "ok" : "err");
+      }
     };
 
     // Manual capture
@@ -920,9 +1191,17 @@
       const q = $("chat-input").value.trim();
       if (!q) return;
       $("chat-input").value = "";
+      state.aiError = null;
+      state.aiRetryText = "";
       state.aiThinking = true;
       const res = await api().send_chat(q);
-      if (!res.ok) { state.aiThinking = false; toast(res.error, "err"); return; }
+      if (!res.ok) {
+        state.aiThinking = false;
+        $("chat-input").value = q;
+        toast(res.error, "err");
+        renderChat();
+        return;
+      }
       state.chat = res.full_chat || [];
       renderChat();
     };
@@ -948,7 +1227,10 @@
     state.manual = s.manual;
     state.analysis = s.analysis;
     state.trade = s.trade || [];
+    state.goals = s.goals || [];
     state.captureMode = s.capture_mode;
+    state.detectedClientLog = s.detected_client_log || "";
+    state.recentClientChars = s.recent_client_chars || [];
     state.oauthEmailTpl = s.oauth_email_template;
     renderAll();
   }

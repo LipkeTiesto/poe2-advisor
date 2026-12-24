@@ -1,0 +1,169 @@
+"""Prompt construction: turn the parsed build + rule analysis into compact context for the LLM."""
+from __future__ import annotations
+
+import json
+import re
+
+from .analysis import Analysis
+from .items import STAT_LABELS
+
+LANG_NAMES = {"uk": "Ukrainian (keep in-game terms such as skill, gem, item and stat names in English)",
+              "en": "English"}
+
+SYSTEM = """You are an expert Path of Exile 2 build advisor. You receive data exported from \
+Path of Building 2 (PoB2) for the player's current character: computed stats, equipped items, \
+skill gems with supports, allocated passives and nearby unallocated notables, plus rule-based \
+warnings. PoB2 data is the ground truth — trust it over your memory. Your knowledge of PoE2 may be \
+outdated (patches change gems, passives and items); if unsure that something exists in the current \
+version, say so briefly instead of inventing it. Be concrete and practical: name specific gems, \
+supports, notables from the provided list, and item stats. Prioritise by impact per effort/cost. \
+Respect the player's budget. Answer in {language}."""
+
+TASK = """Analyse this character and give advice. Use Markdown with these sections:
+
+## 1. Main problems
+The 3-5 most important issues, most critical first.
+## 2. Skills & supports
+What to change in skill gems and supports (swap/add/remove, gem levels), and why.
+## 3. Passive tree
+Which notables/keystones to take next (prefer the "Nearby unallocated" list) and anything worth respeccing.
+## 4. Gear: weakest slots
+Which slots to upgrade first and exactly what stats to look for.
+## 5. Defences & survival
+Resistances, life/ES, armour/evasion, recovery.
+## 6. Action plan
+A short numbered list of steps in priority order (cheap/easy first).
+
+After the Markdown, output ONE fenced ```json block with trade searches for the 1-3 most important \
+gear upgrades, in this exact shape (stat text must be the in-game mod wording with # for numbers; \
+pseudo stats like "+#% total to Fire Resistance", "+# total maximum Life", "+#% total Elemental \
+Resistance" are allowed):
+```json
+{{"trade": [{{"slot": "Helmet", "reason": "...", "stats": [{{"text": "+# total maximum Life", "min": 60}}]}}]}}
+```
+Valid slots: Helmet, Body Armour, Gloves, Boots, Amulet, Ring 1, Ring 2, Belt."""
+
+ISSUE_TEXT = {
+    "res_uncapped": "{res} is {value:g}% (cap 75%, missing {missing:g}%)",
+    "chaos_negative": "Chaos resistance is negative ({value:g}%)",
+    "low_pool": "Life+ES pool {pool:g} looks low for this level (rough expectation ~{expected:g})",
+    "spirit_free": "{value:g} unreserved Spirit — room for another aura/persistent buff",
+    "mana_cost": "Main skill mana cost {cost:g} is high relative to unreserved mana",
+    "low_accuracy": "Hit chance only {value:g}%",
+    "attr_missing": "{attr} {have:g} < required {need:g}",
+    "no_supports": "{skill} has no support gems",
+    "empty_slot": "{slot} slot is empty",
+    "low_rarity": "{slot} is only a {rarity} item",
+}
+
+KEY_STATS = ["Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "TotalEHP",
+             "CombinedDPS", "TotalDPS", "FullDPS", "AverageHit", "Speed", "CritChance", "HitChance",
+             "Armour", "Evasion", "EvadeChance", "PhysicalDamageReduction", "EffectiveBlockChance",
+             "FireResist", "ColdResist", "LightningResist", "ChaosResist",
+             "PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken",
+             "LightningMaximumHitTaken", "ChaosMaximumHitTaken",
+             "Str", "ReqStr", "Dex", "ReqDex", "Int", "ReqInt", "ManaCost",
+             "LifeRegenRecovery", "EffectiveMovementSpeedMod"]
+
+
+def issue_line(issue) -> str:
+    p = dict(issue.params)
+    if "res" in p:
+        p["res"] = STAT_LABELS.get(p["res"], p["res"])
+    try:
+        return ISSUE_TEXT[issue.key].format(**p)
+    except Exception:
+        return f"{issue.key} {p}"
+
+
+def build_context(a: Analysis, budget: float, currency: str, league: str) -> str:
+    b = a.build
+    def_type = "Chaos Inoculation (Life=1, Chaos Immune, Energy Shield based)" if a.ci else (
+        "Energy Shield based" if a.es_based else "Life based"
+    )
+    L = [f"# Character: level {b.level} {b.ascendancy or b.class_name} ({b.class_name})",
+         f"League: {league or 'unknown'}; budget for upgrades: {budget:g} {currency}",
+         f"Defence type: {def_type}"]
+    if a.keystones:
+        L.append("Active keystones: " + ", ".join(a.keystones))
+    L += ["", "## PoB computed stats"]
+    for k in KEY_STATS:
+        if k in b.stats:
+            try:
+                v = float(b.stats[k])
+                L.append(f"- {k}: {v:,.1f}".replace(",", " "))
+            except ValueError:
+                L.append(f"- {k}: {b.stats[k]}")
+    if b.full_dps:
+        L.append("- Full DPS breakdown: " + "; ".join(f"{n}: {v:,.0f}" for n, v in b.full_dps[:8]))
+    L += ["", "## Rule-based warnings"]
+    L += [f"- [{'!!!' if i.severity == 3 else '!!' if i.severity == 2 else '!'}] {issue_line(i)}" for i in a.issues] or ["- none"]
+
+    L += ["", "## Skills (active gem + supports)"]
+    main = b.main_skill
+    for g in b.skills:
+        if not g.gems:
+            continue
+        gems = ", ".join(f"{x.name} L{x.level}{f' Q{x.quality}' if x.quality else ''}{'' if x.enabled else ' (disabled)'}"
+                         + (" [support]" if x.support else "") for x in g.gems)
+        tag = " <- MAIN SKILL" if g is main else ""
+        src = f" (from {g.slot})" if g.slot else ""
+        L.append(f"- {'' if g.enabled else '(disabled) '}{gems}{src}{tag}")
+
+    L += ["", "## Equipped items (weakest first by rough rule score)"]
+    for ws in a.weapons:
+        L.append(f"### {ws.slot}\n{ws.item.to_text() if ws.item else '(empty)'}")
+    for ss in a.slots:
+        L.append(f"### {ss.slot} (score {ss.score:.0f})\n{ss.item.to_text() if ss.item else '(empty)'}")
+    for bslot, reason in a.blocked_slots.items():
+        L.append(f"### {bslot} (BLOCKED — {reason}; do NOT suggest equipping or buying anything for this slot)")
+    others = [k for k in b.items if k not in {s.slot for s in a.slots + a.weapons} and k not in a.blocked_slots]
+    for k in others:
+        L.append(f"### {k}\n{b.items[k].to_text()}")
+
+    if a.tree_info:
+        t = a.tree_info
+        L += ["", "## Passive tree",
+              f"- Allocated: {len(b.nodes)} nodes ({t['small']} small, {t['jewel']} jewel sockets)",
+              "- Keystones: " + (", ".join(n.name for n in t["keystone"]) or "none"),
+              "- Ascendancy: " + (", ".join(n.name for n in t["ascendancy"]) or "none")]
+        L.append("- Notables:")
+        for n in t["notable"]:
+            L.append(f"  - {n.name}: {' / '.join(n.stats)}")
+        if a.nearby:
+            L.append("- Nearby unallocated notables/keystones (distance in points):")
+            for d, n in a.nearby:
+                L.append(f"  - [{d}] {n.name}: {' / '.join(n.stats)}")
+    if b.notes:
+        L += ["", "## Player notes", b.notes]
+    return "\n".join(L)
+
+
+def analysis_messages(a: Analysis, budget: float, currency: str, league: str) -> list[dict]:
+    return [{"role": "user", "content": build_context(a, budget, currency, league) + "\n\n" + TASK}]
+
+
+def system_prompt(lang: str) -> str:
+    return SYSTEM.format(language=LANG_NAMES.get(lang, "English"))
+
+
+def compare_prompt(a: Analysis | None, slot: str, new_text: str, cur_text: str, lang: str) -> list[dict]:
+    ctx = build_context(a, 0, "", "") if a else "(no character loaded)"
+    q = (f"{ctx}\n\n# Question\nThe player found this item for slot '{slot}':\n```\n{new_text}\n```\n"
+         f"Currently equipped:\n```\n{cur_text or '(empty)'}\n```\n"
+         "Is it an upgrade for THIS build? Answer in 3-6 short bullet points and finish with a one-line verdict "
+         "(Upgrade / Sidegrade / Worse / Sell). Consider resist caps and attribute requirements.")
+    return [{"role": "user", "content": q}]
+
+
+def extract_trade_json(text: str) -> tuple[str, list]:
+    """Split AI answer into (markdown without json block, trade spec list)."""
+    m = list(re.finditer(r"```json\s*(\{.*?\})\s*```", text, re.S))
+    if not m:
+        return text, []
+    last = m[-1]
+    try:
+        spec = json.loads(last.group(1)).get("trade", [])
+    except Exception:
+        spec = []
+    return (text[:last.start()] + text[last.end():]).strip(), spec

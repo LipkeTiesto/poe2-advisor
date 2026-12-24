@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.py[cod]
+build/
+dist/
+PoE2Advisor.spec
+.pytest_cache/
+*.log
+.DS_Store
+Thumbs.db

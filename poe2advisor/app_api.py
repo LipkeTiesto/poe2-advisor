@@ -5,6 +5,7 @@ import base64
 import io
 import json
 import threading
+import time
 import webbrowser
 from dataclasses import asdict
 
@@ -12,7 +13,7 @@ from pathlib import Path
 
 from . import __version__
 from . import analysis as analysis_mod
-from . import client_log, clipboard, config, goals as goals_mod, i18n, llm, manual, oauth, pob, prompts, trade
+from . import client_log, clipboard, config, goals as goals_mod, i18n, llm, manual, oauth, pob, profiles as profiles_mod, prompts, trade, updater
 from .compare import Comparison, compare
 from .items import GEAR_SLOTS, STAT_LABELS, extract_stats, parse_game_item
 
@@ -34,17 +35,23 @@ class Bridge:
     def __init__(self, settings: config.Settings | None = None):
         self._s = settings or config.load()
         i18n.set_lang(self._s.language)
-        self._manual = manual.load()
-        self._goals: list[goals_mod.Goal] = goals_mod.load()
+        self._profiles_index = profiles_mod.load_index()
+        self._active_profile_id: str = self._profiles_index["active_id"]
+        m_path, g_path, c_path = profiles_mod.profile_paths(self._active_profile_id)
+        self._manual = manual.load(m_path)
+        self._goals: list[goals_mod.Goal] = goals_mod.load(g_path)
+        chat_data = profiles_mod.load_chat(c_path)
         self._build: pob.Build | None = None
         self._analysis: analysis_mod.Analysis | None = None
         self._source: str = self._s.active_source or "manual"
-        self._chat_history: list[dict] = []
-        self._chat_started_direct: bool = False
-        self._first_direct_q: str = ""
+        self._chat_history: list[dict] = list(chat_data["history"])
+        self._chat_started_direct: bool = bool(chat_data["started_direct"])
+        self._first_direct_q: str = str(chat_data["first_direct_q"])
         self._last_failed_ai: dict | None = None
         self._trade_rows: list[trade.TradeSearch] = []
         self._last_compare: Comparison | None = None
+        self._last_price_check: dict | None = None
+        self._update_info: dict | None = None
         self._capture_mode: bool = False
         self._leagues: list[str] = [self._s.league] if self._s.league else ["Standard"]
         self._win = None
@@ -60,6 +67,37 @@ class Bridge:
             self._build = manual.to_build(self._manual)
             self._analysis = analysis_mod.analyze(self._build)
             self._source = "manual"
+
+    def _active_paths(self) -> tuple[Path, Path, Path]:
+        return profiles_mod.profile_paths(self._active_profile_id)
+
+    def _save_manual(self) -> None:
+        m_path, _, _ = self._active_paths()
+        manual.save(self._manual, m_path)
+
+    def _save_goals(self) -> None:
+        _, g_path, _ = self._active_paths()
+        goals_mod.save(self._goals, g_path)
+
+    def _save_chat_locked(self) -> None:
+        _, _, c_path = self._active_paths()
+        profiles_mod.save_chat(c_path, self._chat_history, self._chat_started_direct, self._first_direct_q)
+
+    def _serialize_profiles(self) -> list[dict]:
+        return [dict(p) for p in self._profiles_index.get("profiles", [])]
+
+    def _sync_active_profile_meta(self) -> None:
+        name = self._manual.name if self._source == "manual" else (self._build.name if self._build else self._manual.name)
+        cls = self._build.class_name if self._build else self._manual.class_name
+        lvl = self._build.level if self._build else self._manual.level
+        profiles_mod.update_profile_meta(
+            self._profiles_index,
+            self._active_profile_id,
+            name=name,
+            class_name=cls,
+            level=lvl,
+            source=self._source,
+        )
 
     # ------------------------------------------------------------ lifecycle
     def _attach_window(self, win) -> None:
@@ -87,31 +125,64 @@ class Bridge:
     def _on_client_level_up(self, name: str, cls: str, level: int) -> None:
         if not self._s.watch_client_log:
             return
-        # Party-member safety: only auto-update if character name matches the user's character
-        if not self._manual.name or self._manual.name.strip().lower() != name.strip().lower():
+        name_l = name.strip().lower()
+        # Match active profile first
+        if self._manual.name and self._manual.name.strip().lower() == name_l:
+            if level <= int(self._manual.level or 1):
+                return
+            self._manual.level = int(level)
+            if cls and not self._manual.class_name:
+                self._manual.class_name = cls
+            self._save_manual()
+            a_dict = None
+            if self._source == "manual" or not self._build:
+                a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
+            self._emit("level_up", {
+                "name": name,
+                "class_name": cls,
+                "level": level,
+                "manual": self._serialize_manual(),
+                "analysis": a_dict,
+                "profiles": self._serialize_profiles(),
+            })
+            if self._toast and self._s.show_popup:
+                title = f"↑ {name}: Lv {level}"
+                sub = "Рівень оновлено з Client.txt" if self._s.language == "uk" else "Level updated from Client.txt"
+                self._toast.show_message(title, sub, "#d9b468", 3000)
             return
-        if level <= int(self._manual.level or 1):
-            return
-        self._manual.level = int(level)
-        if cls and not self._manual.ascendancy:
-            self._manual.ascendancy = cls
-        if cls and not self._manual.class_name:
-            self._manual.class_name = cls
-        manual.save(self._manual)
-        a_dict = None
-        if self._source == "manual" or not self._build:
-            a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
-        self._emit("level_up", {
-            "name": name,
-            "class_name": cls,
-            "level": level,
-            "manual": self._serialize_manual(),
-            "analysis": a_dict,
-        })
-        if self._toast and self._s.show_popup:
-            title = f"↑ {name}: Lv {level}"
-            sub = "Рівень оновлено з Client.txt" if self._s.language == "uk" else "Level updated from Client.txt"
-            self._toast.show_message(title, sub, "#d9b468", 3000)
+
+        # Check non-active saved profiles; unknown party members are still ignored
+        for entry in self._profiles_index.get("profiles", []):
+            if entry["id"] == self._active_profile_id:
+                continue
+            if entry.get("name") and entry["name"].strip().lower() == name_l:
+                if level <= int(entry.get("level") or 1):
+                    return
+                m_path, _, _ = profiles_mod.profile_paths(entry["id"])
+                other = manual.load(m_path)
+                other.level = int(level)
+                if cls and not other.class_name:
+                    other.class_name = cls
+                manual.save(other, m_path)
+                profiles_mod.update_profile_meta(
+                    self._profiles_index,
+                    entry["id"],
+                    name=other.name or entry["name"],
+                    class_name=other.class_name or entry.get("class_name", ""),
+                    level=other.level,
+                    source=entry.get("source", "manual"),
+                )
+                self._emit("profiles_update", {
+                    "profiles": self._serialize_profiles(),
+                    "active_profile_id": self._active_profile_id,
+                })
+                return
+
+    def _check_updates_bg(self) -> None:
+        info = updater.check_latest_release()
+        if info and info.get("available"):
+            self._update_info = info
+            self._emit("update_available", info)
 
     def _start_background(self) -> None:
         from .popup import CompareToast
@@ -121,6 +192,7 @@ class Bridge:
         self._watcher.start()
         self._restart_log_watcher()
         threading.Thread(target=self._load_leagues_bg, daemon=True).start()
+        threading.Thread(target=self._check_updates_bg, daemon=True).start()
 
     def _stop_background(self) -> None:
         if self._watcher:
@@ -327,6 +399,7 @@ class Bridge:
             "budget_currency": self._s.budget_currency,
             "watch_clipboard": self._s.watch_clipboard,
             "show_popup": self._s.show_popup,
+            "auto_price_check": self._s.auto_price_check,
             "watch_client_log": self._s.watch_client_log,
             "client_log_path": self._s.client_log_path,
             "last_pob_code": self._s.last_pob_code,
@@ -340,17 +413,30 @@ class Bridge:
             "has_api_key": bool(self._s.provider == "ollama" or self._s.api_key),
         }
 
-    def _set_active_build(self, b: pob.Build, source: str) -> dict:
+    def _set_active_build(self, b: pob.Build, source: str, reset_chat: bool = False) -> dict:
         self._build = b
         self._source = source
         self._s.active_source = source
         self._analysis = analysis_mod.analyze(b)
-        with self._lock:
-            self._chat_history = []
-            self._chat_started_direct = False
-            self._first_direct_q = ""
+        if reset_chat:
+            with self._lock:
+                self._chat_history = []
+                self._chat_started_direct = False
+                self._first_direct_q = ""
+                self._save_chat_locked()
+        self._sync_active_profile_meta()
         config.save(self._s)
         return self._serialize_analysis(self._analysis)
+
+    def _run_price_check_bg(self, item) -> None:
+        lg = self._s.league or "Standard"
+
+        def worker():
+            res = trade.price_check_item(item, lg)
+            self._last_price_check = res
+            self._emit("price_check_done", res)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _on_clipboard_change(self, text: str) -> None:
         if not text:
@@ -359,13 +445,14 @@ class Bridge:
             res = manual.add_clipboard_item(self._manual, text)
             if res:
                 slot, it = res
-                manual.save(self._manual)
+                self._save_manual()
                 data = self._set_active_build(manual.to_build(self._manual), "manual")
                 self._emit("manual_captured", {
                     "slot": slot,
                     "title": it.title,
                     "manual": self._serialize_manual(),
                     "analysis": data,
+                    "profiles": self._serialize_profiles(),
                 })
                 if self._toast and self._s.show_popup:
                     label = f"✓ {slot}: {it.title}"
@@ -379,12 +466,15 @@ class Bridge:
             return
         c = compare(it, self._analysis)
         self._last_compare = c
+        self._last_price_check = None
         sc = self._serialize_comparison(c)
         self._emit("clipboard_compare", sc)
         if self._toast and self._s.show_popup:
             rows = [(r["label"], f"{r['delta']:+g}", "#34d399" if r["delta"] > 0 else "#f87171" if r["delta"] < 0 else "#8b93a5")
                     for r in sc["diff"]]
             self._toast.show_comparison(it.title, c.slot, sc["verdict_text"], sc["verdict_color"], rows)
+        if self._s.auto_price_check:
+            self._run_price_check_bg(it)
 
     def _serialize_goals(self) -> list[dict]:
         return [asdict(g) for g in goals_mod.sort_goals(self._goals)]
@@ -393,6 +483,8 @@ class Bridge:
     def get_init_state(self) -> dict:
         log_path = self._resolve_client_log()
         recent = client_log.scan_recent_characters(log_path) if log_path else []
+        with self._lock:
+            chat_view = self._build_chat_view()
         return {
             "settings": self._serialize_settings(),
             "leagues": list(self._leagues),
@@ -400,6 +492,11 @@ class Bridge:
             "analysis": self._serialize_analysis(self._analysis),
             "trade": self._serialize_trade(),
             "goals": self._serialize_goals(),
+            "chat": chat_view,
+            "profiles": self._serialize_profiles(),
+            "active_profile_id": self._active_profile_id,
+            "update_info": self._update_info,
+            "price_check": self._last_price_check,
             "capture_mode": self._capture_mode,
             "detected_client_log": str(log_path) if log_path else "",
             "recent_client_chars": recent,
@@ -428,6 +525,8 @@ class Bridge:
             self._s.watch_clipboard = bool(data["watch_clipboard"])
         if "show_popup" in data:
             self._s.show_popup = bool(data["show_popup"])
+        if "auto_price_check" in data:
+            self._s.auto_price_check = bool(data["auto_price_check"])
         log_changed = False
         if "watch_client_log" in data:
             new_watch = bool(data["watch_client_log"])
@@ -472,7 +571,7 @@ class Bridge:
         for g in self._goals:
             if g.id == goal_id:
                 g.done = not g.done
-                goals_mod.save(self._goals)
+                self._save_goals()
                 return {"ok": True, "goals": self._serialize_goals()}
         return {"ok": False, "error": "Goal not found"}
 
@@ -483,17 +582,17 @@ class Bridge:
         g = goals_mod.new_goal(title=title, category=category, priority=priority,
                                details=details, slot=slot, source="user")
         self._goals.append(g)
-        goals_mod.save(self._goals)
+        self._save_goals()
         return {"ok": True, "goals": self._serialize_goals()}
 
     def delete_goal(self, goal_id: str) -> dict:
         self._goals = [g for g in self._goals if g.id != goal_id]
-        goals_mod.save(self._goals)
+        self._save_goals()
         return {"ok": True, "goals": self._serialize_goals()}
 
     def clear_done_goals(self) -> dict:
         self._goals = [g for g in self._goals if not g.done]
-        goals_mod.save(self._goals)
+        self._save_goals()
         return {"ok": True, "goals": self._serialize_goals()}
 
     def refresh_goals_from_rules(self) -> dict:
@@ -501,7 +600,7 @@ class Bridge:
             return {"ok": False, "error": "No character loaded"}
         incoming = goals_mod.from_rules(self._analysis, self._s.language)
         self._goals = goals_mod.merge_generated(self._goals, incoming)
-        goals_mod.save(self._goals)
+        self._save_goals()
         return {"ok": True, "goals": self._serialize_goals()}
 
     # ------------------------------------------------------------ Client.txt API
@@ -521,9 +620,9 @@ class Bridge:
             self._manual.level = max(1, int(level or 1))
         except (TypeError, ValueError):
             pass
-        manual.save(self._manual)
+        self._save_manual()
         a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
-        return {"ok": True, "manual": self._serialize_manual(), "analysis": a_dict}
+        return {"ok": True, "manual": self._serialize_manual(), "analysis": a_dict, "profiles": self._serialize_profiles()}
 
     def list_models(self, provider: str, key: str, ollama_url: str = "") -> dict:
         try:
@@ -559,7 +658,7 @@ class Bridge:
         if not res:
             return {"ok": False, "error": i18n.t("compare_not_item")}
         assigned_slot, it = res
-        manual.save(self._manual)
+        self._save_manual()
         a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
         return {
             "ok": True,
@@ -567,29 +666,36 @@ class Bridge:
             "title": it.title,
             "manual": self._serialize_manual(),
             "analysis": a_dict,
+            "profiles": self._serialize_profiles(),
         }
 
     def remove_manual_item(self, slot: str) -> dict:
         self._manual.items.pop(slot, None)
-        manual.save(self._manual)
+        self._save_manual()
         a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
         return {"ok": True, "manual": self._serialize_manual(), "analysis": a_dict}
 
     def remove_manual_skill(self, index: int) -> dict:
         if 0 <= int(index) < len(self._manual.skills):
             self._manual.skills.pop(int(index))
-            manual.save(self._manual)
+            self._save_manual()
             a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
             return {"ok": True, "manual": self._serialize_manual(), "analysis": a_dict}
         return {"ok": False, "error": "Invalid skill index"}
 
     def clear_manual(self) -> dict:
         self._manual = manual.ManualCharacter()
-        manual.save(self._manual)
+        self._save_manual()
         if self._source == "manual":
             self._build = None
             self._analysis = None
-        return {"ok": True, "manual": self._serialize_manual(), "analysis": self._serialize_analysis(self._analysis)}
+        self._sync_active_profile_meta()
+        return {
+            "ok": True,
+            "manual": self._serialize_manual(),
+            "analysis": self._serialize_analysis(self._analysis),
+            "profiles": self._serialize_profiles(),
+        }
 
     def update_manual_meta(self, meta: dict) -> dict:
         if "name" in meta:
@@ -615,9 +721,14 @@ class Bridge:
                             self._manual.stats[k] = int(num) if num.is_integer() else num
                         except ValueError:
                             pass
-        manual.save(self._manual)
+        self._save_manual()
         a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
-        return {"ok": True, "manual": self._serialize_manual(), "analysis": a_dict}
+        return {
+            "ok": True,
+            "manual": self._serialize_manual(),
+            "analysis": a_dict,
+            "profiles": self._serialize_profiles(),
+        }
 
     def _run_screenshot_extraction(self, mime: str, b64: str) -> dict:
         if self._s.provider != "ollama" and not self._s.api_key:
@@ -625,13 +736,14 @@ class Bridge:
         try:
             extracted = manual.extract_from_screenshot(self._s, b64, mime)
             updated = manual.merge_extracted(self._manual, extracted)
-            manual.save(self._manual)
+            self._save_manual()
             a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
             return {
                 "ok": True,
                 "updated": updated,
                 "manual": self._serialize_manual(),
                 "analysis": a_dict,
+                "profiles": self._serialize_profiles(),
             }
         except Exception as e:
             return {"ok": False, "error": str(e)}
@@ -675,8 +787,8 @@ class Bridge:
         try:
             b = pob.load(code)
             self._s.last_pob_code = code
-            a_dict = self._set_active_build(b, "pob")
-            return {"ok": True, "analysis": a_dict}
+            a_dict = self._set_active_build(b, "pob", reset_chat=True)
+            return {"ok": True, "analysis": a_dict, "profiles": self._serialize_profiles()}
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
@@ -709,8 +821,8 @@ class Bridge:
         try:
             b = oauth.fetch_character(self._s, name)
             self._s.oauth_last_character = name
-            a_dict = self._set_active_build(b, "oauth")
-            return {"ok": True, "analysis": a_dict}
+            a_dict = self._set_active_build(b, "oauth", reset_chat=True)
+            return {"ok": True, "analysis": a_dict, "profiles": self._serialize_profiles()}
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
@@ -738,7 +850,7 @@ class Bridge:
         if not any(not g.done for g in self._goals):
             with self._lock:
                 self._goals = goals_mod.merge_generated(self._goals, goals_mod.from_rules(a, self._s.language))
-                goals_mod.save(self._goals)
+                self._save_goals()
         searches = trade.rule_searches(a)
         with self._lock:
             self._trade_rows = list(searches)
@@ -773,20 +885,29 @@ class Bridge:
             def on_retry(attempt, total, err):
                 self._emit("ai_retry", {"attempt": attempt, "total": total, "error": err})
 
+            last_emit = [0.0]
+
+            def on_chunk(_delta: str, full_text: str):
+                now = time.monotonic()
+                if now - last_emit[0] >= 0.06:
+                    last_emit[0] = now
+                    self._emit("ai_chunk", {"text": full_text, "kind": "analysis"})
+
             def run_ai_bg():
                 try:
-                    reply = llm.chat(self._s, sysmsg, msgs, on_retry=on_retry)
+                    reply = llm.chat(self._s, sysmsg, msgs, on_retry=on_retry, on_chunk=on_chunk)
                     md, trade_spec, goals_spec = prompts.extract_structured_json(reply)
                     goals_snapshot = None
                     with self._lock:
                         self._chat_history.append({"role": "assistant", "content": reply})
                         self._busy_ai = False
                         self._last_failed_ai = None
+                        self._save_chat_locked()
                         if goals_spec:
                             incoming = goals_mod.from_ai_spec(goals_spec)
                             if incoming:
                                 self._goals = goals_mod.merge_generated(self._goals, incoming)
-                                goals_mod.save(self._goals)
+                                self._save_goals()
                                 goals_snapshot = self._serialize_goals()
                         chat_view = self._build_chat_view()
                     if goals_snapshot is not None:
@@ -804,6 +925,7 @@ class Bridge:
                     with self._lock:
                         self._busy_ai = False
                         self._last_failed_ai = {"kind": "analysis"}
+                        self._save_chat_locked()
                     self._emit("ai_error", {"error": str(e), "retryable": True, "kind": "analysis"})
 
             threading.Thread(target=run_ai_bg, daemon=True).start()
@@ -867,13 +989,22 @@ class Bridge:
         def on_retry(attempt, total, err):
             self._emit("ai_retry", {"attempt": attempt, "total": total, "error": err})
 
+        last_emit = [0.0]
+
+        def on_chunk(_delta: str, full_text: str):
+            now = time.monotonic()
+            if now - last_emit[0] >= 0.06:
+                last_emit[0] = now
+                self._emit("ai_chunk", {"text": full_text, "kind": "chat"})
+
         def worker():
             try:
-                reply = llm.chat(self._s, sysmsg, history_copy, on_retry=on_retry)
+                reply = llm.chat(self._s, sysmsg, history_copy, on_retry=on_retry, on_chunk=on_chunk)
                 with self._lock:
                     self._chat_history.append({"role": "assistant", "content": reply})
                     self._busy_ai = False
                     self._last_failed_ai = None
+                    self._save_chat_locked()
                     chat_view = self._build_chat_view()
                 self._emit("chat_done", {"full_chat": chat_view})
             except Exception as e:
@@ -884,10 +1015,22 @@ class Bridge:
                     self._first_direct_q = prev_first_q
                     self._busy_ai = False
                     self._last_failed_ai = {"kind": "chat", "question": q}
+                    self._save_chat_locked()
                 self._emit("ai_error", {"error": str(e), "retryable": True, "kind": "chat", "question": q})
 
         threading.Thread(target=worker, daemon=True).start()
         return {"ok": True, "full_chat": chat_view_initial}
+
+    def clear_chat(self) -> dict:
+        with self._lock:
+            if self._busy_ai:
+                return {"ok": False, "error": i18n.t("ai_busy")}
+            self._chat_history = []
+            self._chat_started_direct = False
+            self._first_direct_q = ""
+            self._last_failed_ai = None
+            self._save_chat_locked()
+        return {"ok": True, "full_chat": []}
 
     def retry_last_ai(self) -> dict:
         last = self._last_failed_ai
@@ -899,6 +1042,148 @@ class Bridge:
             return self.run_analysis(self._s.budget_amount, self._s.budget_currency, self._s.league)
         return {"ok": False, "error": "Nothing to retry"}
 
+    # ------------------------------------------------------------ profiles API
+    def list_profiles(self) -> dict:
+        return {
+            "ok": True,
+            "profiles": self._serialize_profiles(),
+            "active_profile_id": self._active_profile_id,
+        }
+
+    def create_profile(self, name: str = "") -> dict:
+        with self._lock:
+            if self._busy_ai:
+                return {"ok": False, "error": i18n.t("ai_busy")}
+            self._save_chat_locked()
+        self._save_manual()
+        self._save_goals()
+        idx, entry = profiles_mod.create_profile(name=name)
+        self._profiles_index = idx
+        self._active_profile_id = entry["id"]
+        self._manual = manual.ManualCharacter(name=entry["name"])
+        self._goals = []
+        self._build = None
+        self._analysis = None
+        self._source = "manual"
+        self._trade_rows = []
+        self._last_price_check = None
+        with self._lock:
+            self._chat_history = []
+            self._chat_started_direct = False
+            self._first_direct_q = ""
+            self._last_failed_ai = None
+        self._save_manual()
+        self._save_goals()
+        return {
+            "ok": True,
+            "profiles": self._serialize_profiles(),
+            "active_profile_id": self._active_profile_id,
+            "manual": self._serialize_manual(),
+            "analysis": None,
+            "goals": [],
+            "chat": [],
+            "trade": [],
+        }
+
+    def switch_profile(self, profile_id: str) -> dict:
+        ids = {p["id"] for p in self._profiles_index.get("profiles", [])}
+        if profile_id not in ids:
+            return {"ok": False, "error": "Profile not found"}
+        if profile_id == self._active_profile_id:
+            with self._lock:
+                chat_view = self._build_chat_view()
+            return {
+                "ok": True,
+                "profiles": self._serialize_profiles(),
+                "active_profile_id": self._active_profile_id,
+                "manual": self._serialize_manual(),
+                "analysis": self._serialize_analysis(self._analysis),
+                "goals": self._serialize_goals(),
+                "chat": chat_view,
+                "trade": self._serialize_trade(),
+            }
+        with self._lock:
+            if self._busy_ai:
+                return {"ok": False, "error": i18n.t("ai_busy")}
+            self._save_chat_locked()
+        self._save_manual()
+        self._save_goals()
+        self._profiles_index["active_id"] = profile_id
+        profiles_mod.save_index(self._profiles_index)
+        self._active_profile_id = profile_id
+        m_path, g_path, c_path = self._active_paths()
+        self._manual = manual.load(m_path)
+        self._goals = goals_mod.load(g_path)
+        chat_data = profiles_mod.load_chat(c_path)
+        with self._lock:
+            self._chat_history = list(chat_data["history"])
+            self._chat_started_direct = bool(chat_data["started_direct"])
+            self._first_direct_q = str(chat_data["first_direct_q"])
+            self._last_failed_ai = None
+            chat_view = self._build_chat_view()
+        self._trade_rows = []
+        self._last_price_check = None
+        if self._manual.items or self._manual.stats or self._manual.skills:
+            self._build = manual.to_build(self._manual)
+            self._analysis = analysis_mod.analyze(self._build)
+            self._source = "manual"
+        else:
+            self._build = None
+            self._analysis = None
+            self._source = "manual"
+        return {
+            "ok": True,
+            "profiles": self._serialize_profiles(),
+            "active_profile_id": self._active_profile_id,
+            "manual": self._serialize_manual(),
+            "analysis": self._serialize_analysis(self._analysis),
+            "goals": self._serialize_goals(),
+            "chat": chat_view,
+            "trade": [],
+        }
+
+    def delete_profile(self, profile_id: str) -> dict:
+        if len(self._profiles_index.get("profiles", [])) <= 1:
+            return {"ok": False, "error": "Cannot delete the last profile"}
+        with self._lock:
+            if self._busy_ai:
+                return {"ok": False, "error": i18n.t("ai_busy")}
+        idx, _removed = profiles_mod.delete_profile(profile_id)
+        self._profiles_index = idx
+        if self._active_profile_id == profile_id:
+            self._active_profile_id = idx["active_id"]
+            m_path, g_path, c_path = self._active_paths()
+            self._manual = manual.load(m_path)
+            self._goals = goals_mod.load(g_path)
+            chat_data = profiles_mod.load_chat(c_path)
+            with self._lock:
+                self._chat_history = list(chat_data["history"])
+                self._chat_started_direct = bool(chat_data["started_direct"])
+                self._first_direct_q = str(chat_data["first_direct_q"])
+                self._last_failed_ai = None
+            self._trade_rows = []
+            if self._manual.items or self._manual.stats or self._manual.skills:
+                self._build = manual.to_build(self._manual)
+                self._analysis = analysis_mod.analyze(self._build)
+                self._source = "manual"
+            else:
+                self._build = None
+                self._analysis = None
+                self._source = "manual"
+        with self._lock:
+            chat_view = self._build_chat_view()
+        return {
+            "ok": True,
+            "profiles": self._serialize_profiles(),
+            "active_profile_id": self._active_profile_id,
+            "manual": self._serialize_manual(),
+            "analysis": self._serialize_analysis(self._analysis),
+            "goals": self._serialize_goals(),
+            "chat": chat_view,
+            "trade": self._serialize_trade(),
+        }
+
+    # ------------------------------------------------------------ trade & price check
     def open_goal_trade(self, slot: str) -> dict:
         norm = str(slot or "").strip()
         if not norm:
@@ -927,6 +1212,28 @@ class Bridge:
             threading.Thread(target=_worker, daemon=True).start()
         return {"ok": True, "slot": norm, "trade": snapshot}
 
+    def price_check_last(self) -> dict:
+        c = self._last_compare
+        if not c or not c.new:
+            return {"ok": False, "error": "Nothing to price check"}
+        self._run_price_check_bg(c.new)
+        return {"ok": True, "started": True}
+
+    def price_check_text(self, text: str = "") -> dict:
+        src = text or clipboard.get_clipboard_text()
+        it = parse_game_item(src or "")
+        if not it:
+            return {"ok": False, "error": i18n.t("compare_not_item")}
+        res = trade.price_check_item(it, self._s.league or "Standard")
+        self._last_price_check = res
+        return {"ok": True, "price_check": res}
+
+    def check_updates(self) -> dict:
+        info = updater.check_latest_release()
+        if info and info.get("available"):
+            self._update_info = info
+        return {"ok": True, "update_info": info}
+
     def compare_clipboard(self) -> dict:
         txt = clipboard.get_clipboard_text()
         if not txt:
@@ -939,6 +1246,7 @@ class Bridge:
             return {"ok": False, "error": i18n.t("compare_not_item")}
         c = compare(it, self._analysis)
         self._last_compare = c
+        self._last_price_check = None
         return {"ok": True, "comparison": self._serialize_comparison(c)}
 
     def ask_ai_compare(self) -> dict:

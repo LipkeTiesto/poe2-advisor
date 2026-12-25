@@ -1,0 +1,312 @@
+"""Headless Playwright E2E tests for the PoE2 Advisor WebView UI."""
+from __future__ import annotations
+
+import functools
+import http.server
+import json
+import os
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from poe2advisor import app_api, config
+
+try:
+    from playwright.sync_api import sync_playwright
+    _HAS_PLAYWRIGHT = True
+except ImportError:
+    sync_playwright = None
+    _HAS_PLAYWRIGHT = False
+
+_REQUIRE_PW = os.environ.get("CI_REQUIRE_PLAYWRIGHT") == "1"
+
+
+class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass
+
+
+class _FakeWindow:
+    def __init__(self):
+        self.events: list[str] = []
+        self._lock = threading.Lock()
+
+    def evaluate_js(self, script: str):
+        with self._lock:
+            self.events.append(script)
+
+    def minimize(self):
+        pass
+
+    def maximize(self):
+        pass
+
+    def restore(self):
+        pass
+
+    def destroy(self):
+        pass
+
+
+@unittest.skipUnless(_HAS_PLAYWRIGHT or _REQUIRE_PW, "Playwright not installed")
+class TestWebUIE2E(unittest.TestCase):
+    def test_v04_ui_end_to_end(self):
+        if not _HAS_PLAYWRIGHT:
+            self.fail("CI_REQUIRE_PLAYWRIGHT=1 but playwright is not installed")
+
+        web_dir = Path(__file__).resolve().parent.parent / "poe2advisor" / "web"
+        handler = functools.partial(_QuietHandler, directory=str(web_dir))
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        port = server.server_address[1]
+        srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        srv_thread.start()
+
+        console_errors: list[str] = []
+        page_errors: list[str] = []
+
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                tdp = Path(td)
+                cfg_p = tdp / "config.json"
+                man_p = tdp / "manual.json"
+                goals_p = tdp / "goals.json"
+                chat_p = tdp / "chat.json"
+                with mock.patch.object(config, "_path", return_value=cfg_p), \
+                     mock.patch.object(config, "manual_profile_path", return_value=man_p), \
+                     mock.patch.object(config, "goals_path", return_value=goals_p), \
+                     mock.patch.object(config, "chat_path", return_value=chat_p):
+                    s = config.Settings(
+                        language="uk",
+                        provider="gemini",
+                        api_keys={"gemini": "AIzaE2ESecret123456"},
+                    )
+                    config.save(s)
+                    br = app_api.Bridge(s)
+                    br._win = _FakeWindow()
+
+                    # Pre-populate a goal with Boots slot for Trade highlight test
+                    br.add_goal("Upgrade boots", "gear", 1)
+                    with br._lock:
+                        br._goals[0].slot = "Boots"
+                        br._save_goals()
+
+                    with sync_playwright() as p:
+                        browser = p.chromium.launch(headless=True)
+                        page = browser.new_page(viewport={"width": 1280, "height": 800})
+                        page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+                        page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+                        def _py_call(method: str, args: list):
+                            if method.startswith("_") or not hasattr(br, method):
+                                return {"ok": False, "error": f"Unknown API: {method}"}
+                            fn = getattr(br, method)
+                            return fn(*(args or []))
+
+                        page.expose_function("__pyCall", _py_call)
+                        page.add_init_script("""
+                            window.pywebview = {
+                                api: new Proxy({}, {
+                                    get: (_, prop) => (...args) => window.__pyCall(String(prop), args)
+                                })
+                            };
+                        """)
+
+                        page.goto(f"http://127.0.0.1:{port}/index.html", wait_until="domcontentloaded")
+                        page.evaluate("window.dispatchEvent(new Event('pywebviewready'));")
+                        page.wait_for_selector("#app-ver")
+
+                        def emit(ev_type: str, data):
+                            payload = json.dumps({"type": ev_type, "data": data}, ensure_ascii=True)
+                            page.evaluate(f"window.onAppEvent && window.onAppEvent({payload});")
+
+                        # 1. Version badge + silent update pill
+                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.4.0")
+                        self.assertTrue(page.locator("#btn-update-pill").is_hidden())
+                        emit("update_available", {
+                            "available": True,
+                            "latest": "v0.5.0",
+                            "current": "0.4.0",
+                            "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.5.0",
+                        })
+                        self.assertTrue(page.locator("#btn-update-pill").is_visible())
+                        self.assertIn("v0.5.0", page.locator("#btn-update-pill").inner_text())
+
+                        # 2. Settings modal: masked key, Esc, backdrop, uk<->en preserving key, Clear, auto_price_check
+                        page.click("#btn-open-settings")
+                        page.wait_for_selector("#settings-modal:not([hidden])")
+                        self.assertNotIn("AIzaE2ESecret123456", page.locator("#s-key").get_attribute("placeholder") or "")
+                        page.keyboard.press("Escape")
+                        self.assertTrue(page.locator("#settings-modal").is_hidden())
+
+                        page.click("#btn-open-settings")
+                        page.wait_for_selector("#settings-modal:not([hidden])")
+                        page.mouse.click(5, 5)
+                        self.assertTrue(page.locator("#settings-modal").is_hidden())
+
+                        page.click("#btn-open-settings")
+                        page.wait_for_selector("#settings-modal:not([hidden])")
+                        page.select_option("#s-lang", "en")
+                        page.check("#s-auto-price")
+                        page.click("#btn-save-settings")
+                        page.wait_for_selector("#settings-modal", state="hidden")
+                        self.assertEqual(br._s.language, "en")
+                        self.assertTrue(br._s.auto_price_check)
+                        self.assertEqual(br._s.api_keys.get("gemini"), "AIzaE2ESecret123456")
+
+                        page.click("#btn-open-settings")
+                        page.wait_for_selector("#settings-modal:not([hidden])")
+                        self.assertTrue(page.locator("#s-auto-price").is_checked())
+                        page.click("#btn-clear-key")
+                        page.select_option("#s-lang", "uk")
+                        page.click("#btn-save-settings")
+                        page.wait_for_selector("#settings-modal", state="hidden")
+                        self.assertNotIn("gemini", br._s.api_keys)
+                        self.assertEqual(br._s.language, "uk")
+
+                        # 3. Multi-character profiles create / switch / delete
+                        page.evaluate("window.prompt = () => 'AltRanger'; window.confirm = () => true;")
+                        page.click("#btn-profile-add")
+                        page.wait_for_function("document.querySelectorAll('#profile-select option').length === 2")
+                        alt_id = page.locator("#profile-select").input_value()
+                        self.assertNotEqual(alt_id, "default")
+                        self.assertEqual(len(page.locator("#goals-list .goal-item").all()), 0)
+
+                        # 4. All 14 Core Stats inputs + saving name updates #badge-title
+                        page.click(".nav-item[data-view='import']")
+                        for sid in (
+                            "Life", "EnergyShield", "Mana", "Spirit", "CombinedDPS",
+                            "Armour", "Evasion", "FireResist", "ColdResist",
+                            "LightningResist", "ChaosResist", "Str", "Dex", "Int",
+                        ):
+                            self.assertEqual(page.locator(f"#m-{sid}").count(), 1)
+                        page.fill("#m-name", "AltHero")
+                        page.fill("#m-level", "33")
+                        page.fill("#m-Evasion", "450")
+                        page.fill("#m-Mana", "300")
+                        page.fill("#m-Str", "40")
+                        page.fill("#m-Dex", "90")
+                        page.fill("#m-Int", "25")
+                        page.click("#btn-save-meta")
+                        page.wait_for_function("document.querySelector('#badge-title').textContent.includes('AltHero')")
+
+                        # Switch back to default profile -> stats/goals isolated
+                        page.select_option("#profile-select", "default")
+                        page.wait_for_function("!document.querySelector('#badge-title').textContent.includes('AltHero')")
+                        page.click(".nav-item[data-view='goals']")
+                        self.assertGreaterEqual(page.locator("#goals-list .goal-item").count(), 1)
+
+                        # Switch back to alt and delete it
+                        page.select_option("#profile-select", alt_id)
+                        page.wait_for_function("document.querySelector('#badge-title').textContent.includes('AltHero')")
+                        page.click("#btn-profile-del")
+                        page.wait_for_function("document.querySelectorAll('#profile-select option').length === 1")
+                        page.wait_for_function("!document.querySelector('#badge-title').textContent.includes('AltHero')")
+
+                        # 5. Live AI streaming hides unclosed ```json and shows cursor -> ai_done clears it + Clear chat
+                        emit("ai_chunk", {
+                            "text": "Keep **life** high\n```json\n{\"goals\":[",
+                            "kind": "analysis",
+                        })
+                        page.click(".nav-item[data-view='ai']")
+                        self.assertGreaterEqual(page.locator("#ai-stream .streaming-cursor").count(), 1)
+                        self.assertNotIn("```json", page.locator("#ai-stream").inner_text())
+
+                        # 6. Markdown renderer: fenced code, table, safe data-ext-url, inline backticks with asterisks
+                        md_sample = (
+                            "Check `a*b*c` and [PoE2](https://www.pathofexile.com/trade2).\n\n"
+                            "```txt\nline1\n```\n\n"
+                            "| Col | Val |\n| --- | --- |\n| Fire | 75% |\n"
+                        )
+                        emit("ai_done", {
+                            "markdown": md_sample,
+                            "full_chat": [{"role": "assistant", "content": md_sample}],
+                        })
+                        self.assertEqual(page.locator("#ai-stream .streaming-cursor").count(), 0)
+                        self.assertEqual(page.locator("#ai-stream pre code").count(), 1)
+                        self.assertEqual(page.locator("#ai-stream table.md-table").count(), 1)
+                        self.assertEqual(page.locator("#ai-stream a[data-ext-url]").count(), 1)
+                        inline_code_html = page.locator("#ai-stream code").first.inner_html()
+                        self.assertEqual(inline_code_html, "a*b*c")
+
+                        page.click("#btn-chat-clear")
+                        page.wait_for_function("document.querySelector('#ai-stream .muted') !== null")
+
+                        # 7. Goals -> [data-trade-slot] switches to Trade tab and highlights row
+                        page.click(".nav-item[data-view='goals']")
+                        with mock.patch.object(br, "open_goal_trade", return_value={
+                            "ok": True,
+                            "slot": "Boots",
+                            "trade": [{
+                                "slot": "Boots",
+                                "url": "https://www.pathofexile.com/trade2/search/poe2/Standard",
+                                "total": 12,
+                                "price_text": "3–5 exalted",
+                                "stats": ["move_speed ≥20"],
+                                "source": "rule",
+                                "error": "",
+                            }],
+                        }):
+                            page.locator("#goals-list [data-trade-slot]").first.click()
+                            page.wait_for_selector("#view-trade.active .trade-row.highlight")
+                        self.assertIn("Boots", page.locator("#view-trade .trade-row.highlight").inner_text())
+
+                        # 8. Compare Price Check button enabled on noslot Jewel + #btn-cmp-ai disabled on blocked
+                        page.click(".nav-item[data-view='compare']")
+                        emit("clipboard_compare", {
+                            "verdict": "noslot",
+                            "verdict_text": "Non-gear",
+                            "verdict_color": "#8b93a5",
+                            "slot": "",
+                            "new": {"title": "Ruby Jewel"},
+                            "diff": [],
+                            "current": None,
+                        })
+                        self.assertFalse(page.locator("#btn-cmp-price").is_disabled())
+                        self.assertTrue(page.locator("#btn-cmp-ai").is_disabled())
+
+                        emit("price_check_done", {
+                            "item_title": "Ruby Jewel",
+                            "rarity": "Rare",
+                            "league": "Standard",
+                            "total": 9,
+                            "price_text": "5–8 exalted",
+                            "url": "https://www.pathofexile.com/trade2/search/poe2/Standard/abc",
+                            "filters_used": ["jewel", "Life ≥50"],
+                            "error": "",
+                        })
+                        self.assertIn("5–8 exalted", page.locator(".price-card").inner_text())
+                        self.assertIn("Life ≥50", page.locator(".price-card .price-chips").inner_text())
+
+                        emit("clipboard_compare", {
+                            "verdict": "blocked",
+                            "verdict_text": "Blocked",
+                            "verdict_color": "#8b93a5",
+                            "slot": "Body Armour",
+                            "new": {"title": "Plate"},
+                            "diff": [],
+                            "current": None,
+                        })
+                        self.assertTrue(page.locator("#btn-cmp-ai").is_disabled())
+
+                        # 9. Layout at 960x640 has zero horizontal overflow
+                        page.set_viewport_size({"width": 960, "height": 640})
+                        for view in ("overview", "goals", "import", "ai", "trade", "compare"):
+                            page.click(f".nav-item[data-view='{view}']")
+                            overflow = page.evaluate(
+                                "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+                            )
+                            self.assertLessEqual(overflow, 1, f"Horizontal overflow on {view}: {overflow}px")
+
+                        browser.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        self.assertEqual(console_errors, [], f"Console errors: {console_errors}")
+        self.assertEqual(page_errors, [], f"Page errors: {page_errors}")
+
+
+if __name__ == "__main__":
+    unittest.main()

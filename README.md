@@ -1,4 +1,4 @@
-# PoE2 Advisor v0.3
+# PoE2 Advisor v0.4
 
 A Windows desktop application (clean dark UI built on WebView2) that analyzes your **Path of Exile 2** character, gives AI build advice, generates links to the official trade site, and compares items straight from the game via `Ctrl+C` without stealing focus.
 
@@ -7,6 +7,13 @@ A Windows desktop application (clean dark UI built on WebView2) that analyzes yo
 Double-click the prebuilt [`dist/PoE2Advisor.exe`](dist/PoE2Advisor.exe). Neither Python nor any extra software is required (it uses Windows' built-in Edge WebView2).
 
 Settings, API keys, and your imported character are stored locally in `%APPDATA%\PoE2Advisor\`.
+
+## What's New in v0.4
+- **Live AI streaming & persistent chat:** AI replies stream token-by-token (SSE/NDJSON for Gemini, OpenAI, Anthropic, and Ollama) and chat history persists per character across restarts, with a **Clear chat** button.
+- **Price Check on `Ctrl+C`:** check estimated market prices for dropped uniques and rares (80% key-stat floor) directly on the **Compare** tab (plus optional auto price-check in **Settings**).
+- **Multi-character profiles:** create, switch, and delete isolated character profiles with their own gear, stats, goals, and chat history (with `Client.txt` level-up tracking across saved profiles).
+- **Auto-update badge & automated `.exe` releases:** silent check against GitHub Releases shows a clickable titlebar pill when a newer version is available; tagged pushes automatically build, smoke-test, and publish `PoE2Advisor.exe` with SHA-256 checksums.
+- **Hardened security & CI:** Windows DPAPI encryption for API keys/OAuth tokens, masked keys in Settings, weapon DPS & PoE2 mod parsing fixes, and Linux/Windows CI including headless Playwright E2E tests.
 
 ## What's New in v0.3
 - **Upgrade Goals (checklist):** dedicated **Goals** tab and a **Top priorities now** panel on **Overview**. The AI automatically builds a prioritized list (`P1/P2/P3`) with quick **Trade** links; you can check off completed items and add your own goals.

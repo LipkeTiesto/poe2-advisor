@@ -8,7 +8,7 @@ import zlib
 from pathlib import Path
 from unittest import mock
 
-from poe2advisor import analysis, app_api, client_log, compare, config, goals, i18n, items, llm, manual, oauth, pob, prompts, trade
+from poe2advisor import analysis, app_api, client_log, compare, config, goals, i18n, items, llm, manual, oauth, pob, profiles, prompts, trade, updater
 
 SAMPLE_XML = """<PathOfBuilding2>
 <Build level="42" className="Warrior" ascendClassName="Titan" mainSocketGroup="1">
@@ -879,7 +879,7 @@ Implicits: 0
                 self.assertNotIn("api_keys", ser)
                 self.assertTrue(ser["api_keys_configured"]["gemini"])
                 self.assertNotIn("AIzaSecret123456", ser["api_keys_masked"]["gemini"])
-                self.assertEqual(ser["version"], "0.3.0")
+                self.assertEqual(ser["version"], "0.4.0")
 
                 # Blank string preserves existing key
                 br.save_settings({"api_keys": {"gemini": ""}})
@@ -1018,6 +1018,348 @@ Implicits: 0
         self.assertEqual(tr_nf, [])
         self.assertEqual(len(g_nf), 1)
         self.assertEqual(g_nf[0]["title"], "Upgrade")
+
+
+class TestV04Features(unittest.TestCase):
+    def _mock_stream_resp(self, lines, status_code=200, headers=None, raise_after=None):
+        r = mock.MagicMock()
+        r.status_code = status_code
+        r.headers = headers or {}
+        r.__enter__ = mock.MagicMock(return_value=r)
+        r.__exit__ = mock.MagicMock(return_value=False)
+
+        def _gen():
+            for ln in lines:
+                yield ln
+            if raise_after is not None:
+                raise raise_after
+
+        r.iter_lines.side_effect = lambda decode_unicode=True: _gen()
+        return r
+
+    def test_llm_streaming_all_providers_and_retry_rules(self):
+        import json as _json
+        import requests as _req
+
+        msgs = [{"role": "user", "content": "hi"}]
+
+        # Gemini SSE
+        g_lines = [
+            "data: " + _json.dumps({"candidates": [{"content": {"parts": [{"text": "Hel"}]}}]}),
+            "data: " + _json.dumps({"candidates": [{"content": {"parts": [{"text": "lo"}]}}]}),
+            "data: [DONE]",
+        ]
+        seen = []
+        with mock.patch("requests.post", return_value=self._mock_stream_resp(g_lines)) as mp:
+            out = llm.chat(
+                config.Settings(provider="gemini", api_keys={"gemini": "k"}),
+                "sys", msgs, on_chunk=lambda d, f: seen.append((d, f)),
+            )
+            self.assertEqual(out, "Hello")
+            self.assertEqual(seen, [("Hel", "Hel"), ("lo", "Hello")])
+            self.assertIn("streamGenerateContent?alt=sse", mp.call_args.args[0])
+            self.assertTrue(mp.call_args.kwargs["stream"])
+
+        # OpenAI SSE
+        o_lines = [
+            "data: " + _json.dumps({"choices": [{"delta": {"content": "One "}}]}),
+            "data: " + _json.dumps({"choices": [{"delta": {"content": "Two"}}]}),
+            "data: [DONE]",
+        ]
+        seen = []
+        with mock.patch("requests.post", return_value=self._mock_stream_resp(o_lines)) as mp:
+            out = llm.chat(
+                config.Settings(provider="openai", api_keys={"openai": "k"}),
+                "sys", msgs, on_chunk=lambda d, f: seen.append(d),
+            )
+            self.assertEqual(out, "One Two")
+            self.assertEqual(seen, ["One ", "Two"])
+            self.assertTrue(mp.call_args.kwargs["json"]["stream"])
+
+        # Anthropic SSE
+        a_lines = [
+            "event: content_block_delta",
+            "data: " + _json.dumps({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "A"}}),
+            "data: " + _json.dumps({"type": "content_block_delta", "delta": {"type": "text_delta", "text": "B"}}),
+            "data: " + _json.dumps({"type": "message_stop"}),
+        ]
+        seen = []
+        with mock.patch("requests.post", return_value=self._mock_stream_resp(a_lines)) as mp:
+            out = llm.chat(
+                config.Settings(provider="anthropic", api_keys={"anthropic": "k"}),
+                "sys", msgs, on_chunk=lambda d, f: seen.append(d),
+            )
+            self.assertEqual(out, "AB")
+            self.assertEqual(seen, ["A", "B"])
+            self.assertTrue(mp.call_args.kwargs["json"]["stream"])
+
+        # Ollama NDJSON
+        ol_lines = [
+            _json.dumps({"message": {"content": "Lo"}, "done": False}),
+            _json.dumps({"message": {"content": "cal"}, "done": True}),
+        ]
+        seen = []
+        with mock.patch("requests.post", return_value=self._mock_stream_resp(ol_lines)) as mp:
+            out = llm.chat(
+                config.Settings(provider="ollama"),
+                "sys", msgs, on_chunk=lambda d, f: seen.append(d),
+            )
+            self.assertEqual(out, "Local")
+            self.assertEqual(seen, ["Lo", "cal"])
+            self.assertTrue(mp.call_args.kwargs["json"]["stream"])
+
+        # Retry allowed BEFORE first chunk is emitted
+        r503 = self._mock_stream_resp([], status_code=503)
+        r503.json.return_value = {"error": {"message": "busy"}}
+        retries = []
+        with mock.patch("requests.post", side_effect=[r503, self._mock_stream_resp(g_lines)]) as mp, \
+             mock.patch("time.sleep"):
+            out = llm.chat(
+                config.Settings(provider="gemini", api_keys={"gemini": "k"}),
+                "sys", msgs, retries=2,
+                on_retry=lambda cur, tot, err: retries.append((cur, tot)),
+                on_chunk=lambda d, f: None,
+            )
+            self.assertEqual(out, "Hello")
+            self.assertEqual(mp.call_count, 2)
+            self.assertEqual(retries, [(2, 3)])
+
+        # NO retry AFTER partial chunk was emitted
+        partial = self._mock_stream_resp(
+            ["data: " + _json.dumps({"candidates": [{"content": {"parts": [{"text": "part"}]}}]})],
+            raise_after=_req.ConnectionError("drop"),
+        )
+        seen = []
+        with mock.patch("requests.post", return_value=partial) as mp, \
+             mock.patch("time.sleep"):
+            with self.assertRaises(llm.LLMError):
+                llm.chat(
+                    config.Settings(provider="gemini", api_keys={"gemini": "k"}),
+                    "sys", msgs, retries=2,
+                    on_chunk=lambda d, f: seen.append(d),
+                )
+            self.assertEqual(seen, ["part"])
+            self.assertEqual(mp.call_count, 1)
+
+        # Empty stream raises retryable LLMError
+        with mock.patch("requests.post", return_value=self._mock_stream_resp(["data: [DONE]"])) as mp, \
+             mock.patch("time.sleep"):
+            with self.assertRaises(llm.LLMError) as ctx:
+                llm.chat(
+                    config.Settings(provider="gemini", api_keys={"gemini": "k"}),
+                    "sys", msgs, retries=0,
+                    on_chunk=lambda d, f: None,
+                )
+            self.assertTrue(ctx.exception.retryable)
+            self.assertIn("Empty streamed response", str(ctx.exception))
+
+    def test_price_check_unique_rare_and_error_fallback(self):
+        import json as _json
+
+        captured = {}
+
+        def _fake_req_unique(method, url, data=None, **kw):
+            resp = mock.MagicMock(status_code=200)
+            if method == "POST":
+                captured["unique_q"] = _json.loads(data)
+                resp.json.return_value = {"id": "u123", "total": 42, "result": ["id1", "id2", "id3"]}
+            else:
+                resp.json.return_value = {"result": [
+                    {"listing": {"price": {"amount": 2, "currency": "divine"}}},
+                    {"listing": {"price": {"amount": 3, "currency": "divine"}}},
+                    {"listing": {"price": {"amount": 100, "currency": "exalted"}}},
+                ]}
+            return resp
+
+        unique_item = items.parse_game_item(THIEFS_TORMENT_TEXT)
+        with mock.patch.object(trade, "_request", side_effect=_fake_req_unique):
+            res = trade.price_check_item(unique_item, "Standard")
+        uq = captured["unique_q"]["query"]
+        self.assertEqual(uq["name"], "Thief's Torment")
+        self.assertEqual(uq["type"], "Emerald Ring")
+        self.assertEqual(uq["filters"]["type_filters"]["filters"]["rarity"]["option"], "unique")
+        self.assertEqual(res["total"], 42)
+        self.assertEqual(res["min_price"], 2.0)
+        self.assertEqual(res["median_price"], 2.5)
+        self.assertEqual(res["price_text"], "2–2.5 divine")
+        self.assertIn("u123", res["url"])
+
+        def _fake_req_rare(method, url, data=None, **kw):
+            resp = mock.MagicMock(status_code=200)
+            if method == "POST":
+                captured["rare_q"] = _json.loads(data)
+                resp.json.return_value = {"id": "r456", "total": 5, "result": ["a"]}
+            else:
+                resp.json.return_value = {"result": [
+                    {"listing": {"price": {"amount": 10, "currency": "exalted"}}},
+                ]}
+            return resp
+
+        rare_item = items.parse_game_item(HELM_TEXT)
+        with mock.patch.object(trade, "_request", side_effect=_fake_req_rare):
+            res_r = trade.price_check_item(rare_item, "Dawn of the Hunt")
+        rq = captured["rare_q"]["query"]
+        self.assertEqual(rq["filters"]["type_filters"]["filters"]["category"]["option"], "armour.helmet")
+        # HELM_TEXT has life=68 (->54), total_ele_res=74 (->59, skipping individual ele res), str=12 (->9)
+        stat_block = rq["stats"][0]
+        self.assertEqual(stat_block["type"], "count")
+        self.assertEqual(stat_block["value"]["min"], 2)
+        mins = {f["id"]: f["value"]["min"] for f in stat_block["filters"]}
+        self.assertEqual(mins[trade.STAT_IDS["life"]], int(68 * 0.8))
+        self.assertEqual(mins[trade.STAT_IDS["ele_res"]], int(74 * 0.8))
+        self.assertEqual(mins[trade.STAT_IDS["str"]], max(1, int(12 * 0.8)))
+        self.assertNotIn(trade.STAT_IDS["fire_res"], mins)
+        self.assertEqual(res_r["price_text"], "10–10 exalted")
+
+        # Error fallback returns URL & message without raising
+        r_err = mock.MagicMock(status_code=429)
+        r_err.json.return_value = {"error": {"message": "Rate limit exceeded"}}
+        with mock.patch.object(trade, "_request", return_value=r_err):
+            res_e = trade.price_check_item(rare_item, "Standard")
+        self.assertEqual(res_e["error"], "Rate limit exceeded")
+        self.assertEqual(res_e["price_text"], "Rate limit exceeded")
+        self.assertIn("/trade2/search/poe2/Standard?q=", res_e["url"])
+
+    def test_updater_version_parsing_and_check(self):
+        self.assertEqual(updater.parse_version("v0.4.1-beta"), (0, 4, 1))
+        self.assertEqual(updater.parse_version("bad"), (0,))
+        self.assertTrue(updater.is_newer("v0.4.0", "0.3.9"))
+        self.assertTrue(updater.is_newer("v1.0", "0.9.9"))
+        self.assertFalse(updater.is_newer("v0.4.0", "0.4.0"))
+        self.assertFalse(updater.is_newer("v0.3.9", "0.4.0"))
+
+        r_new = mock.MagicMock(status_code=200)
+        r_new.json.return_value = {
+            "tag_name": "v0.5.0",
+            "html_url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.5.0",
+            "assets": [{"name": "PoE2Advisor.exe", "browser_download_url": "https://example.com/PoE2Advisor.exe"}],
+        }
+        with mock.patch("requests.get", return_value=r_new):
+            info = updater.check_latest_release(current_version="0.4.0")
+        self.assertTrue(info["available"])
+        self.assertEqual(info["latest"], "v0.5.0")
+        self.assertEqual(info["download_url"], "https://example.com/PoE2Advisor.exe")
+
+        r_same = mock.MagicMock(status_code=200)
+        r_same.json.return_value = {"tag_name": "v0.4.0", "html_url": "https://example.com", "assets": []}
+        with mock.patch("requests.get", return_value=r_same):
+            self.assertFalse(updater.check_latest_release(current_version="0.4.0")["available"])
+
+        with mock.patch("requests.get", side_effect=RuntimeError("offline")):
+            self.assertIsNone(updater.check_latest_release(current_version="0.4.0"))
+
+        r_404 = mock.MagicMock(status_code=404)
+        with mock.patch("requests.get", return_value=r_404):
+            self.assertIsNone(updater.check_latest_release(current_version="0.4.0"))
+
+    def test_profiles_isolation_and_non_active_level_up(self):
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            with mock.patch.object(config, "_path", return_value=tdp / "config.json"), \
+                 mock.patch.object(config, "manual_profile_path", return_value=tdp / "manual.json"), \
+                 mock.patch.object(config, "goals_path", return_value=tdp / "goals.json"), \
+                 mock.patch.object(config, "chat_path", return_value=tdp / "chat.json"):
+                br = app_api.Bridge(config.Settings(language="uk", watch_client_log=True))
+                br.apply_client_character("BertholdRockeater", "Titan", 48)
+                br.add_goal("Default goal", "gear", 1)
+                default_id = br._active_profile_id
+                with br._lock:
+                    br._chat_history = [{"role": "user", "content": "Default Q"}, {"role": "assistant", "content": "Default A"}]
+                    br._chat_started_direct = True
+                    br._first_direct_q = "Default Q"
+                    br._save_chat_locked()
+
+                # Create second isolated profile
+                cr = br.create_profile("RangerAlt")
+                self.assertTrue(cr["ok"])
+                alt_id = cr["active_profile_id"]
+                self.assertNotEqual(alt_id, default_id)
+                self.assertEqual(cr["goals"], [])
+                self.assertEqual(cr["chat"], [])
+                br.apply_client_character("RangerAlt", "Ranger", 30)
+                br.add_goal("Alt goal", "skills", 2)
+
+                # Switch back to default
+                sw = br.switch_profile(default_id)
+                self.assertTrue(sw["ok"])
+                self.assertEqual(sw["manual"]["name"], "BertholdRockeater")
+                self.assertEqual(sw["manual"]["level"], 48)
+                self.assertEqual([g["title"] for g in sw["goals"]], ["Default goal"])
+                self.assertEqual([m["content"] for m in sw["chat"]], ["Default Q", "Default A"])
+
+                # Non-active saved profile level-up updates that profile without touching active
+                events = []
+                br._emit = lambda kind, data=None: events.append((kind, data))
+                br._on_client_level_up("RangerAlt", "Ranger", 35)
+                self.assertEqual(br._manual.level, 48)
+                self.assertTrue(any(k == "profiles_update" for k, _ in events))
+                alt_entry = next(p for p in br._serialize_profiles() if p["id"] == alt_id)
+                self.assertEqual(alt_entry["level"], 35)
+
+                # Unknown party member MUST be ignored
+                events.clear()
+                br._on_client_level_up("PartyStranger", "Witch", 99)
+                self.assertEqual(br._manual.level, 48)
+                self.assertEqual(events, [])
+
+                # Switch to alt and verify updated level + isolated goal
+                sw_alt = br.switch_profile(alt_id)
+                self.assertEqual(sw_alt["manual"]["level"], 35)
+                self.assertEqual([g["title"] for g in sw_alt["goals"]], ["Alt goal"])
+                self.assertEqual(sw_alt["chat"], [])
+
+                # Delete alt profile and verify fallback to default + last-profile guard
+                dl = br.delete_profile(alt_id)
+                self.assertTrue(dl["ok"])
+                self.assertEqual(dl["active_profile_id"], default_id)
+                self.assertFalse((tdp / "profiles" / alt_id).exists())
+                self.assertFalse(br.delete_profile(default_id)["ok"])
+
+    def test_chat_persistence_across_reload_and_clear(self):
+        import time
+
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            with mock.patch.object(config, "_path", return_value=tdp / "config.json"), \
+                 mock.patch.object(config, "manual_profile_path", return_value=tdp / "manual.json"), \
+                 mock.patch.object(config, "goals_path", return_value=tdp / "goals.json"), \
+                 mock.patch.object(config, "chat_path", return_value=tdp / "chat.json"):
+                s = config.Settings(language="uk", provider="gemini", api_keys={"gemini": "k"})
+                br = app_api.Bridge(s)
+                events = []
+                br._emit = lambda kind, data=None: events.append((kind, data))
+
+                def _fake_stream(_s, _sys, _msgs, on_retry=None, on_chunk=None):
+                    if on_chunk:
+                        on_chunk("При", "При")
+                        time.sleep(0.08)
+                        on_chunk("віт!", "Привіт!")
+                    return "Привіт!"
+
+                br.paste_manual_item(HELM_TEXT)
+                with mock.patch.object(llm, "chat", side_effect=_fake_stream):
+                    res = br.send_chat("Тест?")
+                    self.assertTrue(res["ok"])
+                    for _ in range(40):
+                        if any(k == "chat_done" for k, _ in events):
+                            break
+                        time.sleep(0.05)
+
+                self.assertTrue(any(k == "ai_chunk" for k, _ in events))
+                done = next(d for k, d in events if k == "chat_done")
+                self.assertEqual(done["full_chat"][-1]["content"], "Привіт!")
+
+                # Reload a brand-new Bridge instance -> chat persists
+                br2 = app_api.Bridge(s)
+                chat2 = br2.get_init_state()["chat"]
+                self.assertEqual(len(chat2), 2)
+                self.assertEqual(chat2[0]["content"], "Тест?")
+                self.assertEqual(chat2[1]["content"], "Привіт!")
+
+                # Clear chat persists across reload
+                self.assertEqual(br2.clear_chat()["full_chat"], [])
+                br3 = app_api.Bridge(s)
+                self.assertEqual(br3.get_init_state()["chat"], [])
 
 
 if __name__ == "__main__":

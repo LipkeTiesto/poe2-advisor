@@ -4,6 +4,7 @@ and automatic retries with backoff on transient errors.
 """
 from __future__ import annotations
 
+import json
 import time
 
 import requests
@@ -46,7 +47,8 @@ def _check(r: requests.Response):
         raise err
 
 
-def _chat_once(settings, system: str, messages: list[dict], timeout: int) -> str:
+def _build_payload(settings, system: str, messages: list[dict], stream: bool = False) -> tuple[str, dict, dict, int]:
+    """Return (url, headers, json_body, timeout_mult) for the configured provider."""
     p, key, model = settings.provider, settings.api_key, settings.model
     if p != "ollama" and not key:
         raise LLMError("API key is not set (Settings).", retryable=False)
@@ -60,18 +62,14 @@ def _chat_once(settings, system: str, messages: list[dict], timeout: int) -> str
                 "role": "model" if m["role"] == "assistant" else "user",
                 "parts": parts,
             })
-        r = requests.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-            headers={"x-goog-api-key": key, "Content-Type": "application/json"},
-            json={"systemInstruction": {"parts": [{"text": system}]}, "contents": contents,
-                  "generationConfig": {"temperature": 0.4}},
-            timeout=timeout)
-        _check(r)
-        j = r.json()
-        try:
-            return "".join(part.get("text", "") for part in j["candidates"][0]["content"]["parts"])
-        except (KeyError, IndexError):
-            raise LLMError(f"Empty response: {str(j)[:300]}", retryable=True)
+        endpoint = f"streamGenerateContent?alt=sse" if stream else "generateContent"
+        return (
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:{endpoint}",
+            {"x-goog-api-key": key, "Content-Type": "application/json"},
+            {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents,
+             "generationConfig": {"temperature": 0.4}},
+            1,
+        )
     if p == "openai":
         out_msgs = [{"role": "system", "content": system}]
         for m in messages:
@@ -83,13 +81,15 @@ def _chat_once(settings, system: str, messages: list[dict], timeout: int) -> str
                 out_msgs.append({"role": m["role"], "content": content})
             else:
                 out_msgs.append({"role": m["role"], "content": m["content"]})
-        r = requests.post(
+        body: dict = {"model": model, "messages": out_msgs}
+        if stream:
+            body["stream"] = True
+        return (
             "https://api.openai.com/v1/chat/completions",
-            headers={"Authorization": f"Bearer {key}"},
-            json={"model": model, "messages": out_msgs},
-            timeout=timeout)
-        _check(r)
-        return r.json()["choices"][0]["message"]["content"]
+            {"Authorization": f"Bearer {key}"},
+            body,
+            1,
+        )
     if p == "anthropic":
         out_msgs = []
         for m in messages:
@@ -103,13 +103,15 @@ def _chat_once(settings, system: str, messages: list[dict], timeout: int) -> str
                 out_msgs.append({"role": m["role"], "content": blocks})
             else:
                 out_msgs.append({"role": m["role"], "content": m["content"]})
-        r = requests.post(
+        body = {"model": model, "system": system, "messages": out_msgs, "max_tokens": 6000}
+        if stream:
+            body["stream"] = True
+        return (
             "https://api.anthropic.com/v1/messages",
-            headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
-            json={"model": model, "system": system, "messages": out_msgs, "max_tokens": 6000},
-            timeout=timeout)
-        _check(r)
-        return "".join(b.get("text", "") for b in r.json().get("content", []))
+            {"x-api-key": key, "anthropic-version": "2023-06-01"},
+            body,
+            1,
+        )
     if p == "ollama":
         out_msgs = [{"role": "system", "content": system}]
         for m in messages:
@@ -118,13 +120,94 @@ def _chat_once(settings, system: str, messages: list[dict], timeout: int) -> str
             if imgs:
                 msg["images"] = [b64 for _, b64 in imgs]
             out_msgs.append(msg)
-        r = requests.post(
+        return (
             settings.ollama_url.rstrip("/") + "/api/chat",
-            json={"model": model, "stream": False, "messages": out_msgs},
-            timeout=timeout * 2)
-        _check(r)
-        return r.json()["message"]["content"]
+            {},
+            {"model": model, "stream": bool(stream), "messages": out_msgs},
+            2,
+        )
     raise LLMError(f"Unknown provider {p}", retryable=False)
+
+
+def _chat_once(settings, system: str, messages: list[dict], timeout: int) -> str:
+    p = settings.provider
+    url, headers, body, mult = _build_payload(settings, system, messages, stream=False)
+    kwargs: dict = {"json": body, "timeout": timeout * mult}
+    if headers:
+        kwargs["headers"] = headers
+    r = requests.post(url, **kwargs)
+    _check(r)
+    j = r.json()
+    if p == "gemini":
+        try:
+            return "".join(part.get("text", "") for part in j["candidates"][0]["content"]["parts"])
+        except (KeyError, IndexError):
+            raise LLMError(f"Empty response: {str(j)[:300]}", retryable=True)
+    if p == "openai":
+        return j["choices"][0]["message"]["content"]
+    if p == "anthropic":
+        return "".join(b.get("text", "") for b in j.get("content", []))
+    if p == "ollama":
+        return j["message"]["content"]
+    raise LLMError(f"Unknown provider {p}", retryable=False)
+
+
+def _chat_stream_once(settings, system: str, messages: list[dict], timeout: int, on_chunk) -> str:
+    p = settings.provider
+    url, headers, body, mult = _build_payload(settings, system, messages, stream=True)
+    kwargs: dict = {"json": body, "timeout": timeout * mult, "stream": True}
+    if headers:
+        kwargs["headers"] = headers
+    r = requests.post(url, **kwargs)
+    chunks: list[str] = []
+    with r:
+        _check(r)
+        for raw in r.iter_lines(decode_unicode=True):
+            if not raw:
+                continue
+            line = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
+            line = line.strip()
+            if not line:
+                continue
+            delta = ""
+            if p == "ollama":
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                delta = str(((ev.get("message") or {}).get("content")) or "")
+            else:
+                if not line.startswith("data:"):
+                    continue
+                payload = line[5:].strip()
+                if not payload or payload == "[DONE]":
+                    continue
+                try:
+                    ev = json.loads(payload)
+                except ValueError:
+                    continue
+                if p == "gemini":
+                    cands = ev.get("candidates") or []
+                    if cands:
+                        parts = ((cands[0].get("content") or {}).get("parts")) or []
+                        delta = "".join(str(part.get("text") or "") for part in parts)
+                elif p == "openai":
+                    choices = ev.get("choices") or []
+                    if choices:
+                        delta = str(((choices[0].get("delta") or {}).get("content")) or "")
+                elif p == "anthropic":
+                    if ev.get("type") == "content_block_delta":
+                        d = ev.get("delta") or {}
+                        if d.get("type") == "text_delta":
+                            delta = str(d.get("text") or "")
+            if delta:
+                chunks.append(delta)
+                if on_chunk:
+                    on_chunk(delta, "".join(chunks))
+    full = "".join(chunks)
+    if not full:
+        raise LLMError("Empty streamed response", retryable=True)
+    return full
 
 
 def chat(
@@ -134,18 +217,29 @@ def chat(
     timeout: int = 180,
     retries: int = 2,
     on_retry=None,
+    on_chunk=None,
 ) -> str:
     """messages: [{"role": "user"|"assistant", "content": str, "images"?: [(mime, b64)]}].
     Automatically retries transient failures (HTTP 429/5xx, timeout, connection errors).
+    When on_chunk(delta, full_text) is supplied, streams tokens via SSE/NDJSON and does not retry after partial output.
     """
     total = max(1, 1 + int(retries))
     last_err: Exception | None = None
     for attempt in range(1, total + 1):
+        emitted = False
+
+        def _wrapped_chunk(delta: str, full: str) -> None:
+            nonlocal emitted
+            emitted = True
+            on_chunk(delta, full)
+
         try:
+            if on_chunk is not None:
+                return _chat_stream_once(settings, system, messages, timeout, _wrapped_chunk)
             return _chat_once(settings, system, messages, timeout)
         except LLMError as e:
             last_err = e
-            if not e.retryable or attempt >= total:
+            if emitted or not e.retryable or attempt >= total:
                 raise
             ra = getattr(e, "retry_after", None)
             delay = min(15.0, max(1.0, ra)) if ra else 2.0 * attempt
@@ -154,7 +248,7 @@ def chat(
             time.sleep(delay)
         except (requests.Timeout, requests.ConnectionError) as e:
             last_err = LLMError(f"Network/timeout error: {e}", retryable=True)
-            if attempt >= total:
+            if emitted or attempt >= total:
                 raise last_err from e
             delay = 2.0 * attempt
             if on_retry:

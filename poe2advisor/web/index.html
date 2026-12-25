@@ -12,7 +12,8 @@
       <div class="titlebar-left">
         <img src="icon.png" class="titlebar-icon" alt="" />
         <span class="titlebar-title" data-i18n="app_title">PoE2 Порадник</span>
-        <span class="titlebar-ver" id="app-ver">v0.3.0</span>
+        <span class="titlebar-ver" id="app-ver">v0.4.0</span>
+        <button class="update-pill" id="btn-update-pill" hidden></button>
       </div>
       <div class="titlebar-controls">
         <button class="win-btn" id="btn-win-min" title="Minimize" aria-label="Minimize">
@@ -40,6 +41,12 @@
       <div id="char-badge" class="char-badge empty">
         <div class="char-badge-title" id="badge-title" data-i18n="no_char">Персонаж не доданий</div>
         <div class="char-badge-meta" id="badge-meta" data-i18n="no_char_hint">Перейди у «Персонаж»</div>
+      </div>
+
+      <div class="profile-bar">
+        <select id="profile-select" aria-label="Character profile"></select>
+        <button type="button" class="icon-btn-sm" id="btn-profile-add" title="New character">+</button>
+        <button type="button" class="icon-btn-sm danger" id="btn-profile-del" title="Delete character">×</button>
       </div>
 
       <nav class="nav">
@@ -289,6 +296,9 @@
         <!-- AI ADVICE -->
         <section id="view-ai" class="view">
           <div class="ai-layout">
+            <div class="ai-head">
+              <button class="btn-ghost small" id="btn-chat-clear" data-i18n="chat_clear">Очистити чат</button>
+            </div>
             <div id="ai-stream" class="ai-stream"></div>
             <form id="chat-form" class="chat-bar">
               <input id="chat-input" type="text" data-i18n-ph="chat_ph" placeholder="Постав питання про свій білд…" />
@@ -309,6 +319,7 @@
         <section id="view-compare" class="view">
           <div class="btn-row" style="margin-bottom:14px">
             <button class="btn-secondary" id="btn-cmp-clip" data-i18n="compare_clip">Порівняти з буфера</button>
+            <button class="btn-secondary" id="btn-cmp-price" disabled data-i18n="price_check">Оцінити ціну</button>
             <button class="btn-primary" id="btn-cmp-ai" disabled data-i18n="ask_ai">Спитати AI</button>
           </div>
           <div id="compare-body"></div>
@@ -366,6 +377,10 @@
           <label class="check-row span-2">
             <input type="checkbox" id="s-popup" />
             <span data-i18n="s_popup">Показувати міні-вікно поверх гри (без втрати фокусу)</span>
+          </label>
+          <label class="check-row span-2">
+            <input type="checkbox" id="s-auto-price" />
+            <span data-i18n="s_auto_price">Авто-перевірка ціни при Ctrl+C (PoE2 Trade)</span>
           </label>
           <label class="check-row span-2">
             <input type="checkbox" id="s-watch-log" />

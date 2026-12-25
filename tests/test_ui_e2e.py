@@ -296,6 +296,7 @@ class TestWebUIE2E(unittest.TestCase):
                         })
                         self.assertFalse(page.locator("#btn-cmp-price").is_disabled())
                         self.assertFalse(page.locator("#btn-cmp-ai").is_disabled())
+                        self.assertTrue(page.locator("#btn-cmp-ai-stop").is_hidden())
                         explain_txt = page.locator("#compare-body .explain-card").inner_text()
                         self.assertIn("Самоцвіт для сокету", explain_txt)
                         self.assertIn("jewel-сокет", explain_txt)
@@ -403,8 +404,9 @@ class TestWebUIE2E(unittest.TestCase):
                         page.wait_for_timeout(150)
                         self.assertEqual(br._s.budget_currency, "divine")
 
-                        # AI Stop button visible during main streaming and invokes cancel_ai
+                        # AI Stop button hidden initially, visible during main streaming, and invokes cancel_ai
                         page.click(".nav-item[data-view='ai']")
+                        self.assertTrue(page.locator("#btn-ai-stop").is_hidden())
                         emit("ai_chunk", {"text": "Streaming reply…", "kind": "chat"})
                         self.assertTrue(page.locator("#btn-ai-stop").is_visible())
                         with mock.patch.object(br, "cancel_ai", return_value={"ok": True}) as mp_cancel:

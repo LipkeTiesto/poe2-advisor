@@ -8,6 +8,8 @@ Download the latest `PoE2Advisor.exe` from [GitHub Releases](https://github.com/
 
 Settings, API keys, and your imported character are stored locally in `%APPDATA%\PoE2Advisor\`.
 
+See the **[Full Installation & Setup Guide](docs/INSTALL.md)** for Windows SmartScreen / SHA-256 verification, AI provider setup, troubleshooting, and updating.
+
 ## Screenshots
 
 | Overview & Goals | Item Compare & Price Check |
@@ -44,12 +46,12 @@ Paste a PoB2 build code or `pobb.in` link under **Import** → **PoB2 Code** for
 ## AI Setup
 
 1. Click **Settings** (bottom-left).
-2. Choose a provider (**Google Gemini** offers a free tier) and paste your API key from https://aistudio.google.com/apikey.
+2. Choose a provider: **Google Gemini** (free tier via [Google AI Studio](https://aistudio.google.com/apikey)), **OpenAI**, **Anthropic**, or local **Ollama** (no API key needed).
 3. Click **Test** → **Save**.
 
 ## Comparing Items (`Ctrl+C`)
 
-While playing, hover over any dropped item and press `Ctrl+C`. A compact dark toast with a verdict and stat diff appears over the game **without stealing focus**. On the **Compare** tab, you can click **Ask AI** for a detailed verdict.
+While playing (use **Windowed Fullscreen** so the overlay popup can render above the game), hover over any dropped item and press `Ctrl+C`. A compact dark toast with a verdict and stat diff appears over the game **without stealing focus**. On the **Compare** tab, you can click **Price check** (or enable **Auto price-check on Ctrl+C** in **Settings**) and **Ask AI** for a detailed verdict.
 
 ## Building `.exe` from Source
 

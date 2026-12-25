@@ -344,7 +344,7 @@ I would like to register a public OAuth 2.1 desktop client for Path of Exile 2:
 - Client Type: Public Client (Desktop application, PKCE with S256 required)
 - Redirect URI: http://127.0.0.1/callback (loopback with ephemeral port)
 - Requested Scopes: account:profile account:characters
-- Description: A lightweight desktop companion tool for personal/friends use that reads the user's own PoE2 characters (equipment, skills, and passive tree) to provide build improvement suggestions, resistance checks, and links to the official PoE2 trade site. No automation, no game memory reading, and strict rate-limit compliance.
+- Description: Free, non-commercial, open-source desktop companion tool (MIT License, https://github.com/LipkeTiesto/poe2-advisor) that lets users read their own PoE2 characters (equipment, skills, and passive tree) for build advice, resistance checks, and official PoE2 trade links. Strictly read-only: no automation or macros, no game memory reading, clipboard reads happen only on manual user Ctrl+C, strict rate-limit compliance, and includes GGG's required third-party notice in the UI and README.
 - User-Agent Format: OAuth <client_id>/{__version__} (contact: {email})
 - Contact Email: {email}
 

@@ -103,7 +103,7 @@ def _build_payload(settings, system: str, messages: list[dict], stream: bool = F
                 out_msgs.append({"role": m["role"], "content": blocks})
             else:
                 out_msgs.append({"role": m["role"], "content": m["content"]})
-        body = {"model": model, "system": system, "messages": out_msgs, "max_tokens": 6000}
+        body = {"model": model, "system": system, "messages": out_msgs, "max_tokens": 12000}
         if stream:
             body["stream"] = True
         return (
@@ -146,7 +146,7 @@ def _chat_once(settings, system: str, messages: list[dict], timeout: int) -> str
     if p == "openai":
         return j["choices"][0]["message"]["content"]
     if p == "anthropic":
-        return "".join(b.get("text", "") for b in j.get("content", []))
+        return "".join(b.get("text", "") for b in j.get("content", []) if b.get("type", "text") == "text")
     if p == "ollama":
         return j["message"]["content"]
     raise LLMError(f"Unknown provider {p}", retryable=False)

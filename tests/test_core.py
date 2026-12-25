@@ -1,4 +1,4 @@
-"""Automated tests for PoE2 Advisor v0.2 core modules, combo import, OAuth, LLM vision, and Bridge."""
+"""Automated tests for PoE2 Advisor v0.4 core modules, combo import, OAuth, LLM vision/streaming, and Bridge."""
 from __future__ import annotations
 
 import base64
@@ -1360,6 +1360,38 @@ class TestV04Features(unittest.TestCase):
                 self.assertEqual(br2.clear_chat()["full_chat"], [])
                 br3 = app_api.Bridge(s)
                 self.assertEqual(br3.get_init_state()["chat"], [])
+
+    def test_default_models_migration_and_anthropic_thinking_filter(self):
+        import json as _json
+
+        self.assertEqual(config.DEFAULT_MODELS["gemini"], "gemini-3.5-flash-lite")
+        self.assertEqual(config.DEFAULT_MODELS["openai"], "gpt-6-luna")
+        self.assertEqual(config.DEFAULT_MODELS["anthropic"], "claude-sonnet-5-6")
+        self.assertEqual(config.DEFAULT_MODELS["ollama"], "llama3.1")
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg_p = Path(td) / "config.json"
+            cfg_p.write_text(
+                _json.dumps({"models": {"anthropic": "claude-sonnet-4-5"}}),
+                encoding="utf-8",
+            )
+            with mock.patch.object(config, "_path", return_value=cfg_p):
+                loaded = config.load()
+            self.assertEqual(loaded.models["anthropic"], "claude-sonnet-5-6")
+
+        resp = mock.MagicMock(status_code=200)
+        resp.json.return_value = {
+            "content": [
+                {"type": "thinking", "thinking": "internal scratchpad"},
+                {"type": "text", "text": "Final "},
+                {"type": "text", "text": "answer"},
+            ]
+        }
+        s = config.Settings(provider="anthropic", api_keys={"anthropic": "k"})
+        with mock.patch("requests.post", return_value=resp) as mp:
+            out = llm.chat(s, "sys", [{"role": "user", "content": "hi"}])
+        self.assertEqual(out, "Final answer")
+        self.assertEqual(mp.call_args.kwargs["json"]["max_tokens"], 12000)
 
 
 if __name__ == "__main__":

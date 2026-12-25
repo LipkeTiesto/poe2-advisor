@@ -11,7 +11,7 @@ from pathlib import Path
 from . import __version__
 
 APP_NAME = "PoE2Advisor"
-USER_AGENT = f"PoE2Advisor/{__version__} (personal build helper)"
+USER_AGENT = f"PoE2Advisor/{__version__} (+https://github.com/LipkeTiesto/poe2-advisor)"
 
 _DPAPI_PREFIX = "dpapi:"
 _CRYPTPROTECT_UI_FORBIDDEN = 0x01
@@ -110,9 +110,14 @@ def chat_path() -> Path:
 
 DEFAULT_MODELS = {
     "gemini": "gemini-3.5-flash-lite",
-    "openai": "gpt-4o-mini",
-    "anthropic": "claude-sonnet-4-5",
+    "openai": "gpt-6-luna",
+    "anthropic": "claude-sonnet-5-6",
     "ollama": "llama3.1",
+}
+
+_RETIRED_MODEL_MIGRATIONS = {
+    "claude-sonnet-4-5": "claude-sonnet-5-6",
+    "claude-sonnet-4-5-20250929": "claude-sonnet-5-6",
 }
 
 
@@ -162,6 +167,8 @@ def load() -> Settings:
                 setattr(s, k, v)
         merged = dict(DEFAULT_MODELS)
         merged.update(s.models or {})
+        if merged.get("anthropic") in _RETIRED_MODEL_MIGRATIONS:
+            merged["anthropic"] = _RETIRED_MODEL_MIGRATIONS[merged["anthropic"]]
         s.models = merged
         s.api_keys = {k: unprotect_secret(str(v)) for k, v in (s.api_keys or {}).items() if v}
         s.oauth_access_token = unprotect_secret(str(s.oauth_access_token or ""))

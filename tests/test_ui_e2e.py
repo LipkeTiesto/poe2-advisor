@@ -136,6 +136,7 @@ class TestWebUIE2E(unittest.TestCase):
                         # 2. Settings modal: masked key, Esc, backdrop, uk<->en preserving key, Clear, auto_price_check
                         page.click("#btn-open-settings")
                         page.wait_for_selector("#settings-modal:not([hidden])")
+                        self.assertTrue(page.locator("#settings-modal .ggg-notice").is_visible())
                         self.assertNotIn("AIzaE2ESecret123456", page.locator("#s-key").get_attribute("placeholder") or "")
                         page.keyboard.press("Escape")
                         self.assertTrue(page.locator("#settings-modal").is_hidden())

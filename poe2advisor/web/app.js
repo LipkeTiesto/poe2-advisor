@@ -141,6 +141,7 @@
       profile_default: "Персонаж",
       update_available: "Доступно",
       profile_confirm_del: "Видалити профіль персонажа?",
+      ggg_notice: "Неофіційний фанатський проєкт; не пов'язаний із Grinding Gear Games.",
     },
     en: {
       app_title: "PoE2 Advisor",
@@ -281,6 +282,7 @@
       profile_default: "Character",
       update_available: "Update",
       profile_confirm_del: "Delete this character profile?",
+      ggg_notice: "This product isn't affiliated with or endorsed by Grinding Gear Games in any way.",
     }
   };
 
@@ -1314,7 +1316,11 @@
         if (res.models.length && (!cur || !res.models.includes(cur))) {
           const pick =
             res.models.find((m) => m === "gemini-3.5-flash-lite") ||
+            res.models.find((m) => m === "gpt-6-luna") ||
+            res.models.find((m) => m === "claude-sonnet-5-6") ||
             res.models.find((m) => m.includes("flash")) ||
+            res.models.find((m) => m.includes("sonnet")) ||
+            res.models.find((m) => m.includes("luna")) ||
             res.models[0];
           $("s-model").value = pick;
           draftModels[curModalProvider] = pick;

@@ -11,11 +11,11 @@ LANG_NAMES = {"uk": "Ukrainian (keep in-game terms such as skill, gem, item and 
               "en": "English"}
 
 SYSTEM = """You are an expert Path of Exile 2 build advisor. You receive data exported from \
-Path of Building 2 (PoB2) for the player's current character: computed stats, equipped items, \
-skill gems with supports, allocated passives and nearby unallocated notables, plus rule-based \
-warnings. PoB2 data is the ground truth — trust it over your memory. Your knowledge of PoE2 may be \
-outdated (patches change gems, passives and items); if unsure that something exists in the current \
-version, say so briefly instead of inventing it. Be concrete and practical: name specific gems, \
+the player's current character (in-game Ctrl+C/screenshots, Path of Exile OAuth, or Path of Building 2): \
+stats, equipped items, skill gems with supports, allocated passives and nearby unallocated notables, plus \
+rule-based warnings. Provided character data is the ground truth — trust it over your memory. Your knowledge \
+of PoE2 may be outdated (patches change gems, passives and items); if unsure that something exists in the \
+current version, say so briefly instead of inventing it. Be concrete and practical: name specific gems, \
 supports, notables from the provided list, and item stats. Prioritise by impact per effort/cost. \
 Respect the player's budget. Answer in {language}."""
 
@@ -92,7 +92,7 @@ def build_context(a: Analysis, budget: float, currency: str, league: str) -> str
          f"Defence type: {def_type}"]
     if a.keystones:
         L.append("Active keystones: " + ", ".join(a.keystones))
-    L += ["", "## PoB computed stats"]
+    L += ["", "## Character stats"]
     for k in KEY_STATS:
         if k in b.stats:
             try:

@@ -313,6 +313,16 @@ def price_check_item(item, league: str, fetch_prices: bool = True) -> dict:
         q["query"]["type"] = item.base or item.name
         q["query"]["filters"]["type_filters"] = {"filters": {"rarity": {"option": "unique"}}}
         filters_used.append(f"Unique: {item.title}")
+    elif item.rarity in ("Currency", "Gem") or item.item_class in {
+        "Stackable Currency", "Augment", "Socketable", "Omen",
+        "Skill Gems", "Support Gems", "Meta Gems",
+        "Uncut Skill Gems", "Uncut Support Gems", "Uncut Spirit Gems",
+        "Map Fragments", "Tablet", "Waystones",
+    }:
+        type_name = item.base or item.name
+        if type_name:
+            q["query"]["type"] = type_name
+        filters_used.append(f"{item.item_class or item.rarity}: {type_name}")
     else:
         cat = ITEM_CLASS_MAP.get(item.item_class, ([], ""))[1]
         if cat:

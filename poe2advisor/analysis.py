@@ -5,7 +5,10 @@ import re
 from dataclasses import dataclass, field
 
 from . import tree as tree_mod
-from .items import GEAR_SLOTS, Item, extract_stats, infer_item_class, score
+from .items import (
+    CASTER_WEAPON_CLASSES, GEAR_SLOTS, MARTIAL_WEAPON_CLASSES,
+    Item, extract_stats, infer_item_class, score,
+)
 from .pob import Build
 
 RES_CAP = 75
@@ -63,6 +66,74 @@ class Analysis:
     ci: bool = False
     keystones: list = field(default_factory=list)
     overcap: dict = field(default_factory=dict)
+    archetype: str = "hybrid"
+    blood_magic: bool = False
+    mom: bool = False
+
+
+_MINION_KEYWORDS = (
+    "minion", "skeletal", "skeleton", "zombie", "spectre", "raging spirits",
+    "golem", "wolf pack", "summon", "uneart",
+)
+_ATTACK_SKILL_KEYWORDS = (
+    "slam", "strike", "shot", "arrow", "blast", "slash", "cyclone", "spin",
+    "cleave", "eviscerate", "perforate", "skewer", "lacerate", "rend", "whirling",
+    "dart", "shrapnel", "trap", "lance", "spear", "leap", "charge", "bow",
+    "crossbow", "bolt", "grenade", "cobra", "viper", "fang",
+)
+_ATTACK_CLASSES = {
+    "warrior", "titan", "warbringer", "smith", "smith of kitava",
+    "duelist", "knight", "master at arms", "ranger", "deadeye", "pathfinder",
+    "huntress", "amazon", "ritualist", "mercenary", "witchhunter", "gemling",
+    "gemling legionnaire", "tactician", "monk", "invoker", "acolyte",
+    "shadow", "assassin", "infiltrator",
+}
+_SPELL_CLASSES = {
+    "sorceress", "stormweaver", "chronomancer",
+    "witch", "infernalist", "blood mage", "lich",
+}
+
+
+def detect_archetype(build: Build) -> str:
+    """Detect primary build archetype: 'minion', 'attack', 'spell', or 'hybrid'."""
+    w1 = build.items.get("Weapon 1")
+    w2 = build.items.get("Weapon 2")
+    w1_cls = (w1.item_class or infer_item_class(w1)) if w1 else ""
+    w2_cls = (w2.item_class or infer_item_class(w2)) if w2 else ""
+
+    if w1_cls == "Sceptres":
+        return "minion"
+    for g in build.skills:
+        if not g.enabled:
+            continue
+        for gem in g.gems:
+            if not gem.enabled:
+                continue
+            gl = (gem.name or "").lower()
+            if any(kw in gl for kw in _MINION_KEYWORDS):
+                return "minion"
+
+    if w1_cls in MARTIAL_WEAPON_CLASSES:
+        return "attack"
+    if w1_cls in CASTER_WEAPON_CLASSES or w2_cls == "Foci":
+        return "spell"
+
+    for g in build.skills:
+        if not g.enabled:
+            continue
+        for gem in g.active:
+            gl = (gem.name or "").lower()
+            if any(kw in gl for kw in _ATTACK_SKILL_KEYWORDS):
+                return "attack"
+
+    for cls in (build.ascendancy, build.class_name):
+        cl = (cls or "").strip().lower()
+        if cl in _ATTACK_CLASSES:
+            return "attack"
+        if cl in _SPELL_CLASSES:
+            return "spell"
+
+    return "hybrid"
 
 
 def detect_blocked_slots(build: Build, keystones: set[str]) -> dict[str, str]:
@@ -107,24 +178,62 @@ def detect_blocked_slots(build: Build, keystones: set[str]) -> dict[str, str]:
     return blocked
 
 
-def weights_for(build: Build, deficits: dict, ci: bool = False, no_crit: bool = False) -> dict:
+def weights_for(
+    build: Build,
+    deficits: dict,
+    ci: bool = False,
+    no_crit: bool = False,
+    archetype: str = "hybrid",
+    blood_magic: bool = False,
+    mom: bool = False,
+) -> dict:
     es_based = ci or (build.stat("EnergyShield") > build.stat("Life") * 1.2)
+    req_str = build.stat("ReqStr") > build.stat("Str") > 0
+    req_dex = build.stat("ReqDex") > build.stat("Dex") > 0
+    req_int = build.stat("ReqInt") > build.stat("Int") > 0
     w = {
         "life": 0.0 if ci else (0.4 if es_based else 1.0),
         "life_inc": 0.0 if ci else 2.0,
-        "es": 1.0 if es_based else 0.3,
-        "es_inc": 2.0 if es_based else 0.3,
-        "base_es": 0.8 if es_based else 0.15,
+        "es": 1.0 if es_based else 0.1,
+        "es_inc": 2.0 if es_based else 0.2,
+        "base_es": 0.8 if es_based else 0.05,
         "fire_res": 0.8,
         "cold_res": 0.8,
         "lightning_res": 0.8,
         "chaos_res": 0.0 if ci else 0.6,
         "max_res": 15.0,
-        "str": 0.25, "dex": 0.25, "int": 0.25, "accuracy": 0.05, "move_speed": 2.0, "spirit": 0.6,
-        "skill_levels": 30.0, "damage_inc": 0.4, "flat_damage": 1.2, "weapon_dps": 1.0, "speed": 1.5,
+        "str": 0.5 if req_str else 0.2,
+        "dex": 0.5 if req_dex else 0.2,
+        "int": 0.5 if req_int else 0.2,
+        "accuracy": 0.0 if (no_crit or archetype in ("spell", "minion")) else 0.015,
+        "move_speed": 2.8,
+        "spirit": 0.6,
+        "mana": 0.5 if mom else (0.0 if blood_magic else 0.05),
+        "skill_levels": 30.0,
+        "attack_skill_levels": 30.0 if archetype in ("attack", "hybrid") else 0.0,
+        "spell_skill_levels": 30.0 if archetype in ("spell", "hybrid") else 0.0,
+        "minion_skill_levels": 30.0 if archetype in ("minion", "hybrid") else 0.0,
+        "weapon_dps": 1.0 if archetype in ("attack", "hybrid") else 0.0,
+        "weapon_crit": 0.0 if (no_crit or archetype not in ("attack", "hybrid")) else 12.0,
         "crit": 0.0 if no_crit else 0.4,
-        "base_armour": 0.03, "base_evasion": 0.03, "def_inc": 0.3, "block_chance": 1.5,
-        "mana": 0.2, "rarity": 0.1, "sustain": 5,
+        "crit_dmg": 0.0 if no_crit else 1.8,
+        "penetration": 1.5,
+        "extra_dmg": 3.0,
+        "speed": 1.5,
+        "attack_speed": 1.5 if archetype in ("attack", "hybrid") else 0.0,
+        "cast_speed": 1.5 if archetype in ("spell", "hybrid") else 0.0,
+        "damage_inc": 0.4 if archetype != "minion" else 0.15,
+        "spell_damage_inc": 0.45 if archetype in ("spell", "hybrid") else 0.0,
+        "minion_damage_inc": 0.45 if archetype in ("minion", "hybrid") else 0.0,
+        "flat_damage": 1.2 if archetype in ("attack", "hybrid") else 0.3,
+        "flat_attack_damage": 1.2 if archetype in ("attack", "hybrid") else 0.0,
+        "flat_spell_damage": 1.2 if archetype in ("spell", "hybrid") else 0.0,
+        "base_armour": 0.04,
+        "base_evasion": 0.04,
+        "def_inc": 0.15,
+        "block_chance": 1.5,
+        "rarity": 0.1,
+        "sustain": 2.5,
     }
     for k, missing in deficits.items():
         if missing > 0 and k in w:
@@ -152,6 +261,8 @@ def analyze(build: Build) -> Analysis:
     )
     has_no_spirit = "Embrace the Night" in keystones
     has_rt = "Resolute Technique" in keystones
+    archetype = detect_archetype(build)
+    attrs = {"str": build.stat("Str"), "dex": build.stat("Dex"), "int": build.stat("Int")}
 
     res = {
         "fire_res": build.stat("FireResist"),
@@ -194,13 +305,16 @@ def analyze(build: Build) -> Analysis:
             issues.append(Issue(1, "no_supports", {"skill": g.active[0].name}))
 
     blocked_slots = detect_blocked_slots(build, keystones)
-    w = weights_for(build, deficits, ci=has_ci, no_crit=has_rt)
+    w = weights_for(
+        build, deficits, ci=has_ci, no_crit=has_rt,
+        archetype=archetype, blood_magic=has_bm, mom=has_mom,
+    )
     slots, weapons = [], []
     for s in GEAR_SLOTS:
         if s in blocked_slots:
             continue
         it = build.items.get(s)
-        st = extract_stats(it)
+        st = extract_stats(it, player_level=build.level, attrs=attrs)
         ss = SlotScore(s, it, score(st, w) if it else 0.0, st)
         if s.startswith("Weapon"):
             weapons.append(ss)
@@ -221,4 +335,5 @@ def analyze(build: Build) -> Analysis:
     return Analysis(
         build, es_based, issues, slots, weapons, res, deficits, tinfo, nearby,
         blocked_slots=blocked_slots, ci=has_ci, keystones=sorted(keystones), overcap=overcap,
+        archetype=archetype, blood_magic=has_bm, mom=has_mom,
     )

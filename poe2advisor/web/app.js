@@ -58,11 +58,15 @@
       trade_empty: "Натисни «Проаналізувати», щоб згенерувати трейд-пошуки.",
       compare_clip: "Порівняти з буфера",
       ask_ai: "Спитати AI",
-      compare_empty: "Наведи на предмет у грі й натисни Ctrl+C — порівняння з'явиться тут і в міні-вікні поверх гри.",
+      compare_empty: "Наведи на будь-який предмет, гем або валюту в грі й натисни Ctrl+C — пояснення та порівняння з'являться тут і в міні-вікні поверх гри.",
       compare_stat: "Стат",
       compare_new: "Новий",
       compare_cur: "Вдягнуто",
       compare_diff: "Різниця",
+      cmp_what: "Для чого це",
+      cmp_where: "Куди використати зараз",
+      cmp_notes: "Важливо",
+      cmp_item: "Деталі предмета",
       s_language: "Мова інтерфейсу",
       s_provider: "AI-провайдер",
       s_key: "API-ключ",
@@ -199,11 +203,15 @@
       trade_empty: "Click “Analyze” to generate trade searches.",
       compare_clip: "Compare from clipboard",
       ask_ai: "Ask AI",
-      compare_empty: "Hover any item in game and press Ctrl+C to compare it against your equipped slot.",
+      compare_empty: "Hover any item, gem, or currency in game and press Ctrl+C to see what it's for, where to use it now, and how it compares.",
       compare_stat: "Stat",
       compare_new: "New",
       compare_cur: "Equipped",
       compare_diff: "Diff",
+      cmp_what: "What it's for",
+      cmp_where: "Where to use now",
+      cmp_notes: "Notes",
+      cmp_item: "Item details",
       s_language: "Interface language",
       s_provider: "AI provider",
       s_key: "API key",
@@ -914,16 +922,30 @@
     });
   }
 
+  function fmtStatVal(v) {
+    if (v === undefined || v === null) return "0";
+    const n = Number(v);
+    if (Number.isNaN(n)) return esc(v);
+    return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+  }
+
   function renderCompare() {
     const el = $("compare-body");
     const c = state.compare;
     const pcBtn = $("btn-cmp-price");
     if (pcBtn) pcBtn.disabled = !c?.new || !!state.priceCheckLoading;
-    $("btn-cmp-ai").disabled = !c || ["noslot", "nobuild", "blocked"].includes(c.verdict) || !!state.compareAiThinking;
+    $("btn-cmp-ai").disabled = !c?.new || !!state.compareAiThinking;
     if (!c) {
       el.innerHTML = `<div class="card"><p class="muted">${esc(tr("compare_empty"))}</p></div>`;
       return;
     }
+    const notes = Array.isArray(c.notes) ? c.notes.filter(Boolean) : [];
+    const explainHtml = (c.what_it_is || c.where_to_use || notes.length) ? `
+      <div class="card explain-card">
+        ${c.what_it_is ? `<div class="explain-row"><div class="explain-label">${esc(tr("cmp_what"))}</div><div class="explain-text">${esc(c.what_it_is)}</div></div>` : ""}
+        ${c.where_to_use ? `<div class="explain-row"><div class="explain-label">${esc(tr("cmp_where"))}</div><div class="explain-where">${esc(c.where_to_use)}</div></div>` : ""}
+        ${notes.length ? `<div class="explain-notes">${notes.map((n) => `<div class="explain-note">⚠ ${esc(n)}</div>`).join("")}</div>` : ""}
+      </div>` : "";
     let priceHtml = "";
     if (state.priceCheckLoading) {
       priceHtml = `<div class="card price-card muted">${esc(tr("price_checking"))}</div>`;
@@ -941,26 +963,7 @@
           ${pc.filters_used?.length ? `<div class="price-chips">${pc.filters_used.map((f) => `<span class="cat-tag">${esc(f)}</span>`).join("")}</div>` : ""}
         </div>`;
     }
-    el.innerHTML = `
-      <div class="verdict-banner">
-        <div class="muted small">${esc(c.new?.title || "")}${c.slot ? ` → ${esc(c.slot)}` : ""}</div>
-        <div class="verdict-title" style="color:${esc(c.verdict_color)}">${esc(c.verdict_text)}</div>
-      </div>
-      ${priceHtml}
-      ${c.diff?.length ? `
-      <div class="card">
-        <table class="cmp-table">
-          <thead><tr><th>${esc(tr("compare_stat"))}</th><th>${esc(tr("compare_new"))}</th><th>${esc(tr("compare_cur"))}</th><th>${esc(tr("compare_diff"))}</th></tr></thead>
-          <tbody>
-            ${c.diff.map((d) => {
-              const cls = d.delta > 0 ? "pos" : d.delta < 0 ? "neg" : "muted";
-              return `<tr><td>${esc(d.label)}</td><td>${d.new}</td><td>${d.cur}</td><td class="${cls}">${d.delta > 0 ? "+" : ""}${d.delta}</td></tr>`;
-            }).join("")}
-          </tbody>
-        </table>
-      </div>` : ""}
-      ${state.compareAiThinking ? `<div class="card muted">${esc(tr("compare_ai_thinking"))}</div>` : ""}
-      ${state.compareAi ? `<div class="card md"><h3>AI</h3>${renderMd(state.compareAi)}</div>` : ""}
+    const detailsHtml = c.slot ? `
       <div class="grid-2">
         <div class="card item-detail">
           <h3 class="rarity-${esc(c.new?.rarity || "Normal")}">${esc(tr("compare_new"))}</h3>
@@ -970,7 +973,34 @@
           <h3 class="rarity-${esc(c.current?.rarity || "Normal")}">${esc(tr("compare_cur"))}</h3>
           <pre>${esc(c.current?.text || tr("empty_slot"))}</pre>
         </div>
+      </div>` : `
+      <div class="card item-detail">
+        <h3 class="rarity-${esc(c.new?.rarity || "Normal")}">${esc(c.new?.title || tr("cmp_item"))}</h3>
+        <pre>${esc(c.new?.text || "")}</pre>
+      </div>`;
+    el.innerHTML = `
+      <div class="verdict-banner">
+        <div class="muted small">${esc(c.new?.title || "")}${c.slot ? ` → ${esc(c.slot)}` : ""}</div>
+        <div class="verdict-title" style="color:${esc(c.verdict_color)}">${esc(c.verdict_text)}</div>
       </div>
+      ${explainHtml}
+      ${priceHtml}
+      ${c.diff?.length ? `
+      <div class="card">
+        <table class="cmp-table">
+          <thead><tr><th>${esc(tr("compare_stat"))}</th><th>${esc(tr("compare_new"))}</th><th>${esc(tr("compare_cur"))}</th><th>${esc(tr("compare_diff"))}</th></tr></thead>
+          <tbody>
+            ${c.diff.map((d) => {
+              const cls = d.delta > 0 ? "pos" : d.delta < 0 ? "neg" : "muted";
+              const sign = d.delta > 0 ? "+" : "";
+              return `<tr><td>${esc(d.label)}</td><td>${fmtStatVal(d.new)}</td><td>${fmtStatVal(d.cur)}</td><td class="${cls}">${sign}${fmtStatVal(d.delta)}</td></tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+      </div>` : ""}
+      ${state.compareAiThinking ? `<div class="card muted">${esc(tr("compare_ai_thinking"))}</div>` : ""}
+      ${state.compareAi ? `<div class="card md"><h3>AI</h3>${renderMd(state.compareAi)}</div>` : ""}
+      ${detailsHtml}
     `;
     el.querySelectorAll("button[data-pc-url]").forEach((b) => {
       b.onclick = () => api().open_url(b.dataset.pcUrl);

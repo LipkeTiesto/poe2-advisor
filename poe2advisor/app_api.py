@@ -21,6 +21,9 @@ VERDICT_COLOR = {
     "up": "#34d399",
     "side": "#fbbf24",
     "down": "#f87171",
+    "check_unique": "#e08b47",
+    "mismatch": "#fbbf24",
+    "unid": "#fbbf24",
     "noslot": "#8b93a5",
     "nobuild": "#8b93a5",
     "blocked": "#8b93a5",
@@ -348,16 +351,32 @@ class Bridge:
     def _serialize_comparison(self, c: Comparison) -> dict:
         if c.verdict == "blocked":
             verdict_text = i18n.t("verdict_blocked", reason=c.blocked_reason)
+            verdict_color = VERDICT_COLOR.get(c.verdict, "#8b93a5")
+        elif c.verdict == "mismatch" and c.mismatch_classes:
+            verdict_text = i18n.t(
+                "verdict_mismatch",
+                new_cls=c.mismatch_classes[0],
+                cur_cls=c.mismatch_classes[1],
+            )
+            verdict_color = VERDICT_COLOR.get(c.verdict, "#fbbf24")
+        elif c.verdict == "noslot" and c.badge:
+            verdict_text = c.badge
+            verdict_color = c.badge_color or "#8b93a5"
         else:
             verdict_text = i18n.t("verdict_" + c.verdict)
+            verdict_color = VERDICT_COLOR.get(c.verdict, "#8b93a5")
         return {
             "new": self._serialize_item(c.new),
             "current": self._serialize_item(c.current),
             "slot": c.slot,
             "verdict": c.verdict,
             "verdict_text": verdict_text,
-            "verdict_color": VERDICT_COLOR.get(c.verdict, "#8b93a5"),
+            "verdict_color": verdict_color,
             "blocked_reason": c.blocked_reason,
+            "category": c.category,
+            "what_it_is": c.what_it_is,
+            "where_to_use": c.where_to_use,
+            "notes": list(c.notes),
             "delta_score": round(c.delta_score, 1),
             "diff": [
                 {"key": k, "label": STAT_LABELS.get(k, k), "new": n, "cur": o, "delta": d}
@@ -464,7 +483,7 @@ class Bridge:
         it = parse_game_item(text)
         if not it:
             return
-        c = compare(it, self._analysis)
+        c = compare(it, self._analysis, lang=self._s.language)
         self._last_compare = c
         self._last_price_check = None
         sc = self._serialize_comparison(c)
@@ -472,7 +491,16 @@ class Bridge:
         if self._toast and self._s.show_popup:
             rows = [(r["label"], f"{r['delta']:+g}", "#34d399" if r["delta"] > 0 else "#f87171" if r["delta"] < 0 else "#8b93a5")
                     for r in sc["diff"]]
-            self._toast.show_comparison(it.title, c.slot, sc["verdict_text"], sc["verdict_color"], rows)
+            self._toast.show_comparison(
+                it.title,
+                c.slot,
+                sc["verdict_text"],
+                sc["verdict_color"],
+                rows,
+                what_it_is=sc["what_it_is"],
+                where_to_use=sc["where_to_use"],
+                notes=sc["notes"],
+            )
         if self._s.auto_price_check:
             self._run_price_check_bg(it)
 
@@ -1244,7 +1272,7 @@ class Bridge:
         it = parse_game_item(text or "")
         if not it:
             return {"ok": False, "error": i18n.t("compare_not_item")}
-        c = compare(it, self._analysis)
+        c = compare(it, self._analysis, lang=self._s.language)
         self._last_compare = c
         self._last_price_check = None
         return {"ok": True, "comparison": self._serialize_comparison(c)}
@@ -1261,6 +1289,7 @@ class Bridge:
             c.new.to_text(),
             c.current.to_text() if c.current else "",
             self._s.language,
+            item_class=c.new.item_class,
         )
         sysmsg = prompts.system_prompt(self._s.language)
 

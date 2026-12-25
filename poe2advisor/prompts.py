@@ -153,12 +153,35 @@ def system_prompt(lang: str) -> str:
     return SYSTEM.format(language=LANG_NAMES.get(lang, "English"))
 
 
-def compare_prompt(a: Analysis | None, slot: str, new_text: str, cur_text: str, lang: str) -> list[dict]:
+def compare_prompt(
+    a: Analysis | None,
+    slot: str,
+    new_text: str,
+    cur_text: str,
+    lang: str,
+    item_class: str = "",
+) -> list[dict]:
     ctx = build_context(a, 0, "", "") if a else "(no character loaded)"
-    q = (f"{ctx}\n\n# Question\nThe player found this item for slot '{slot}':\n```\n{new_text}\n```\n"
-         f"Currently equipped:\n```\n{cur_text or '(empty)'}\n```\n"
-         "Is it an upgrade for THIS build? Answer in 3-6 short bullet points and finish with a one-line verdict "
-         "(Upgrade / Sidegrade / Worse / Sell). Consider resist caps and attribute requirements.")
+    cls_hint = f" (Item Class: {item_class})" if item_class else ""
+    if not slot:
+        q = (
+            f"{ctx}\n\n# Question\nThe player pressed Ctrl+C on this item/gem/currency{cls_hint}:\n```\n{new_text}\n```\n"
+            "Explain briefly and practically in 3-6 bullet points:\n"
+            "1. What this item/gem is for in Path of Exile 2.\n"
+            "2. Whether and EXACTLY where/how the player can use it RIGHT NOW on THIS build "
+            "(name specific skills, supports, sockets, gear slots, or resist/stat deficits from the data above).\n"
+            "3. Finish with a one-line recommendation (Use now / Craft / Save / Sell)."
+        )
+    else:
+        q = (
+            f"{ctx}\n\n# Question\nThe player found this item{cls_hint} for slot '{slot}':\n```\n{new_text}\n```\n"
+            f"Currently equipped:\n```\n{cur_text or '(empty)'}\n```\n"
+            "Is it an upgrade for THIS build? Carefully evaluate special Unique mechanics "
+            "(including per-level damage scaling like Agnar, granted skills, crit, penetration, leech), "
+            "PoE2 weapon-class skill lock, resist caps, and attribute/level requirements. "
+            "Answer in 3-6 short bullet points and finish with a one-line verdict "
+            "(Upgrade / Sidegrade / Worse / Keep for craft / Sell)."
+        )
     return [{"role": "user", "content": q}]
 
 

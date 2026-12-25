@@ -253,19 +253,27 @@ class TestWebUIE2E(unittest.TestCase):
                             page.wait_for_selector("#view-trade.active .trade-row.highlight")
                         self.assertIn("Boots", page.locator("#view-trade .trade-row.highlight").inner_text())
 
-                        # 8. Compare Price Check button enabled on noslot Jewel + #btn-cmp-ai disabled on blocked
+                        # 8. Compare Price Check & Ask AI enabled on noslot Jewel/Gem + .explain-card rendering
                         page.click(".nav-item[data-view='compare']")
                         emit("clipboard_compare", {
                             "verdict": "noslot",
-                            "verdict_text": "Non-gear",
-                            "verdict_color": "#8b93a5",
+                            "verdict_text": "💠 Самоцвіт (Jewel)",
+                            "verdict_color": "#a78bfa",
                             "slot": "",
-                            "new": {"title": "Ruby Jewel"},
+                            "category": "jewel",
+                            "what_it_is": "Самоцвіт для сокету в пасивному дереві (P).",
+                            "where_to_use": "Встав у вільний jewel-сокет у дереві або продай.",
+                            "notes": ["Потрібно перевірити синергію"],
+                            "new": {"title": "Ruby Jewel", "rarity": "Rare", "text": "Rare Ruby Jewel"},
                             "diff": [],
                             "current": None,
                         })
                         self.assertFalse(page.locator("#btn-cmp-price").is_disabled())
-                        self.assertTrue(page.locator("#btn-cmp-ai").is_disabled())
+                        self.assertFalse(page.locator("#btn-cmp-ai").is_disabled())
+                        explain_txt = page.locator("#compare-body .explain-card").inner_text()
+                        self.assertIn("Самоцвіт для сокету", explain_txt)
+                        self.assertIn("jewel-сокет", explain_txt)
+                        self.assertIn("синергію", explain_txt)
 
                         emit("price_check_done", {
                             "item_title": "Ruby Jewel",
@@ -285,11 +293,26 @@ class TestWebUIE2E(unittest.TestCase):
                             "verdict_text": "Blocked",
                             "verdict_color": "#8b93a5",
                             "slot": "Body Armour",
-                            "new": {"title": "Plate"},
+                            "new": {"title": "Plate", "rarity": "Rare", "text": "Rare Plate"},
                             "diff": [],
                             "current": None,
                         })
-                        self.assertTrue(page.locator("#btn-cmp-ai").is_disabled())
+                        self.assertFalse(page.locator("#btn-cmp-ai").is_disabled())
+
+                        emit("clipboard_compare", {
+                            "verdict": "check_unique",
+                            "verdict_text": "⚠ Унік з особливими механіками",
+                            "verdict_color": "#e08b47",
+                            "slot": "Weapon 1",
+                            "what_it_is": "Унікальний дворучний меч Agnar.",
+                            "where_to_use": "Перевір через AI перед заміною!",
+                            "notes": ["Grants Skill: Level 19 Fangs of Agnar"],
+                            "new": {"title": "Huge Sword", "rarity": "Rare", "text": "Huge Sword"},
+                            "current": {"title": "Agnar (Vampiric Longsword)", "rarity": "Unique", "text": "Agnar"},
+                            "diff": [{"key": "weapon_dps", "label": "Weapon DPS", "new": 500, "cur": 275, "delta": 225}],
+                        })
+                        self.assertFalse(page.locator("#btn-cmp-ai").is_disabled())
+                        self.assertIn("Agnar", page.locator("#compare-body .explain-card").inner_text())
 
                         # 9. Layout at 960x640 has zero horizontal overflow
                         page.set_viewport_size({"width": 960, "height": 640})

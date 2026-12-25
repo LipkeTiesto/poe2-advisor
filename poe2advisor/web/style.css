@@ -765,3 +765,54 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   margin: 12px 0 0;
   opacity: 0.85;
 }
+
+/* Universal item/gem explanation card */
+.rarity-Gem { color: #4fd1c5; }
+.rarity-Currency { color: var(--gold); }
+.explain-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-color: rgba(94, 129, 244, 0.3);
+  background: linear-gradient(180deg, rgba(94, 129, 244, 0.06) 0%, var(--surface) 100%);
+}
+.explain-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.explain-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.explain-text {
+  font-size: 13px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.explain-where {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gold);
+  overflow-wrap: anywhere;
+}
+.explain-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.explain-note {
+  font-size: 12px;
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+.verdict-title, .item-detail pre {
+  overflow-wrap: anywhere;
+}
+

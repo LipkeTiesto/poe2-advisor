@@ -54,14 +54,27 @@ class CompareToast:
             "duration_ms": duration_ms,
         }))
 
-    def show_comparison(self, title: str, slot: str, verdict: str, verdict_color: str,
-                        rows: list[tuple[str, str, str]], duration_ms: int = 8000) -> None:
+    def show_comparison(
+        self,
+        title: str,
+        slot: str,
+        verdict: str,
+        verdict_color: str,
+        rows: list[tuple[str, str, str]],
+        duration_ms: int = 8000,
+        what_it_is: str = "",
+        where_to_use: str = "",
+        notes: list[str] | None = None,
+    ) -> None:
         if not self._started:
             self.start()
         self._q.put(("toast", {
             "title": f"{title}  →  {slot}" if slot else title,
             "verdict": verdict,
             "verdict_color": verdict_color,
+            "what_it_is": what_it_is or "",
+            "where_to_use": where_to_use or "",
+            "notes": list(notes or [])[:2],
             "rows": rows,
             "duration_ms": duration_ms,
         }))
@@ -95,14 +108,34 @@ class CompareToast:
             for w in frame.winfo_children():
                 w.destroy()
             lbl_t = tk.Label(frame, text=payload["title"], bg="#14171d", fg="#edf0f5",
-                             font=("Segoe UI", 9, "bold"), anchor="w", justify="left")
+                             font=("Segoe UI", 9, "bold"), anchor="w", justify="left", wraplength=360)
             lbl_t.pack(fill="x")
             lbl_t.bind("<Button-1>", hide)
 
             lbl_v = tk.Label(frame, text=payload["verdict"], bg="#14171d", fg=payload["verdict_color"],
-                             font=("Segoe UI", 10, "bold"), anchor="w", justify="left", pady=2)
+                             font=("Segoe UI", 10, "bold"), anchor="w", justify="left", pady=2, wraplength=360)
             lbl_v.pack(fill="x")
             lbl_v.bind("<Button-1>", hide)
+
+            what = payload.get("what_it_is")
+            if what:
+                lbl_w = tk.Label(frame, text=what, bg="#14171d", fg="#cfd5e2",
+                                 font=("Segoe UI", 8), anchor="w", justify="left", pady=1, wraplength=360)
+                lbl_w.pack(fill="x")
+                lbl_w.bind("<Button-1>", hide)
+
+            where = payload.get("where_to_use")
+            if where:
+                lbl_u = tk.Label(frame, text=where, bg="#14171d", fg="#d9b468",
+                                 font=("Segoe UI", 8, "bold"), anchor="w", justify="left", pady=2, wraplength=360)
+                lbl_u.pack(fill="x")
+                lbl_u.bind("<Button-1>", hide)
+
+            for note in (payload.get("notes") or [])[:2]:
+                lbl_n = tk.Label(frame, text=f"⚠ {note}", bg="#14171d", fg="#fbbf24",
+                                 font=("Segoe UI", 8), anchor="w", justify="left", pady=1, wraplength=360)
+                lbl_n.pack(fill="x")
+                lbl_n.bind("<Button-1>", hide)
 
             rows = payload.get("rows") or []
             if rows:

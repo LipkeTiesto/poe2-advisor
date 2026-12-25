@@ -1,4 +1,4 @@
-# PoE2 Advisor v0.2
+# PoE2 Advisor v0.3
 
 A Windows desktop application (clean dark UI built on WebView2) that analyzes your **Path of Exile 2** character, gives AI build advice, generates links to the official trade site, and compares items straight from the game via `Ctrl+C` without stealing focus.
 

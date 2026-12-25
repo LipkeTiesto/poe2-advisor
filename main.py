@@ -7,7 +7,7 @@ import threading
 import time
 from pathlib import Path
 
-from poe2advisor import config
+from poe2advisor import __version__, config
 from poe2advisor.app_api import Bridge
 
 
@@ -77,7 +77,7 @@ def main() -> None:
         return
 
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PoE2Advisor.App.v02")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(f"PoE2Advisor.App.{__version__}")
     except Exception:
         pass
 

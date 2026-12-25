@@ -81,7 +81,13 @@ def build_context(a: Analysis, budget: float, currency: str, league: str) -> str
     def_type = "Chaos Inoculation (Life=1, Chaos Immune, Energy Shield based)" if a.ci else (
         "Energy Shield based" if a.es_based else "Life based"
     )
-    L = [f"# Character: level {b.level} {b.ascendancy or b.class_name} ({b.class_name})",
+    cls_str = (
+        f"{b.ascendancy} ({b.class_name})"
+        if b.ascendancy and b.class_name and b.ascendancy != b.class_name
+        else (b.ascendancy or b.class_name or "Exile")
+    )
+    name_prefix = f"{b.name} — " if b.name else ""
+    L = [f"# Character: {name_prefix}level {b.level} {cls_str}",
          f"League: {league or 'unknown'}; budget for upgrades: {budget:g} {currency}",
          f"Defence type: {def_type}"]
     if a.keystones:
@@ -159,16 +165,45 @@ def compare_prompt(a: Analysis | None, slot: str, new_text: str, cur_text: str, 
 def extract_structured_json(text: str) -> tuple[str, list, list]:
     """Split AI answer into (markdown without json block, trade spec list, goals spec list)."""
     m = list(re.finditer(r"```json\s*(\{.*?\})\s*```", text, re.S))
-    if not m:
-        return text, [], []
-    last = m[-1]
-    try:
-        parsed = json.loads(last.group(1))
-        trade_spec = parsed.get("trade", []) if isinstance(parsed, dict) else []
-        goals_spec = parsed.get("goals", []) if isinstance(parsed, dict) else []
-    except Exception:
-        trade_spec, goals_spec = [], []
-    return (text[:last.start()] + text[last.end():]).strip(), trade_spec, goals_spec
+    if m:
+        last = m[-1]
+        try:
+            parsed = json.loads(last.group(1))
+            trade_spec = parsed.get("trade", []) if isinstance(parsed, dict) else []
+            goals_spec = parsed.get("goals", []) if isinstance(parsed, dict) else []
+        except Exception:
+            trade_spec, goals_spec = [], []
+        return (text[:last.start()] + text[last.end():]).strip(), trade_spec, goals_spec
+
+    # Fallback: trailing standalone JSON object containing "goals" or "trade"
+    stripped = text.rstrip()
+    if stripped.endswith("}"):
+        dec = json.JSONDecoder()
+        search_from = 0
+        found = None
+        while True:
+            idx = stripped.find("{", search_from)
+            if idx == -1:
+                break
+            try:
+                parsed, end_idx = dec.raw_decode(stripped, idx)
+                if (
+                    end_idx == len(stripped)
+                    and isinstance(parsed, dict)
+                    and ("goals" in parsed or "trade" in parsed)
+                ):
+                    found = (idx, parsed)
+                    break
+            except ValueError:
+                pass
+            search_from = idx + 1
+        if found is not None:
+            start_idx, parsed = found
+            trade_spec = parsed.get("trade", []) if isinstance(parsed.get("trade"), list) else []
+            goals_spec = parsed.get("goals", []) if isinstance(parsed.get("goals"), list) else []
+            return stripped[:start_idx].strip(), trade_spec, goals_spec
+
+    return text, [], []
 
 
 def extract_trade_json(text: str) -> tuple[str, list]:

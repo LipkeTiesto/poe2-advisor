@@ -145,11 +145,28 @@ def fetch_expected_sha256(sha256_url: str, asset_name: str, timeout: int = 10) -
         return ""
 
 
+def _cleanup_old_updates(target_dir: Path, keep_name: str) -> None:
+    """Remove older cached PoE2Advisor installer executables and stray .part files."""
+    try:
+        for entry in target_dir.iterdir():
+            if not entry.is_file() or entry.name == keep_name:
+                continue
+            low = entry.name.lower()
+            if low.endswith(".part") or (low.startswith("poe2advisor-setup-") and low.endswith(".exe")):
+                try:
+                    entry.unlink(missing_ok=True)
+                except OSError:
+                    pass
+    except OSError:
+        pass
+
+
 def download_installer(
     info: dict,
     dest_dir: Path | None = None,
     on_progress=None,
     timeout: int = 120,
+    require_sha256: bool = True,
 ) -> Path:
     url = str((info or {}).get("download_url") or "")
     if not is_allowed_download_url(url, (".exe",)):
@@ -164,7 +181,19 @@ def download_installer(
     target = target_dir / safe_name
     part = target.with_name(target.name + ".part")
 
-    expected_sha = fetch_expected_sha256(str(info.get("sha256_url") or ""), safe_name)
+    sha_url = str(info.get("sha256_url") or "")
+    expected_sha = ""
+    if require_sha256:
+        if not sha_url:
+            raise UpdateError("Release is missing SHA256SUMS.txt; refusing unverified download.")
+        expected_sha = fetch_expected_sha256(sha_url, safe_name)
+        if not expected_sha:
+            raise UpdateError("Failed to fetch or verify SHA256 checksum for installer.")
+    elif sha_url:
+        expected_sha = fetch_expected_sha256(sha_url, safe_name)
+        if not expected_sha:
+            raise UpdateError("Failed to fetch or verify SHA256 checksum for installer.")
+
     if target.is_file() and expected_sha and file_sha256(target) == expected_sha:
         sz = target.stat().st_size
         if on_progress:
@@ -192,6 +221,7 @@ def download_installer(
         if expected_sha and h.hexdigest().lower() != expected_sha:
             raise UpdateError("SHA256 verification failed for downloaded installer.")
         os.replace(part, target)
+        _cleanup_old_updates(target_dir, safe_name)
         return target
     except Exception:
         part.unlink(missing_ok=True)

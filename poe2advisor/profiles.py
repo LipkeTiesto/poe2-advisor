@@ -4,9 +4,11 @@ from __future__ import annotations
 import json
 import shutil
 import uuid
+from dataclasses import asdict
 from pathlib import Path
 
-from . import config
+from . import config, pob
+from .items import Item
 
 DEFAULT_ID = "default"
 MAX_CHAT_MESSAGES = 40
@@ -26,6 +28,111 @@ def profile_paths(profile_id: str) -> tuple[Path, Path, Path]:
         return config.manual_profile_path(), config.goals_path(), config.chat_path()
     base = _profiles_dir() / profile_id
     return base / "manual.json", base / "goals.json", base / "chat.json"
+
+
+def build_snapshot_path(profile_id: str) -> Path:
+    """Return path to the persisted PoB2/OAuth build snapshot for the given profile ID."""
+    if not profile_id or profile_id == DEFAULT_ID:
+        return config._path().parent / "build_snapshot.json"
+    return _profiles_dir() / profile_id / "build.json"
+
+
+def save_build_snapshot(path: Path, source: str, build: pob.Build | None, pob_code: str = "") -> None:
+    """Persist an imported PoB2/OAuth build snapshot, or delete it when active source is manual."""
+    if source not in ("pob", "oauth") or build is None:
+        try:
+            Path(path).unlink(missing_ok=True)
+        except OSError:
+            pass
+        return
+    payload = {
+        "source": source,
+        "pob_code": str(pob_code or ""),
+        "build": {
+            "name": build.name,
+            "level": build.level,
+            "class_name": build.class_name,
+            "ascendancy": build.ascendancy,
+            "stats": dict(build.stats or {}),
+            "full_dps": [[str(n), float(v)] for n, v in (build.full_dps or [])],
+            "skills": [
+                {
+                    "label": g.label,
+                    "slot": g.slot,
+                    "enabled": bool(g.enabled),
+                    "gems": [asdict(gem) for gem in (g.gems or [])],
+                }
+                for g in (build.skills or [])
+            ],
+            "main_group_index": int(build.main_group_index or 0),
+            "items": {slot: asdict(it) for slot, it in (build.items or {}).items() if it is not None},
+            "tree_version": build.tree_version,
+            "nodes": [int(n) for n in (build.nodes or [])],
+            "notes": build.notes,
+        },
+    }
+    config.atomic_write_text(Path(path), json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+def load_build_snapshot(path: Path) -> dict | None:
+    """Load a persisted PoB2/OAuth build snapshot, returning None if missing or invalid."""
+    p = Path(path)
+    if not p.exists():
+        return None
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return None
+        source = str(data.get("source") or "")
+        raw_b = data.get("build")
+        if source not in ("pob", "oauth") or not isinstance(raw_b, dict):
+            return None
+        gem_fields = set(pob.Gem.__dataclass_fields__.keys())
+        item_fields = set(Item.__dataclass_fields__.keys())
+        skills = []
+        for sg in raw_b.get("skills") or []:
+            if not isinstance(sg, dict):
+                continue
+            gems = [
+                pob.Gem(**{k: v for k, v in gm.items() if k in gem_fields})
+                for gm in (sg.get("gems") or [])
+                if isinstance(gm, dict) and gm.get("name")
+            ]
+            skills.append(pob.SkillGroup(
+                label=str(sg.get("label") or ""),
+                slot=str(sg.get("slot") or ""),
+                enabled=bool(sg.get("enabled", True)),
+                gems=gems,
+            ))
+        loaded_items = {}
+        for slot, idata in (raw_b.get("items") or {}).items():
+            if isinstance(idata, dict):
+                loaded_items[str(slot)] = Item(**{k: v for k, v in idata.items() if k in item_fields})
+        b = pob.Build(
+            name=str(raw_b.get("name") or ""),
+            level=max(1, int(raw_b.get("level") or 1)),
+            class_name=str(raw_b.get("class_name") or ""),
+            ascendancy=str(raw_b.get("ascendancy") or ""),
+            stats=dict(raw_b.get("stats") or {}),
+            full_dps=[
+                (str(pair[0]), float(pair[1]))
+                for pair in (raw_b.get("full_dps") or [])
+                if isinstance(pair, (list, tuple)) and len(pair) == 2
+            ],
+            skills=skills,
+            main_group_index=int(raw_b.get("main_group_index") or 0),
+            items=loaded_items,
+            tree_version=str(raw_b.get("tree_version") or ""),
+            nodes=[int(n) for n in (raw_b.get("nodes") or []) if str(n).isdigit()],
+            notes=str(raw_b.get("notes") or ""),
+        )
+        return {
+            "source": source,
+            "pob_code": str(data.get("pob_code") or ""),
+            "build": b,
+        }
+    except Exception:
+        return None
 
 
 def load_index() -> dict:
@@ -67,9 +174,7 @@ def load_index() -> dict:
 
 
 def save_index(idx: dict) -> None:
-    p = _index_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(idx, ensure_ascii=False, indent=2), encoding="utf-8")
+    config.atomic_write_text(_index_path(), json.dumps(idx, ensure_ascii=False, indent=2))
 
 
 def create_profile(name: str = "") -> tuple[dict, dict]:
@@ -151,7 +256,6 @@ def load_chat(path: Path) -> dict:
 
 def save_chat(path: Path, history: list, started_direct: bool, first_direct_q: str) -> None:
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "history": [
                 {"role": m.get("role", "user"), "content": str(m.get("content", ""))}
@@ -160,6 +264,6 @@ def save_chat(path: Path, history: list, started_direct: bool, first_direct_q: s
             "started_direct": bool(started_direct),
             "first_direct_q": str(first_direct_q or ""),
         }
-        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        config.atomic_write_text(Path(path), json.dumps(payload, ensure_ascii=False, indent=2))
     except Exception:
         pass

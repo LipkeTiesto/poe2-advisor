@@ -60,6 +60,70 @@ def _apply_win32_chrome(title: str, icon_path: Path) -> None:
         pass
 
 
+_SINGLE_INSTANCE_HANDLE = None
+_ERROR_ALREADY_EXISTS = 183
+_SW_RESTORE = 9
+
+
+def _focus_existing_window() -> None:
+    """Bring an already running PoE2 Advisor window to the foreground on Windows."""
+    if not hasattr(ctypes, "windll"):
+        return
+    try:
+        user32 = ctypes.windll.user32
+        for title in ("PoE2 Порадник", "PoE2 Advisor"):
+            hwnd = user32.FindWindowW(None, title)
+            if hwnd:
+                user32.ShowWindow(hwnd, _SW_RESTORE)
+                user32.SetForegroundWindow(hwnd)
+                return
+    except Exception:
+        pass
+
+
+def _acquire_single_instance(name: str = "Local\\PoE2Advisor_SingleInstance_v1") -> bool:
+    """Acquire a named Win32 mutex so only one instance runs at a time."""
+    global _SINGLE_INSTANCE_HANDLE
+    if not hasattr(ctypes, "windll"):
+        return True
+    try:
+        from ctypes import wintypes
+        kernel32 = ctypes.windll.kernel32
+        kernel32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+        kernel32.CreateMutexW.restype = wintypes.HANDLE
+        kernel32.GetLastError.argtypes = []
+        kernel32.GetLastError.restype = wintypes.DWORD
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+
+        handle = kernel32.CreateMutexW(None, False, name)
+        if not handle:
+            return True
+        if kernel32.GetLastError() == _ERROR_ALREADY_EXISTS:
+            kernel32.CloseHandle(handle)
+            _focus_existing_window()
+            return False
+        _SINGLE_INSTANCE_HANDLE = handle
+        return True
+    except Exception:
+        return True
+
+
+def _release_single_instance() -> None:
+    """Release the single-instance Win32 mutex if held."""
+    global _SINGLE_INSTANCE_HANDLE
+    handle = _SINGLE_INSTANCE_HANDLE
+    if not handle or not hasattr(ctypes, "windll"):
+        _SINGLE_INSTANCE_HANDLE = None
+        return
+    try:
+        ctypes.windll.kernel32.CloseHandle(handle)
+    except Exception:
+        pass
+    finally:
+        _SINGLE_INSTANCE_HANDLE = None
+
+
 def main() -> None:
     index_path = _resource_path("poe2advisor/web/index.html")
     web_icon = _resource_path("poe2advisor/web/icon.png")
@@ -75,6 +139,9 @@ def main() -> None:
         assert "settings" in state and "manual" in state
         if sys.stdout is not None:
             print("SMOKE OK")
+        return
+
+    if not _acquire_single_instance():
         return
 
     try:
@@ -98,17 +165,22 @@ def main() -> None:
         background_color="#0d0f12",
     )
     bridge._attach_window(win)
+    bridge._on_exit_hook = _release_single_instance
 
     def on_shown():
         threading.Thread(target=_apply_win32_chrome, args=(title, ico_path), daemon=True).start()
 
     def on_closed():
         bridge._stop_background()
+        _release_single_instance()
 
     win.events.shown += on_shown
     win.events.closed += on_closed
     bridge._start_background()
-    webview.start(gui="edgechromium")
+    try:
+        webview.start(gui="edgechromium")
+    finally:
+        _release_single_instance()
 
 
 if __name__ == "__main__":

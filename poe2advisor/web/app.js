@@ -155,6 +155,10 @@
       s_update_launching: "Запуск інсталятора… Застосунок зараз закриється.",
       s_update_opened_browser: "Відкрито сторінку релізу у браузері.",
       profile_confirm_del: "Видалити профіль персонажа?",
+      ai_stop: "Зупинити",
+      ai_cancelled: "Запит AI скасовано",
+      equip_slot: "Вдягти в слот",
+      equipped_ok: "Вдягнуто в",
       ggg_notice: "Неофіційний фанатський проєкт; не пов'язаний із Grinding Gear Games.",
     },
     en: {
@@ -310,6 +314,10 @@
       s_update_launching: "Launching installer… The app will now close.",
       s_update_opened_browser: "Opened release page in your browser.",
       profile_confirm_del: "Delete this character profile?",
+      ai_stop: "Stop",
+      ai_cancelled: "AI request cancelled",
+      equip_slot: "Equip to slot",
+      equipped_ok: "Equipped to",
       ggg_notice: "This product isn't affiliated with or endorsed by Grinding Gear Games in any way.",
     }
   };
@@ -339,6 +347,8 @@
     compare: null,
     compareAi: "",
     compareAiThinking: false,
+    compareAiStreaming: "",
+    compareAiRetryText: "",
     priceCheck: null,
     priceCheckLoading: false,
     updateInfo: null,
@@ -915,9 +925,11 @@
     const sendBtn = $("btn-chat-send");
     const chatIn = $("chat-input");
     const clearBtn = $("btn-chat-clear");
+    const stopBtn = $("btn-ai-stop");
     if (sendBtn) sendBtn.disabled = !!state.aiThinking;
     if (chatIn) chatIn.disabled = !!state.aiThinking;
     if (clearBtn) clearBtn.disabled = !!state.aiThinking;
+    if (stopBtn) stopBtn.hidden = !state.aiThinking;
     if (!state.chat.length && !state.aiThinking && !state.aiStreamingText && !state.aiError) {
       el.innerHTML = `<div class="msg"><p class="muted">${esc(tr("ai_empty"))}</p></div>`;
       return;
@@ -1013,8 +1025,18 @@
     const el = $("compare-body");
     const c = state.compare;
     const pcBtn = $("btn-cmp-price");
+    const eqBtn = $("btn-cmp-equip");
+    const aiStopBtn = $("btn-cmp-ai-stop");
     if (pcBtn) pcBtn.disabled = !c?.new || !!state.priceCheckLoading;
     $("btn-cmp-ai").disabled = !c?.new || !!state.compareAiThinking;
+    if (aiStopBtn) aiStopBtn.hidden = !state.compareAiThinking;
+    if (eqBtn) {
+      const canEquip = !!(c && c.slot && !["noslot", "blocked", "unid"].includes(c.verdict));
+      eqBtn.hidden = !canEquip;
+      if (canEquip) {
+        eqBtn.textContent = `${tr("equip_slot")} (${c.slot})`;
+      }
+    }
     if (!c) {
       el.innerHTML = `<div class="card"><p class="muted">${esc(tr("compare_empty"))}</p></div>`;
       return;
@@ -1058,6 +1080,16 @@
         <h3 class="rarity-${esc(c.new?.rarity || "Normal")}">${esc(c.new?.title || tr("cmp_item"))}</h3>
         <pre>${esc(c.new?.text || "")}</pre>
       </div>`;
+    let cmpAiHtml = "";
+    if (state.compareAiThinking) {
+      if (state.compareAiStreaming) {
+        cmpAiHtml = `<div class="card md streaming"><h3>AI</h3>${renderMd(state.compareAiStreaming)}<span class="streaming-cursor"></span></div>`;
+      } else {
+        cmpAiHtml = `<div class="card muted">${esc(state.compareAiRetryText || tr("compare_ai_thinking"))}</div>`;
+      }
+    } else if (state.compareAi) {
+      cmpAiHtml = `<div class="card md"><h3>AI</h3>${renderMd(state.compareAi)}</div>`;
+    }
     el.innerHTML = `
       <div class="verdict-banner">
         <div class="muted small">${esc(c.new?.title || "")}${c.slot ? ` → ${esc(c.slot)}` : ""}</div>
@@ -1078,8 +1110,7 @@
           </tbody>
         </table>
       </div>` : ""}
-      ${state.compareAiThinking ? `<div class="card muted">${esc(tr("compare_ai_thinking"))}</div>` : ""}
-      ${state.compareAi ? `<div class="card md"><h3>AI</h3>${renderMd(state.compareAi)}</div>` : ""}
+      ${cmpAiHtml}
       ${detailsHtml}
     `;
     el.querySelectorAll("button[data-pc-url]").forEach((b) => {
@@ -1116,9 +1147,6 @@
     if (state.settings) {
       $("budget-input").value = state.settings.budget_amount ?? 10;
       $("currency-select").value = state.settings.budget_currency || "exalted";
-      if (state.settings.last_pob_code && !$("pob-code").value) {
-        $("pob-code").value = state.settings.last_pob_code;
-      }
     }
   }
 
@@ -1142,10 +1170,15 @@
       state.compare = data;
       state.compareAi = "";
       state.compareAiThinking = false;
+      state.compareAiStreaming = "";
+      state.compareAiRetryText = "";
       state.priceCheck = null;
-      state.priceCheckLoading = false;
+      state.priceCheckLoading = !!data?.auto_price_check;
       renderCompare();
     } else if (type === "price_check_done") {
+      if (data?.compare_seq && state.compare?.compare_seq && data.compare_seq !== state.compare.compare_seq) {
+        return;
+      }
       state.priceCheckLoading = false;
       state.priceCheck = data || null;
       renderCompare();
@@ -1215,6 +1248,16 @@
       state.chat = data.full_chat || [];
       $("status-text").textContent = "";
       renderChat();
+    } else if (type === "ai_cancelled") {
+      state.aiThinking = false;
+      state.aiStreamingText = "";
+      state.aiRetryText = "";
+      state.aiError = null;
+      if (Array.isArray(data?.full_chat)) state.chat = data.full_chat;
+      $("status-text").textContent = "";
+      $("btn-analyze").disabled = false;
+      renderChat();
+      toast(tr("ai_cancelled"), "ok");
     } else if (type === "ai_error") {
       state.aiThinking = false;
       state.aiStreamingText = "";
@@ -1225,12 +1268,31 @@
       renderChat();
       switchView("ai");
       toast(data.error, "err");
+    } else if (type === "compare_ai_chunk") {
+      state.compareAiThinking = true;
+      state.compareAiStreaming = data?.text || "";
+      renderCompare();
+    } else if (type === "compare_ai_retry") {
+      state.compareAiThinking = true;
+      state.compareAiStreaming = "";
+      state.compareAiRetryText = `${tr("ai_retry_status")} ${data.attempt}/${data.total}…`;
+      renderCompare();
     } else if (type === "compare_ai_done") {
       state.compareAiThinking = false;
+      state.compareAiStreaming = "";
+      state.compareAiRetryText = "";
       state.compareAi = data.markdown;
       renderCompare();
+    } else if (type === "compare_ai_cancelled") {
+      state.compareAiThinking = false;
+      state.compareAiStreaming = "";
+      state.compareAiRetryText = "";
+      renderCompare();
+      toast(tr("ai_cancelled"), "ok");
     } else if (type === "compare_ai_error") {
       state.compareAiThinking = false;
+      state.compareAiStreaming = "";
+      state.compareAiRetryText = "";
       renderCompare();
       toast(data.error, "err");
     } else if (type === "oauth_done") {
@@ -1416,6 +1478,7 @@
         state.priceCheck = null;
         state.priceCheckLoading = false;
         state.selectedSlot = null;
+        $("pob-code").value = res.pob_code || (res.active_profile_id === "default" ? state.settings?.last_pob_code || "" : "");
         renderAll();
       } else {
         renderProfiles();
@@ -1438,6 +1501,7 @@
         state.priceCheck = null;
         state.priceCheckLoading = false;
         state.selectedSlot = null;
+        $("pob-code").value = res.pob_code || (res.active_profile_id === "default" ? state.settings?.last_pob_code || "" : "");
         renderAll();
         toast(tr("saved"), "ok");
       } else {
@@ -1459,6 +1523,7 @@
         state.priceCheck = null;
         state.priceCheckLoading = false;
         state.selectedSlot = null;
+        $("pob-code").value = res.pob_code || (res.active_profile_id === "default" ? state.settings?.last_pob_code || "" : "");
         renderAll();
       } else {
         toast(res.error, "err");
@@ -1542,6 +1607,25 @@
         renderAll();
         toast(tr("saved"), "ok");
       }
+    };
+
+    // Topbar instant persistence (league / budget / currency)
+    $("league-select").onchange = async () => {
+      const league = $("league-select").value;
+      if (!league) return;
+      const res = await api().save_settings({ league });
+      if (res?.ok && res.settings) state.settings = res.settings;
+    };
+    $("budget-input").onchange = async () => {
+      const budget_amount = Number($("budget-input").value);
+      if (!Number.isFinite(budget_amount) || budget_amount <= 0) return;
+      const res = await api().save_settings({ budget_amount });
+      if (res?.ok && res.settings) state.settings = res.settings;
+    };
+    $("currency-select").onchange = async () => {
+      const budget_currency = $("currency-select").value;
+      const res = await api().save_settings({ budget_currency });
+      if (res?.ok && res.settings) state.settings = res.settings;
     };
 
     // Analyze button
@@ -1757,6 +1841,9 @@
     };
 
     // Chat
+    $("btn-ai-stop").onclick = async () => {
+      await api().cancel_ai("main");
+    };
     $("btn-chat-clear").onclick = async () => {
       const res = await api().clear_chat();
       if (res.ok) {
@@ -1798,11 +1885,28 @@
         state.compare = res.comparison;
         state.compareAi = "";
         state.compareAiThinking = false;
+        state.compareAiStreaming = "";
+        state.compareAiRetryText = "";
         state.priceCheck = null;
         state.priceCheckLoading = false;
         renderCompare();
       }
       else toast(res.error, "err");
+    };
+    $("btn-cmp-equip").onclick = async () => {
+      const res = await api().equip_last_compare();
+      if (res.ok) {
+        state.manual = res.manual;
+        state.analysis = res.analysis;
+        if (res.profiles) state.profiles = res.profiles;
+        if (res.comparison) state.compare = res.comparison;
+        state.priceCheck = null;
+        state.priceCheckLoading = false;
+        renderAll();
+        toast(`${tr("equipped_ok")} ${res.slot}`, "ok");
+      } else {
+        toast(res.error, "err");
+      }
     };
     $("btn-cmp-price").onclick = async () => {
       if (!state.compare?.new || state.priceCheckLoading) return;
@@ -1818,13 +1922,20 @@
     $("btn-cmp-ai").onclick = async () => {
       if (state.compareAiThinking) return;
       state.compareAiThinking = true;
+      state.compareAiStreaming = "";
+      state.compareAiRetryText = "";
       renderCompare();
       const res = await api().ask_ai_compare();
       if (!res.ok) {
         state.compareAiThinking = false;
+        state.compareAiStreaming = "";
+        state.compareAiRetryText = "";
         renderCompare();
         toast(res.error, "err");
       }
+    };
+    $("btn-cmp-ai-stop").onclick = async () => {
+      await api().cancel_ai("compare");
     };
   }
 
@@ -1846,6 +1957,7 @@
     state.detectedClientLog = s.detected_client_log || "";
     state.recentClientChars = s.recent_client_chars || [];
     state.oauthEmailTpl = s.oauth_email_template;
+    $("pob-code").value = s.pob_code || (state.activeProfileId === "default" ? state.settings?.last_pob_code || "" : "");
     renderAll();
   }
 

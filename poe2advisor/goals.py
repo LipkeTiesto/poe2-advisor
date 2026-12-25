@@ -77,8 +77,7 @@ def load(path=None) -> list[Goal]:
 def save(goals: list[Goal], path=None) -> None:
     payload = [asdict(g) for g in sort_goals(goals)]
     target = path if path is not None else config.goals_path()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    config.atomic_write_text(target, json.dumps(payload, ensure_ascii=False, indent=2))
 
 
 def from_ai_spec(spec: list) -> list[Goal]:

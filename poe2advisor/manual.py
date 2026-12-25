@@ -39,6 +39,65 @@ def _has_mod(it: Item, pattern: str) -> bool:
     return any(rx.search(m) for m in it.mods)
 
 
+def equip_item(
+    char: ManualCharacter,
+    item: Item,
+    preferred_slot: str | None = None,
+) -> tuple[str, Item] | None:
+    """Place an already-parsed gear Item onto ManualCharacter with slot-blocking and ring alternation."""
+    slots, _cat = ITEM_CLASS_MAP.get(item.item_class, ([], ""))
+    if not slots:
+        return None
+
+    blocks_other_rings = _has_mod(item, r"(?:can't|cannot)\s+use\s+other\s+rings")
+    blocks_body = _has_mod(item, r"(?:can't|cannot)\s+(?:use|equip|wear)\s+body\s+armour")
+
+    if preferred_slot and preferred_slot in slots:
+        slot = preferred_slot
+    elif len(slots) == 1:
+        slot = slots[0]
+    else:
+        # If replacing a ring while a "Can't use other Rings" ring is equipped, replace that ring directly
+        blocker = (
+            next(
+                (s for s in slots if (cur := char.items.get(s)) and _has_mod(cur, r"(?:can't|cannot)\s+use\s+other\s+rings")),
+                None,
+            )
+            if slots == ["Ring 1", "Ring 2"]
+            else None
+        )
+        if blocker:
+            slot = blocker
+        else:
+            # Match identical item already stored -> update in place
+            same = next(
+                (s for s in slots if (cur := char.items.get(s)) and cur.title == item.title and cur.explicits == item.explicits),
+                None,
+            )
+            if same:
+                slot = same
+            else:
+                empty = next((s for s in slots if s not in char.items), None)
+                if empty:
+                    slot = empty
+                else:
+                    # Alternate between Ring 1 / Ring 2 (or Charm slots)
+                    if slots == ["Ring 1", "Ring 2"]:
+                        slot = "Ring 2" if char._last_ring == "Ring 1" else "Ring 1"
+                        char._last_ring = slot
+                    else:
+                        slot = slots[0]
+
+    char.items[slot] = item
+    if blocks_other_rings and slot in ("Ring 1", "Ring 2"):
+        for other in ("Ring 1", "Ring 2"):
+            if other != slot:
+                char.items.pop(other, None)
+    if blocks_body:
+        char.items.pop("Body Armour", None)
+    return (slot, item)
+
+
 def add_clipboard_item(
     char: ManualCharacter,
     text: str,
@@ -68,57 +127,7 @@ def add_clipboard_item(
                 char.skills.append({"active": gname, "level": lvl, "supports": []})
         return ("Skill", it)
 
-    slots, _cat = ITEM_CLASS_MAP.get(it.item_class, ([], ""))
-    if not slots:
-        return None
-
-    blocks_other_rings = _has_mod(it, r"(?:can't|cannot)\s+use\s+other\s+rings")
-    blocks_body = _has_mod(it, r"(?:can't|cannot)\s+(?:use|equip|wear)\s+body\s+armour")
-
-    if preferred_slot and preferred_slot in slots:
-        slot = preferred_slot
-    elif len(slots) == 1:
-        slot = slots[0]
-    else:
-        # If replacing a ring while a "Can't use other Rings" ring is equipped, replace that ring directly
-        blocker = (
-            next(
-                (s for s in slots if (cur := char.items.get(s)) and _has_mod(cur, r"(?:can't|cannot)\s+use\s+other\s+rings")),
-                None,
-            )
-            if slots == ["Ring 1", "Ring 2"]
-            else None
-        )
-        if blocker:
-            slot = blocker
-        else:
-            # Match identical item already stored -> update in place
-            same = next(
-                (s for s in slots if (cur := char.items.get(s)) and cur.title == it.title and cur.explicits == it.explicits),
-                None,
-            )
-            if same:
-                slot = same
-            else:
-                empty = next((s for s in slots if s not in char.items), None)
-                if empty:
-                    slot = empty
-                else:
-                    # Alternate between Ring 1 / Ring 2 (or Charm slots)
-                    if slots == ["Ring 1", "Ring 2"]:
-                        slot = "Ring 2" if char._last_ring == "Ring 1" else "Ring 1"
-                        char._last_ring = slot
-                    else:
-                        slot = slots[0]
-
-    char.items[slot] = it
-    if blocks_other_rings and slot in ("Ring 1", "Ring 2"):
-        for other in ("Ring 1", "Ring 2"):
-            if other != slot:
-                char.items.pop(other, None)
-    if blocks_body:
-        char.items.pop("Body Armour", None)
-    return (slot, it)
+    return equip_item(char, it, preferred_slot=preferred_slot)
 
 
 def to_build(char: ManualCharacter) -> pob.Build:
@@ -189,8 +198,7 @@ def save(char: ManualCharacter, path=None) -> None:
         "_last_ring": char._last_ring,
     }
     target = path if path is not None else config.manual_profile_path()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    config.atomic_write_text(target, json.dumps(payload, ensure_ascii=False, indent=2))
 
 
 def load(path=None) -> ManualCharacter:

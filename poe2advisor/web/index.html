@@ -12,7 +12,7 @@
       <div class="titlebar-left">
         <img src="icon.png" class="titlebar-icon" alt="" />
         <span class="titlebar-title" data-i18n="app_title">PoE2 Порадник</span>
-        <span class="titlebar-ver" id="app-ver">v0.5.1</span>
+        <span class="titlebar-ver" id="app-ver">v0.5.2</span>
         <button class="update-pill" id="btn-update-pill" hidden></button>
       </div>
       <div class="titlebar-controls">
@@ -298,6 +298,7 @@
         <section id="view-ai" class="view">
           <div class="ai-layout">
             <div class="ai-head">
+              <button class="btn-ghost small danger" id="btn-ai-stop" hidden data-i18n="ai_stop">Зупинити</button>
               <button class="btn-ghost small" id="btn-chat-clear" data-i18n="chat_clear">Очистити чат</button>
             </div>
             <div id="ai-stream" class="ai-stream"></div>
@@ -320,8 +321,10 @@
         <section id="view-compare" class="view">
           <div class="btn-row" style="margin-bottom:14px">
             <button class="btn-secondary" id="btn-cmp-clip" data-i18n="compare_clip">Порівняти з буфера</button>
+            <button class="btn-secondary" id="btn-cmp-equip" hidden data-i18n="equip_slot">Вдягти в слот</button>
             <button class="btn-secondary" id="btn-cmp-price" disabled data-i18n="price_check">Оцінити ціну</button>
             <button class="btn-primary" id="btn-cmp-ai" disabled data-i18n="ask_ai">Спитати AI</button>
+            <button class="btn-ghost danger" id="btn-cmp-ai-stop" hidden data-i18n="ai_stop">Зупинити</button>
           </div>
           <div id="compare-body"></div>
         </section>
@@ -396,7 +399,7 @@
         <div class="update-box" id="update-box">
           <div class="update-head">
             <span class="update-title" data-i18n="s_updates">Оновлення</span>
-            <span class="titlebar-ver" id="s-cur-ver">v0.5.1</span>
+            <span class="titlebar-ver" id="s-cur-ver">v0.5.2</span>
           </div>
           <div id="s-update-status" class="muted small"></div>
           <pre id="s-update-notes" class="update-notes" hidden></pre>

@@ -5,6 +5,7 @@ and automatic retries with backoff on transient errors.
 from __future__ import annotations
 
 import json
+import threading
 import time
 
 import requests
@@ -24,6 +25,11 @@ class LLMError(Exception):
         super().__init__(message)
         self.status_code = status_code
         self.retryable = retryable
+
+
+class LLMCancelled(LLMError):
+    def __init__(self, message: str = "Cancelled"):
+        super().__init__(message, status_code=None, retryable=False)
 
 
 def _ensure_utf8(r: requests.Response) -> None:
@@ -142,13 +148,23 @@ def _build_payload(settings, system: str, messages: list[dict], stream: bool = F
     raise LLMError(f"Unknown provider {p}", retryable=False)
 
 
-def _chat_once(settings, system: str, messages: list[dict], timeout: int) -> str:
+def _chat_once(
+    settings,
+    system: str,
+    messages: list[dict],
+    timeout: int,
+    cancel_event: threading.Event | None = None,
+) -> str:
+    if cancel_event is not None and cancel_event.is_set():
+        raise LLMCancelled("Cancelled")
     p = settings.provider
     url, headers, body, mult = _build_payload(settings, system, messages, stream=False)
     kwargs: dict = {"json": body, "timeout": timeout * mult}
     if headers:
         kwargs["headers"] = headers
     r = requests.post(url, **kwargs)
+    if cancel_event is not None and cancel_event.is_set():
+        raise LLMCancelled("Cancelled")
     _check(r)
     j = r.json()
     if p == "gemini":
@@ -165,7 +181,16 @@ def _chat_once(settings, system: str, messages: list[dict], timeout: int) -> str
     raise LLMError(f"Unknown provider {p}", retryable=False)
 
 
-def _chat_stream_once(settings, system: str, messages: list[dict], timeout: int, on_chunk) -> str:
+def _chat_stream_once(
+    settings,
+    system: str,
+    messages: list[dict],
+    timeout: int,
+    on_chunk,
+    cancel_event: threading.Event | None = None,
+) -> str:
+    if cancel_event is not None and cancel_event.is_set():
+        raise LLMCancelled("Cancelled")
     p = settings.provider
     url, headers, body, mult = _build_payload(settings, system, messages, stream=True)
     kwargs: dict = {"json": body, "timeout": timeout * mult, "stream": True}
@@ -174,8 +199,12 @@ def _chat_stream_once(settings, system: str, messages: list[dict], timeout: int,
     r = requests.post(url, **kwargs)
     chunks: list[str] = []
     with r:
+        if cancel_event is not None and cancel_event.is_set():
+            raise LLMCancelled("Cancelled")
         _check(r)
         for raw in r.iter_lines(decode_unicode=False):
+            if cancel_event is not None and cancel_event.is_set():
+                raise LLMCancelled("Cancelled")
             if not raw:
                 continue
             line = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
@@ -231,6 +260,7 @@ def chat(
     retries: int = 2,
     on_retry=None,
     on_chunk=None,
+    cancel_event: threading.Event | None = None,
 ) -> str:
     """messages: [{"role": "user"|"assistant", "content": str, "images"?: [(mime, b64)]}].
     Automatically retries transient failures (HTTP 429/5xx, timeout, connection errors).
@@ -239,6 +269,8 @@ def chat(
     total = max(1, 1 + int(retries))
     last_err: Exception | None = None
     for attempt in range(1, total + 1):
+        if cancel_event is not None and cancel_event.is_set():
+            raise LLMCancelled("Cancelled")
         emitted = False
 
         def _wrapped_chunk(delta: str, full: str) -> None:
@@ -248,8 +280,10 @@ def chat(
 
         try:
             if on_chunk is not None:
-                return _chat_stream_once(settings, system, messages, timeout, _wrapped_chunk)
-            return _chat_once(settings, system, messages, timeout)
+                return _chat_stream_once(settings, system, messages, timeout, _wrapped_chunk, cancel_event=cancel_event)
+            return _chat_once(settings, system, messages, timeout, cancel_event=cancel_event)
+        except LLMCancelled:
+            raise
         except LLMError as e:
             last_err = e
             if emitted or not e.retryable or attempt >= total:
@@ -258,7 +292,11 @@ def chat(
             delay = min(15.0, max(1.0, ra)) if ra else 2.0 * attempt
             if on_retry:
                 on_retry(attempt + 1, total, str(e))
-            time.sleep(delay)
+            if cancel_event is not None:
+                if cancel_event.wait(delay):
+                    raise LLMCancelled("Cancelled")
+            else:
+                time.sleep(delay)
         except (requests.Timeout, requests.ConnectionError) as e:
             last_err = LLMError(f"Network/timeout error: {e}", retryable=True)
             if emitted or attempt >= total:
@@ -266,7 +304,11 @@ def chat(
             delay = 2.0 * attempt
             if on_retry:
                 on_retry(attempt + 1, total, str(last_err))
-            time.sleep(delay)
+            if cancel_event is not None:
+                if cancel_event.wait(delay):
+                    raise LLMCancelled("Cancelled")
+            else:
+                time.sleep(delay)
     raise last_err or LLMError("Unknown LLM error")
 
 

@@ -5,6 +5,7 @@ import base64
 import ctypes
 import json
 import os
+import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -178,6 +179,39 @@ def load() -> Settings:
     return s
 
 
+def atomic_write_text(path: Path, text: str, encoding: str = "utf-8", chmod_600: bool = False) -> None:
+    """Atomically write UTF-8 text via a sibling temp file, fsync, optional chmod 0600, and os.replace."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = ""
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding=encoding,
+            dir=target.parent,
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as f:
+            tmp_path = f.name
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        if chmod_600 and os.name != "nt":
+            try:
+                os.chmod(tmp_path, 0o600)
+            except OSError:
+                pass
+        os.replace(tmp_path, target)
+    except Exception:
+        if tmp_path:
+            try:
+                Path(tmp_path).unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
+
+
 def save(s: Settings) -> None:
     payload = asdict(s)
     payload["api_keys"] = {k: protect_secret(str(v)) for k, v in (payload.get("api_keys") or {}).items() if v}
@@ -185,10 +219,4 @@ def save(s: Settings) -> None:
         payload["oauth_access_token"] = protect_secret(str(payload["oauth_access_token"]))
     if payload.get("oauth_refresh_token"):
         payload["oauth_refresh_token"] = protect_secret(str(payload["oauth_refresh_token"]))
-    p = _path()
-    p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    if os.name != "nt":
-        try:
-            os.chmod(p, 0o600)
-        except OSError:
-            pass
+    atomic_write_text(_path(), json.dumps(payload, ensure_ascii=False, indent=2), chmod_600=True)

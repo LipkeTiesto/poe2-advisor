@@ -879,7 +879,7 @@ Implicits: 0
                 self.assertNotIn("api_keys", ser)
                 self.assertTrue(ser["api_keys_configured"]["gemini"])
                 self.assertNotIn("AIzaSecret123456", ser["api_keys_masked"]["gemini"])
-                self.assertEqual(ser["version"], "0.5.1")
+                self.assertEqual(ser["version"], "0.5.2")
 
                 # Blank string preserves existing key
                 br.save_settings({"api_keys": {"gemini": ""}})
@@ -1416,7 +1416,7 @@ class TestV04Features(unittest.TestCase):
                 events = []
                 br._emit = lambda kind, data=None: events.append((kind, data))
 
-                def _fake_stream(_s, _sys, _msgs, on_retry=None, on_chunk=None):
+                def _fake_stream(_s, _sys, _msgs, on_retry=None, on_chunk=None, **_kw):
                     if on_chunk:
                         on_chunk("При", "При")
                         time.sleep(0.08)
@@ -1843,7 +1843,7 @@ Monsters deal 25% of Damage as Extra Chaos Damage
                 events = []
                 br._emit = lambda kind, data=None: events.append((kind, data))
 
-                def _fake_chat(_s, _sys, msgs):
+                def _fake_chat(_s, _sys, msgs, **_kw):
                     captured["msgs"] = msgs
                     return "Use on Rolling Slam."
 
@@ -2038,6 +2038,319 @@ class TestInAppUpdater(unittest.TestCase):
                     mp_launch.assert_called_once_with(fake_exe)
                     time.sleep(0.75)
                     mp_exit.assert_called_once()
+
+
+class TestV052ReliabilityAndUX(unittest.TestCase):
+    def test_atomic_write_text_and_failure_preserves_original(self):
+        with tempfile.TemporaryDirectory() as td:
+            target = Path(td) / "data.json"
+            config.atomic_write_text(target, '{"ok": 1}', chmod_600=True)
+            self.assertEqual(target.read_text(encoding="utf-8"), '{"ok": 1}')
+            leftovers = [p for p in Path(td).iterdir() if p != target]
+            self.assertEqual(leftovers, [])
+
+            with mock.patch.object(config.os, "replace", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    config.atomic_write_text(target, '{"ok": 2}')
+            self.assertEqual(target.read_text(encoding="utf-8"), '{"ok": 1}')
+            leftovers = [p for p in Path(td).iterdir() if p != target]
+            self.assertEqual(leftovers, [])
+
+    def test_per_profile_pob_and_oauth_build_persistence(self):
+        pob_code = base64.urlsafe_b64encode(zlib.compress(SAMPLE_XML.encode("utf-8"))).decode("ascii")
+        oauth_build = pob.Build(
+            name="OAuthWitch",
+            level=65,
+            class_name="Witch",
+            ascendancy="Infernalist",
+            stats={"Life": "1100", "FireResist": "75", "ColdResist": "75", "LightningResist": "75"},
+            skills=[pob.SkillGroup(gems=[pob.Gem(name="Fireball", level=15, support=False)])],
+            items={"Helmet": items.Item(rarity="Rare", name="Flame Crown", base="Twig Circlet", item_class="Helmets", explicits=["+70 to maximum Life"])},
+            nodes=[10, 20],
+        )
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            with mock.patch.object(config, "_path", return_value=tdp / "config.json"), \
+                 mock.patch.object(config, "manual_profile_path", return_value=tdp / "manual.json"), \
+                 mock.patch.object(config, "goals_path", return_value=tdp / "goals.json"), \
+                 mock.patch.object(config, "chat_path", return_value=tdp / "chat.json"):
+                s = config.Settings(language="uk")
+                br = app_api.Bridge(s)
+                default_id = br._active_profile_id
+                imp = br.import_pob(pob_code)
+                self.assertTrue(imp["ok"])
+                self.assertEqual(imp["pob_code"], pob_code)
+                self.assertEqual(br._source, "pob")
+
+                cr = br.create_profile("WitchProfile")
+                alt_id = cr["active_profile_id"]
+                self.assertEqual(cr["pob_code"], "")
+                with mock.patch.object(oauth, "fetch_character", return_value=oauth_build):
+                    o_res = br.oauth_import_character("OAuthWitch")
+                self.assertTrue(o_res["ok"])
+                self.assertEqual(br._source, "oauth")
+
+                # Switch back to default -> PoB2 build & code restored
+                sw_def = br.switch_profile(default_id)
+                self.assertEqual(sw_def["analysis"]["source"], "pob")
+                self.assertEqual(sw_def["analysis"]["level"], 42)
+                self.assertEqual(sw_def["pob_code"], pob_code)
+
+                # Brand-new Bridge restores active PoB2 build snapshot cleanly
+                br2 = app_api.Bridge(s)
+                st2 = br2.get_init_state()
+                self.assertEqual(st2["analysis"]["source"], "pob")
+                self.assertEqual(st2["analysis"]["level"], 42)
+                self.assertEqual(st2["pob_code"], pob_code)
+
+                # Switching to alt profile restores OAuth build snapshot cleanly
+                sw_alt = br2.switch_profile(alt_id)
+                self.assertEqual(sw_alt["analysis"]["source"], "oauth")
+                self.assertEqual(sw_alt["analysis"]["name"], "OAuthWitch")
+                self.assertEqual(sw_alt["analysis"]["level"], 65)
+                self.assertEqual(sw_alt["pob_code"], "")
+
+                # Manual update removes build snapshot for that profile
+                br2.apply_client_character("ManualHero", "Ranger", 12)
+                self.assertFalse(profiles.build_snapshot_path(alt_id).exists())
+
+    def test_updater_fail_closed_sha256_and_cleanup(self):
+        import hashlib
+
+        payload = b"MZnew-installer"
+        good_sha = hashlib.sha256(payload).hexdigest()
+        base_info = {
+            "download_url": "https://github.com/LipkeTiesto/poe2-advisor/releases/download/v0.5.2/PoE2Advisor-Setup-v0.5.2.exe",
+            "asset_name": "PoE2Advisor-Setup-v0.5.2.exe",
+            "asset_size": len(payload),
+            "sha256_url": "https://github.com/LipkeTiesto/poe2-advisor/releases/download/v0.5.2/SHA256SUMS.txt",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            # Missing sha256_url fails closed by default
+            no_sha_info = dict(base_info, sha256_url="")
+            with self.assertRaises(updater.UpdateError):
+                updater.download_installer(no_sha_info, dest_dir=tdp)
+
+            # Unreachable SHA256SUMS.txt (404) fails closed
+            r404 = mock.MagicMock(status_code=404, text="")
+            with mock.patch("requests.get", return_value=r404):
+                with self.assertRaises(updater.UpdateError):
+                    updater.download_installer(base_info, dest_dir=tdp)
+
+            # Verified download cleans older cached installers and stale .part files
+            old_exe = tdp / "PoE2Advisor-Setup-v0.5.0.exe"
+            old_part = tdp / "PoE2Advisor-Setup-v0.5.1.exe.part"
+            keep_unrelated = tdp / "notes.txt"
+            old_exe.write_bytes(b"old")
+            old_part.write_bytes(b"part")
+            keep_unrelated.write_text("keep", encoding="utf-8")
+
+            sums_resp = mock.MagicMock(status_code=200, text=f"{good_sha}  PoE2Advisor-Setup-v0.5.2.exe\n")
+            stream_resp = mock.MagicMock(status_code=200, headers={"Content-Length": str(len(payload))})
+            stream_resp.__enter__ = mock.MagicMock(return_value=stream_resp)
+            stream_resp.__exit__ = mock.MagicMock(return_value=False)
+            stream_resp.iter_content.return_value = [payload]
+            with mock.patch("requests.get", side_effect=[sums_resp, stream_resp]):
+                out = updater.download_installer(base_info, dest_dir=tdp)
+            self.assertTrue(out.exists())
+            self.assertFalse(old_exe.exists())
+            self.assertFalse(old_part.exists())
+            self.assertTrue(keep_unrelated.exists())
+
+    def test_popup_multimonitor_pos_and_update_price_queue(self):
+        from poe2advisor import popup
+
+        # Primary monitor (0, 0, 1920, 1040)
+        self.assertEqual(popup.compute_toast_pos(100, 100, 300, 200, (0, 0, 1920, 1040)), (118, 118))
+        # Clamp near right/bottom edge
+        self.assertEqual(popup.compute_toast_pos(1900, 1000, 300, 200, (0, 0, 1920, 1040)), (1608, 828))
+        # Secondary monitor to the LEFT of primary (negative X)
+        self.assertEqual(popup.compute_toast_pos(-500, 200, 300, 200, (-1920, 0, 0, 1040)), (-482, 218))
+        # Clamp on left monitor near its left/top edge
+        self.assertEqual(popup.compute_toast_pos(-1950, -30, 300, 200, (-1920, 0, 0, 1040)), (-1912, 8))
+        # Secondary monitor to the RIGHT of primary
+        self.assertEqual(popup.compute_toast_pos(2500, 300, 300, 200, (1920, 0, 3840, 1040)), (2518, 318))
+
+        toast = popup.CompareToast()
+        toast._started = True
+        toast.update_price(42, "💰 5–8 exalted (12)", "#d9b468")
+        kind, payload = toast._q.get_nowait()
+        self.assertEqual(kind, "price")
+        self.assertEqual(payload["token"], 42)
+        self.assertIn("5–8 exalted", payload["price_line"])
+
+    def test_auto_price_check_race_guard_and_toast_update(self):
+        import threading
+        import time
+
+        gate_a = threading.Event()
+        item_a_txt = "Item Class: Rings\nRarity: Rare\nRing Alpha\nRuby Ring\n--------\n+40 to maximum Life\n"
+        item_b_txt = "Item Class: Rings\nRarity: Rare\nRing Beta\nSapphire Ring\n--------\n+50 to maximum Life\n"
+
+        def _fake_pc(item, _league):
+            if item.name == "Ring Alpha":
+                gate_a.wait(timeout=3.0)
+                return {"item_title": item.title, "total": 1, "price_text": "999 divine", "error": ""}
+            return {"item_title": item.title, "total": 7, "price_text": "4–6 exalted", "error": ""}
+
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            with mock.patch.object(config, "_path", return_value=tdp / "c.json"), \
+                 mock.patch.object(config, "manual_profile_path", return_value=tdp / "m.json"), \
+                 mock.patch.object(config, "goals_path", return_value=tdp / "g.json"), \
+                 mock.patch.object(config, "chat_path", return_value=tdp / "ch.json"):
+                br = app_api.Bridge(config.Settings(watch_clipboard=True, show_popup=True, auto_price_check=True))
+                events = []
+                br._emit = lambda kind, data=None: events.append((kind, data))
+                br._toast = mock.MagicMock()
+
+                with mock.patch.object(trade, "price_check_item", side_effect=_fake_pc):
+                    br._on_clipboard_change(item_a_txt)
+                    seq_a = br._compare_seq
+                    br._on_clipboard_change(item_b_txt)
+                    seq_b = br._compare_seq
+                    for _ in range(40):
+                        if any(k == "price_check_done" for k, _ in events):
+                            break
+                        time.sleep(0.03)
+                    # Now let slower item A finish; it MUST be discarded
+                    gate_a.set()
+                    time.sleep(0.15)
+
+                pc_events = [d for k, d in events if k == "price_check_done"]
+                self.assertEqual(len(pc_events), 1)
+                self.assertEqual(pc_events[0]["compare_seq"], seq_b)
+                self.assertEqual(pc_events[0]["price_text"], "4–6 exalted")
+                self.assertGreater(seq_b, seq_a)
+                br._toast.update_price.assert_called_once()
+                self.assertEqual(br._toast.update_price.call_args.args[0], seq_b)
+                self.assertIn("4–6 exalted", br._toast.update_price.call_args.args[1])
+
+    def test_compare_streaming_cancel_ai_and_equip_last_compare(self):
+        import threading
+        import time
+
+        # 1. llm.chat stops streaming immediately when cancel_event is set
+        ev = threading.Event()
+        stream_resp = mock.MagicMock(status_code=200, headers={})
+        stream_resp.__enter__ = mock.MagicMock(return_value=stream_resp)
+        stream_resp.__exit__ = mock.MagicMock(return_value=False)
+
+        def _lines(**_kw):
+            yield b'data: {"candidates":[{"content":{"parts":[{"text":"part1"}]}}]}\n'
+            ev.set()
+            yield b'data: {"candidates":[{"content":{"parts":[{"text":"part2"}]}}]}\n'
+
+        stream_resp.iter_lines.side_effect = _lines
+        chunks_seen = []
+        with mock.patch("requests.post", return_value=stream_resp):
+            with self.assertRaises(llm.LLMCancelled):
+                llm.chat(
+                    config.Settings(provider="gemini", api_keys={"gemini": "k"}),
+                    "sys",
+                    [{"role": "user", "content": "hi"}],
+                    on_chunk=lambda d, _f: chunks_seen.append(d),
+                    cancel_event=ev,
+                )
+        self.assertEqual(chunks_seen, ["part1"])
+
+        # 2. Bridge cancel_ai rolls back pending chat turn, suppresses stale completion, and ask_ai_compare streams
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            with mock.patch.object(config, "_path", return_value=tdp / "c.json"), \
+                 mock.patch.object(config, "manual_profile_path", return_value=tdp / "m.json"), \
+                 mock.patch.object(config, "goals_path", return_value=tdp / "g.json"), \
+                 mock.patch.object(config, "chat_path", return_value=tdp / "ch.json"):
+                br = app_api.Bridge(config.Settings(language="uk", provider="gemini", api_keys={"gemini": "k"}))
+                br.paste_manual_item(HELM_TEXT)
+                events = []
+                br._emit = lambda kind, data=None: events.append((kind, data))
+
+                started = threading.Event()
+                release = threading.Event()
+
+                def _slow_chat(_s, _sys, _msgs, on_retry=None, on_chunk=None, cancel_event=None):
+                    started.set()
+                    release.wait(timeout=3.0)
+                    if cancel_event and cancel_event.is_set():
+                        raise llm.LLMCancelled("Cancelled")
+                    return "Should never land"
+
+                with mock.patch.object(llm, "chat", side_effect=_slow_chat):
+                    res = br.send_chat("Питання для скасування")
+                    self.assertTrue(res["ok"])
+                    self.assertTrue(started.wait(timeout=2.0))
+                    c_res = br.cancel_ai("main")
+                    self.assertTrue(c_res["ok"])
+                    self.assertFalse(br._busy_ai)
+                    release.set()
+                    time.sleep(0.1)
+
+                self.assertTrue(any(k == "ai_cancelled" for k, _ in events))
+                self.assertFalse(any(k == "chat_done" for k, _ in events))
+                self.assertEqual(br._build_chat_view(), [])
+
+                # Streaming ask_ai_compare
+                events.clear()
+                cmp_item_txt = (
+                    "Item Class: Helmets\nRarity: Rare\nNew Great Helm\nIron Helmet\n"
+                    "--------\nArmour: 240\n--------\n+90 to maximum Life\n+35% to Fire Resistance\n"
+                )
+                cmp_res = br.compare_text(cmp_item_txt)
+                self.assertTrue(cmp_res["ok"])
+
+                def _cmp_stream(_s, _sys, _msgs, on_retry=None, on_chunk=None, cancel_event=None):
+                    if on_chunk:
+                        on_chunk("Hel", "Hel")
+                        time.sleep(0.08)
+                        on_chunk("met!", "Helmet!")
+                    return "Helmet!"
+
+                with mock.patch.object(llm, "chat", side_effect=_cmp_stream):
+                    ai_cmp = br.ask_ai_compare()
+                    self.assertTrue(ai_cmp["ok"])
+                    for _ in range(40):
+                        if any(k == "compare_ai_done" for k, _ in events):
+                            break
+                        time.sleep(0.04)
+                self.assertTrue(any(k == "compare_ai_chunk" for k, _ in events))
+                self.assertTrue(any(k == "compare_ai_done" and d["markdown"] == "Helmet!" for k, d in events))
+
+                # One-click equip_last_compare updates ManualCharacter directly without re-parsing to_text()
+                eq = br.equip_last_compare()
+                self.assertTrue(eq["ok"])
+                self.assertEqual(eq["slot"], "Helmet")
+                self.assertEqual(br._manual.items["Helmet"].name, "New Great Helm")
+                helm_entry = next(s for s in eq["analysis"]["slots"] if s["slot"] == "Helmet")
+                self.assertEqual(helm_entry["item"]["name"], "New Great Helm")
+
+    def test_single_instance_mutex_guard(self):
+        import importlib
+        import main as main_mod
+
+        importlib.reload(main_mod)
+        fake_k32 = mock.MagicMock()
+        fake_u32 = mock.MagicMock()
+        fake_windll = mock.MagicMock(kernel32=fake_k32, user32=fake_u32)
+
+        # First instance succeeds (GetLastError == 0)
+        fake_k32.CreateMutexW.return_value = 1234
+        fake_k32.GetLastError.return_value = 0
+        with mock.patch.object(main_mod.ctypes, "windll", fake_windll, create=True):
+            self.assertTrue(main_mod._acquire_single_instance("Local\\TestMutex"))
+            self.assertEqual(main_mod._SINGLE_INSTANCE_HANDLE, 1234)
+            main_mod._release_single_instance()
+            self.assertIsNone(main_mod._SINGLE_INSTANCE_HANDLE)
+
+        # Second instance detects ERROR_ALREADY_EXISTS (183) and focuses existing window
+        fake_k32.CreateMutexW.return_value = 5678
+        fake_k32.GetLastError.return_value = 183
+        fake_u32.FindWindowW.return_value = 999
+        with mock.patch.object(main_mod.ctypes, "windll", fake_windll, create=True):
+            self.assertFalse(main_mod._acquire_single_instance("Local\\TestMutex"))
+            fake_k32.CloseHandle.assert_called_with(5678)
+            fake_u32.SetForegroundWindow.assert_called_once_with(999)
 
 
 if __name__ == "__main__":

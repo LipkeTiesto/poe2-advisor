@@ -48,12 +48,14 @@ class Bridge:
         self._build: pob.Build | None = None
         self._analysis: analysis_mod.Analysis | None = None
         self._source: str = self._s.active_source or "manual"
+        self._active_pob_code: str = ""
         self._chat_history: list[dict] = list(chat_data["history"])
         self._chat_started_direct: bool = bool(chat_data["started_direct"])
         self._first_direct_q: str = str(chat_data["first_direct_q"])
         self._last_failed_ai: dict | None = None
         self._trade_rows: list[trade.TradeSearch] = []
         self._last_compare: Comparison | None = None
+        self._compare_seq: int = 0
         self._last_price_check: dict | None = None
         self._update_info: dict | None = None
         self._capture_mode: bool = False
@@ -62,19 +64,40 @@ class Bridge:
         self._toast = None
         self._watcher: clipboard.ClipboardWatcher | None = None
         self._log_watcher: client_log.ClientLogWatcher | None = None
+        self._on_exit_hook = None
         self._lock = threading.Lock()
         self._busy_ai: bool = False
+        self._ai_gen: int = 0
+        self._ai_cancel: threading.Event | None = None
+        self._pending_chat_rollback: tuple[int, bool, str] | None = None
+        self._cmp_ai_gen: int = 0
+        self._cmp_ai_cancel: threading.Event | None = None
         self._updating: bool = False
         self._is_max: bool = False
 
-        # Restore manual character analysis on startup if anything was previously captured
-        if self._manual.items or self._manual.stats or self._manual.skills:
-            self._build = manual.to_build(self._manual)
-            self._analysis = analysis_mod.analyze(self._build)
-            self._source = "manual"
+        # Restore persisted PoB2/OAuth snapshot or manual character on startup
+        self._load_active_build()
 
     def _active_paths(self) -> tuple[Path, Path, Path]:
         return profiles_mod.profile_paths(self._active_profile_id)
+
+    def _load_active_build(self) -> None:
+        snap = profiles_mod.load_build_snapshot(profiles_mod.build_snapshot_path(self._active_profile_id))
+        if snap is not None:
+            self._build = snap["build"]
+            self._source = snap["source"]
+            self._active_pob_code = snap.get("pob_code", "")
+            self._analysis = analysis_mod.analyze(self._build)
+        elif self._manual.items or self._manual.stats or self._manual.skills:
+            self._build = manual.to_build(self._manual)
+            self._analysis = analysis_mod.analyze(self._build)
+            self._source = "manual"
+            self._active_pob_code = ""
+        else:
+            self._build = None
+            self._analysis = None
+            self._source = "manual"
+            self._active_pob_code = ""
 
     def _save_manual(self) -> None:
         m_path, _, _ = self._active_paths()
@@ -131,7 +154,33 @@ class Bridge:
         if not self._s.watch_client_log:
             return
         name_l = name.strip().lower()
-        # Match active profile first
+        # Match active profile (manual or imported PoB2/OAuth build) first
+        if (
+            self._source in ("pob", "oauth")
+            and self._build is not None
+            and self._build.name
+            and self._build.name.strip().lower() == name_l
+        ):
+            if level <= int(self._build.level or 1):
+                return
+            self._build.level = int(level)
+            if cls and not self._build.class_name:
+                self._build.class_name = cls
+            a_dict = self._set_active_build(self._build, self._source, pob_code=self._active_pob_code)
+            self._emit("level_up", {
+                "name": name,
+                "class_name": cls,
+                "level": level,
+                "manual": self._serialize_manual(),
+                "analysis": a_dict,
+                "profiles": self._serialize_profiles(),
+            })
+            if self._toast and self._s.show_popup:
+                title = f"↑ {name}: Lv {level}"
+                sub = "Рівень оновлено з Client.txt" if self._s.language == "uk" else "Level updated from Client.txt"
+                self._toast.show_message(title, sub, "#d9b468", 3000)
+            return
+
         if self._manual.name and self._manual.name.strip().lower() == name_l:
             if level <= int(self._manual.level or 1):
                 return
@@ -434,9 +483,10 @@ class Bridge:
             "has_api_key": bool(self._s.provider == "ollama" or self._s.api_key),
         }
 
-    def _set_active_build(self, b: pob.Build, source: str, reset_chat: bool = False) -> dict:
+    def _set_active_build(self, b: pob.Build, source: str, reset_chat: bool = False, pob_code: str = "") -> dict:
         self._build = b
         self._source = source
+        self._active_pob_code = str(pob_code or "") if source == "pob" else ""
         self._s.active_source = source
         self._analysis = analysis_mod.analyze(b)
         if reset_chat:
@@ -445,17 +495,37 @@ class Bridge:
                 self._chat_started_direct = False
                 self._first_direct_q = ""
                 self._save_chat_locked()
+        profiles_mod.save_build_snapshot(
+            profiles_mod.build_snapshot_path(self._active_profile_id),
+            source,
+            b,
+            pob_code=self._active_pob_code,
+        )
         self._sync_active_profile_meta()
         config.save(self._s)
         return self._serialize_analysis(self._analysis)
 
-    def _run_price_check_bg(self, item) -> None:
+    def _run_price_check_bg(self, item, seq: int | None = None, update_toast: bool = False) -> None:
         lg = self._s.league or "Standard"
+        with self._lock:
+            target_seq = self._compare_seq if seq is None else int(seq)
 
         def worker():
             res = trade.price_check_item(item, lg)
-            self._last_price_check = res
+            with self._lock:
+                if target_seq != self._compare_seq:
+                    return
+                res["compare_seq"] = target_seq
+                self._last_price_check = res
             self._emit("price_check_done", res)
+            if update_toast and self._toast and self._s.show_popup:
+                if res.get("error"):
+                    price_line = f"💰 {res['error']}"
+                    color = "#8b93a5"
+                else:
+                    price_line = f"💰 {res['price_text']} ({res['total']})"
+                    color = "#d9b468"
+                self._toast.update_price(target_seq, price_line, color)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -486,9 +556,14 @@ class Bridge:
         if not it:
             return
         c = compare(it, self._analysis, lang=self._s.language)
-        self._last_compare = c
-        self._last_price_check = None
+        with self._lock:
+            self._compare_seq += 1
+            seq = self._compare_seq
+            self._last_compare = c
+            self._last_price_check = None
         sc = self._serialize_comparison(c)
+        sc["compare_seq"] = seq
+        sc["auto_price_check"] = bool(self._s.auto_price_check)
         self._emit("clipboard_compare", sc)
         if self._toast and self._s.show_popup:
             rows = [(r["label"], f"{r['delta']:+g}", "#34d399" if r["delta"] > 0 else "#f87171" if r["delta"] < 0 else "#8b93a5")
@@ -502,9 +577,11 @@ class Bridge:
                 what_it_is=sc["what_it_is"],
                 where_to_use=sc["where_to_use"],
                 notes=sc["notes"],
+                token=seq,
+                price_line="💰 …" if self._s.auto_price_check else "",
             )
         if self._s.auto_price_check:
-            self._run_price_check_bg(it)
+            self._run_price_check_bg(it, seq=seq, update_toast=True)
 
     def _serialize_goals(self) -> list[dict]:
         return [asdict(g) for g in goals_mod.sort_goals(self._goals)]
@@ -525,6 +602,7 @@ class Bridge:
             "chat": chat_view,
             "profiles": self._serialize_profiles(),
             "active_profile_id": self._active_profile_id,
+            "pob_code": self._active_pob_code,
             "update_info": self._update_info,
             "price_check": self._last_price_check,
             "capture_mode": self._capture_mode,
@@ -817,8 +895,8 @@ class Bridge:
         try:
             b = pob.load(code)
             self._s.last_pob_code = code
-            a_dict = self._set_active_build(b, "pob", reset_chat=True)
-            return {"ok": True, "analysis": a_dict, "profiles": self._serialize_profiles()}
+            a_dict = self._set_active_build(b, "pob", reset_chat=True, pob_code=code)
+            return {"ok": True, "analysis": a_dict, "pob_code": code, "profiles": self._serialize_profiles()}
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
@@ -904,6 +982,11 @@ class Bridge:
                 if self._busy_ai:
                     return {"ok": False, "error": i18n.t("ai_busy")}
                 self._busy_ai = True
+                self._ai_gen += 1
+                gen = self._ai_gen
+                cancel_ev = threading.Event()
+                self._ai_cancel = cancel_ev
+                self._pending_chat_rollback = None
                 ai_started = True
                 msgs = prompts.analysis_messages(a, b_amt, b_cur, lg)
                 self._chat_history = list(msgs)
@@ -913,11 +996,15 @@ class Bridge:
             sysmsg = prompts.system_prompt(self._s.language)
 
             def on_retry(attempt, total, err):
+                if cancel_ev.is_set() or gen != self._ai_gen:
+                    return
                 self._emit("ai_retry", {"attempt": attempt, "total": total, "error": err})
 
             last_emit = [0.0]
 
             def on_chunk(_delta: str, full_text: str):
+                if cancel_ev.is_set() or gen != self._ai_gen:
+                    return
                 now = time.monotonic()
                 if now - last_emit[0] >= 0.06:
                     last_emit[0] = now
@@ -925,12 +1012,22 @@ class Bridge:
 
             def run_ai_bg():
                 try:
-                    reply = llm.chat(self._s, sysmsg, msgs, on_retry=on_retry, on_chunk=on_chunk)
+                    reply = llm.chat(
+                        self._s,
+                        sysmsg,
+                        msgs,
+                        on_retry=on_retry,
+                        on_chunk=on_chunk,
+                        cancel_event=cancel_ev,
+                    )
                     md, trade_spec, goals_spec = prompts.extract_structured_json(reply)
                     goals_snapshot = None
                     with self._lock:
+                        if gen != self._ai_gen or cancel_ev.is_set():
+                            return
                         self._chat_history.append({"role": "assistant", "content": reply})
                         self._busy_ai = False
+                        self._ai_cancel = None
                         self._last_failed_ai = None
                         self._save_chat_locked()
                         if goals_spec:
@@ -951,9 +1048,14 @@ class Bridge:
                                 tr_snapshot = self._serialize_trade()
                             self._emit("trade_update", tr_snapshot)
                             run_trade_bg(extra)
+                except llm.LLMCancelled:
+                    return
                 except Exception as e:
                     with self._lock:
+                        if gen != self._ai_gen or cancel_ev.is_set():
+                            return
                         self._busy_ai = False
+                        self._ai_cancel = None
                         self._last_failed_ai = {"kind": "analysis"}
                         self._save_chat_locked()
                     self._emit("ai_error", {"error": str(e), "retryable": True, "kind": "analysis"})
@@ -1012,16 +1114,25 @@ class Bridge:
             history_copy = list(self._chat_history)
             chat_view_initial = self._build_chat_view()
             self._busy_ai = True
+            self._ai_gen += 1
+            gen = self._ai_gen
+            cancel_ev = threading.Event()
+            self._ai_cancel = cancel_ev
+            self._pending_chat_rollback = (prev_len, prev_direct, prev_first_q)
             self._last_failed_ai = None
 
         sysmsg = prompts.system_prompt(self._s.language)
 
         def on_retry(attempt, total, err):
+            if cancel_ev.is_set() or gen != self._ai_gen:
+                return
             self._emit("ai_retry", {"attempt": attempt, "total": total, "error": err})
 
         last_emit = [0.0]
 
         def on_chunk(_delta: str, full_text: str):
+            if cancel_ev.is_set() or gen != self._ai_gen:
+                return
             now = time.monotonic()
             if now - last_emit[0] >= 0.06:
                 last_emit[0] = now
@@ -1029,27 +1140,74 @@ class Bridge:
 
         def worker():
             try:
-                reply = llm.chat(self._s, sysmsg, history_copy, on_retry=on_retry, on_chunk=on_chunk)
+                reply = llm.chat(
+                    self._s,
+                    sysmsg,
+                    history_copy,
+                    on_retry=on_retry,
+                    on_chunk=on_chunk,
+                    cancel_event=cancel_ev,
+                )
                 with self._lock:
+                    if gen != self._ai_gen or cancel_ev.is_set():
+                        return
                     self._chat_history.append({"role": "assistant", "content": reply})
                     self._busy_ai = False
+                    self._ai_cancel = None
+                    self._pending_chat_rollback = None
                     self._last_failed_ai = None
                     self._save_chat_locked()
                     chat_view = self._build_chat_view()
                 self._emit("chat_done", {"full_chat": chat_view})
+            except llm.LLMCancelled:
+                return
             except Exception as e:
                 # Roll back failed turn so user can retry cleanly without duplicating messages
                 with self._lock:
+                    if gen != self._ai_gen or cancel_ev.is_set():
+                        return
                     self._chat_history = self._chat_history[:prev_len]
                     self._chat_started_direct = prev_direct
                     self._first_direct_q = prev_first_q
                     self._busy_ai = False
+                    self._ai_cancel = None
+                    self._pending_chat_rollback = None
                     self._last_failed_ai = {"kind": "chat", "question": q}
                     self._save_chat_locked()
                 self._emit("ai_error", {"error": str(e), "retryable": True, "kind": "chat", "question": q})
 
         threading.Thread(target=worker, daemon=True).start()
         return {"ok": True, "full_chat": chat_view_initial}
+
+    def cancel_ai(self, kind: str = "all") -> dict:
+        target = str(kind or "all").lower()
+        emit_main = None
+        emit_cmp = False
+        with self._lock:
+            if target in ("all", "main") and self._busy_ai:
+                self._ai_gen += 1
+                if self._ai_cancel is not None:
+                    self._ai_cancel.set()
+                    self._ai_cancel = None
+                self._busy_ai = False
+                if self._pending_chat_rollback is not None:
+                    prev_len, prev_direct, prev_first_q = self._pending_chat_rollback
+                    self._chat_history = self._chat_history[:prev_len]
+                    self._chat_started_direct = prev_direct
+                    self._first_direct_q = prev_first_q
+                    self._pending_chat_rollback = None
+                    self._save_chat_locked()
+                emit_main = {"full_chat": self._build_chat_view()}
+            if target in ("all", "compare") and self._cmp_ai_cancel is not None:
+                self._cmp_ai_gen += 1
+                self._cmp_ai_cancel.set()
+                self._cmp_ai_cancel = None
+                emit_cmp = True
+        if emit_main is not None:
+            self._emit("ai_cancelled", emit_main)
+        if emit_cmp:
+            self._emit("compare_ai_cancelled", {})
+        return {"ok": True}
 
     def clear_chat(self) -> dict:
         with self._lock:
@@ -1095,6 +1253,7 @@ class Bridge:
         self._build = None
         self._analysis = None
         self._source = "manual"
+        self._active_pob_code = ""
         self._trade_rows = []
         self._last_price_check = None
         with self._lock:
@@ -1108,6 +1267,7 @@ class Bridge:
             "ok": True,
             "profiles": self._serialize_profiles(),
             "active_profile_id": self._active_profile_id,
+            "pob_code": "",
             "manual": self._serialize_manual(),
             "analysis": None,
             "goals": [],
@@ -1126,6 +1286,7 @@ class Bridge:
                 "ok": True,
                 "profiles": self._serialize_profiles(),
                 "active_profile_id": self._active_profile_id,
+                "pob_code": self._active_pob_code,
                 "manual": self._serialize_manual(),
                 "analysis": self._serialize_analysis(self._analysis),
                 "goals": self._serialize_goals(),
@@ -1153,18 +1314,12 @@ class Bridge:
             chat_view = self._build_chat_view()
         self._trade_rows = []
         self._last_price_check = None
-        if self._manual.items or self._manual.stats or self._manual.skills:
-            self._build = manual.to_build(self._manual)
-            self._analysis = analysis_mod.analyze(self._build)
-            self._source = "manual"
-        else:
-            self._build = None
-            self._analysis = None
-            self._source = "manual"
+        self._load_active_build()
         return {
             "ok": True,
             "profiles": self._serialize_profiles(),
             "active_profile_id": self._active_profile_id,
+            "pob_code": self._active_pob_code,
             "manual": self._serialize_manual(),
             "analysis": self._serialize_analysis(self._analysis),
             "goals": self._serialize_goals(),
@@ -1192,20 +1347,14 @@ class Bridge:
                 self._first_direct_q = str(chat_data["first_direct_q"])
                 self._last_failed_ai = None
             self._trade_rows = []
-            if self._manual.items or self._manual.stats or self._manual.skills:
-                self._build = manual.to_build(self._manual)
-                self._analysis = analysis_mod.analyze(self._build)
-                self._source = "manual"
-            else:
-                self._build = None
-                self._analysis = None
-                self._source = "manual"
+            self._load_active_build()
         with self._lock:
             chat_view = self._build_chat_view()
         return {
             "ok": True,
             "profiles": self._serialize_profiles(),
             "active_profile_id": self._active_profile_id,
+            "pob_code": self._active_pob_code,
             "manual": self._serialize_manual(),
             "analysis": self._serialize_analysis(self._analysis),
             "goals": self._serialize_goals(),
@@ -1246,7 +1395,7 @@ class Bridge:
         c = self._last_compare
         if not c or not c.new:
             return {"ok": False, "error": "Nothing to price check"}
-        self._run_price_check_bg(c.new)
+        self._run_price_check_bg(c.new, seq=self._compare_seq, update_toast=False)
         return {"ok": True, "started": True}
 
     def price_check_text(self, text: str = "") -> dict:
@@ -1276,6 +1425,11 @@ class Bridge:
             self._stop_background()
         except Exception:
             pass
+        if self._on_exit_hook is not None:
+            try:
+                self._on_exit_hook()
+            except Exception:
+                pass
         if self._win:
             try:
                 self._win.destroy()
@@ -1378,9 +1532,47 @@ class Bridge:
         if not it:
             return {"ok": False, "error": i18n.t("compare_not_item")}
         c = compare(it, self._analysis, lang=self._s.language)
-        self._last_compare = c
-        self._last_price_check = None
-        return {"ok": True, "comparison": self._serialize_comparison(c)}
+        with self._lock:
+            self._compare_seq += 1
+            seq = self._compare_seq
+            self._last_compare = c
+            self._last_price_check = None
+        sc = self._serialize_comparison(c)
+        sc["compare_seq"] = seq
+        return {"ok": True, "comparison": sc}
+
+    def equip_last_compare(self) -> dict:
+        c = self._last_compare
+        if not c or not c.new or not c.slot or c.verdict in ("noslot", "blocked", "unid"):
+            return {"ok": False, "error": "Cannot equip this item"}
+        if self._source in ("pob", "oauth") and self._build is not None:
+            self._build.items[c.slot] = c.new
+            a_dict = self._set_active_build(self._build, self._source, pob_code=self._active_pob_code)
+            assigned_slot = c.slot
+        else:
+            res = manual.equip_item(self._manual, c.new, preferred_slot=c.slot)
+            if not res:
+                return {"ok": False, "error": i18n.t("compare_not_item")}
+            assigned_slot, _ = res
+            self._save_manual()
+            a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
+        updated_cmp = compare(c.new, self._analysis, lang=self._s.language)
+        with self._lock:
+            self._compare_seq += 1
+            seq = self._compare_seq
+            self._last_compare = updated_cmp
+            self._last_price_check = None
+        sc = self._serialize_comparison(updated_cmp)
+        sc["compare_seq"] = seq
+        return {
+            "ok": True,
+            "slot": assigned_slot,
+            "title": c.new.title,
+            "manual": self._serialize_manual(),
+            "analysis": a_dict,
+            "comparison": sc,
+            "profiles": self._serialize_profiles(),
+        }
 
     def ask_ai_compare(self) -> dict:
         c = self._last_compare
@@ -1397,12 +1589,51 @@ class Bridge:
             item_class=c.new.item_class,
         )
         sysmsg = prompts.system_prompt(self._s.language)
+        with self._lock:
+            if self._cmp_ai_cancel is not None:
+                self._cmp_ai_cancel.set()
+            self._cmp_ai_gen += 1
+            gen = self._cmp_ai_gen
+            cancel_ev = threading.Event()
+            self._cmp_ai_cancel = cancel_ev
+
+        def on_retry(attempt, total, err):
+            if cancel_ev.is_set() or gen != self._cmp_ai_gen:
+                return
+            self._emit("compare_ai_retry", {"attempt": attempt, "total": total, "error": err})
+
+        last_emit = [0.0]
+
+        def on_chunk(_delta: str, full_text: str):
+            if cancel_ev.is_set() or gen != self._cmp_ai_gen:
+                return
+            now = time.monotonic()
+            if now - last_emit[0] >= 0.06:
+                last_emit[0] = now
+                self._emit("compare_ai_chunk", {"text": full_text})
 
         def worker():
             try:
-                reply = llm.chat(self._s, sysmsg, msgs)
+                reply = llm.chat(
+                    self._s,
+                    sysmsg,
+                    msgs,
+                    on_retry=on_retry,
+                    on_chunk=on_chunk,
+                    cancel_event=cancel_ev,
+                )
+                with self._lock:
+                    if gen != self._cmp_ai_gen or cancel_ev.is_set():
+                        return
+                    self._cmp_ai_cancel = None
                 self._emit("compare_ai_done", {"markdown": reply})
+            except llm.LLMCancelled:
+                return
             except Exception as e:
+                with self._lock:
+                    if gen != self._cmp_ai_gen or cancel_ev.is_set():
+                        return
+                    self._cmp_ai_cancel = None
                 self._emit("compare_ai_error", {"error": str(e)})
 
         threading.Thread(target=worker, daemon=True).start()

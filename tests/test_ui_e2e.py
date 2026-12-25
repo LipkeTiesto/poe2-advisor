@@ -122,12 +122,12 @@ class TestWebUIE2E(unittest.TestCase):
                             page.evaluate(f"window.onAppEvent && window.onAppEvent({payload});")
 
                         # 1. Version badge + update pill opens Settings update box + check/progress UI
-                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.5.1")
+                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.5.2")
                         self.assertTrue(page.locator("#btn-update-pill").is_hidden())
                         emit("update_available", {
                             "available": True,
                             "latest": "v0.6.0",
-                            "current": "0.5.1",
+                            "current": "0.5.2",
                             "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.6.0",
                             "notes": "Updater release notes",
                             "is_installer": True,
@@ -144,7 +144,7 @@ class TestWebUIE2E(unittest.TestCase):
                             "update_info": {
                                 "available": True,
                                 "latest": "v0.6.1",
-                                "current": "0.5.1",
+                                "current": "0.5.2",
                                 "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.6.1",
                                 "is_installer": True,
                             },
@@ -336,9 +336,83 @@ class TestWebUIE2E(unittest.TestCase):
                             "new": {"title": "Huge Sword", "rarity": "Rare", "text": "Huge Sword"},
                             "current": {"title": "Agnar (Vampiric Longsword)", "rarity": "Unique", "text": "Agnar"},
                             "diff": [{"key": "weapon_dps", "label": "Weapon DPS", "new": 500, "cur": 275, "delta": 225}],
+                            "compare_seq": 7,
+                            "auto_price_check": True,
                         })
                         self.assertFalse(page.locator("#btn-cmp-ai").is_disabled())
                         self.assertIn("Agnar", page.locator("#compare-body .explain-card").inner_text())
+                        # Stage 1 checks: auto_price_check loading, Equip button visibility, streaming compare AI, AI stop, topbar persistence
+                        self.assertTrue(page.locator(".price-card").is_visible())
+                        self.assertFalse(page.locator("#btn-cmp-equip").is_hidden())
+                        self.assertIn("Weapon 1", page.locator("#btn-cmp-equip").inner_text())
+
+                        # Stale price_check_done with mismatched compare_seq must be ignored
+                        emit("price_check_done", {
+                            "compare_seq": 6,
+                            "item_title": "Stale Item",
+                            "rarity": "Rare",
+                            "league": "Standard",
+                            "total": 1,
+                            "price_text": "999 divine",
+                            "url": "https://www.pathofexile.com/trade2/search/poe2/Standard/stale",
+                            "filters_used": [],
+                            "error": "",
+                        })
+                        self.assertNotIn("999 divine", page.locator(".price-card").inner_text())
+
+                        # Matching compare_seq updates price card
+                        emit("price_check_done", {
+                            "compare_seq": 7,
+                            "item_title": "Huge Sword",
+                            "rarity": "Rare",
+                            "league": "Standard",
+                            "total": 4,
+                            "price_text": "10–15 exalted",
+                            "url": "https://www.pathofexile.com/trade2/search/poe2/Standard/fresh",
+                            "filters_used": [],
+                            "error": "",
+                        })
+                        self.assertIn("10–15 exalted", page.locator(".price-card").inner_text())
+
+                        # Compare AI streaming cursor + Stop button
+                        emit("compare_ai_chunk", {"text": "Comparing **Agnar** vs rare…"})
+                        self.assertTrue(page.locator("#btn-cmp-ai-stop").is_visible())
+                        self.assertGreaterEqual(page.locator("#compare-body .streaming-cursor").count(), 1)
+                        emit("compare_ai_done", {"markdown": "Keep Agnar."})
+                        self.assertTrue(page.locator("#btn-cmp-ai-stop").is_hidden())
+                        self.assertIn("Keep Agnar.", page.locator("#compare-body").inner_text())
+
+                        # Equip button hidden for noslot/blocked
+                        emit("clipboard_compare", {
+                            "verdict": "noslot",
+                            "verdict_text": "Gem",
+                            "verdict_color": "#4fd1c5",
+                            "slot": "",
+                            "new": {"title": "Rolling Slam", "rarity": "Gem", "text": "Gem"},
+                            "diff": [],
+                            "current": None,
+                        })
+                        self.assertTrue(page.locator("#btn-cmp-equip").is_hidden())
+
+                        # Topbar instant persistence on league/budget/currency change
+                        page.fill("#budget-input", "25")
+                        page.dispatch_event("#budget-input", "change")
+                        page.wait_for_timeout(150)
+                        self.assertEqual(br._s.budget_amount, 25.0)
+                        page.select_option("#currency-select", "divine")
+                        page.wait_for_timeout(150)
+                        self.assertEqual(br._s.budget_currency, "divine")
+
+                        # AI Stop button visible during main streaming and invokes cancel_ai
+                        page.click(".nav-item[data-view='ai']")
+                        emit("ai_chunk", {"text": "Streaming reply…", "kind": "chat"})
+                        self.assertTrue(page.locator("#btn-ai-stop").is_visible())
+                        with mock.patch.object(br, "cancel_ai", return_value={"ok": True}) as mp_cancel:
+                            page.click("#btn-ai-stop")
+                            page.wait_for_timeout(100)
+                        mp_cancel.assert_called_once_with("main")
+                        emit("ai_cancelled", {"full_chat": []})
+                        self.assertTrue(page.locator("#btn-ai-stop").is_hidden())
 
                         # 9. Layout at 960x640 has zero horizontal overflow
                         page.set_viewport_size({"width": 960, "height": 640})

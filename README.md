@@ -4,9 +4,15 @@ A Windows desktop application (clean dark UI built on WebView2) that analyzes yo
 
 ## Getting Started
 
-Double-click the prebuilt [`dist/PoE2Advisor.exe`](dist/PoE2Advisor.exe). Neither Python nor any extra software is required (it uses Windows' built-in Edge WebView2).
+Download the latest `PoE2Advisor.exe` from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest) and double-click it. Neither Python nor any extra software is required (it uses Windows' built-in Edge WebView2).
 
 Settings, API keys, and your imported character are stored locally in `%APPDATA%\PoE2Advisor\`.
+
+## Screenshots
+
+| Overview & Goals | Item Compare & Price Check |
+| --- | --- |
+| ![PoE2 Advisor Overview](docs/screenshots/overview.png) | ![PoE2 Advisor Compare and Price Check](docs/screenshots/compare.png) |
 
 ## What's New in v0.4
 - **Live AI streaming & persistent chat:** AI replies stream token-by-token (SSE/NDJSON for Gemini, OpenAI, Anthropic, and Ollama) and chat history persists per character across restarts, with a **Clear chat** button.
@@ -58,3 +64,18 @@ python -m venv .venv
 ```powershell
 .\.venv\Scripts\python -m unittest discover -s tests -v
 ```
+
+## Security & Windows SmartScreen
+
+- Release binaries are built automatically from source by GitHub Actions and published with `PoE2Advisor.exe.sha256` checksums. Verify locally with:
+  ```powershell
+  Get-FileHash PoE2Advisor.exe -Algorithm SHA256
+  ```
+- Because the executable is currently unsigned, Windows SmartScreen may show a warning on first launch (**More info → Run anyway**). You can also build it yourself from source using the commands above.
+- API keys and OAuth tokens are encrypted locally via Windows DPAPI in `%APPDATA%\PoE2Advisor\config.json` and are only sent directly to your configured AI provider or Path of Exile API endpoints.
+
+## License & Disclaimer
+
+Released under the [MIT License](LICENSE).
+
+PoE2 Advisor is an independent fan-made project and is not affiliated with, endorsed, or sponsored by Grinding Gear Games.

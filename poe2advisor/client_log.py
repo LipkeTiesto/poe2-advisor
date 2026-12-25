@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import ctypes
-import os
 import re
 import threading
 import time

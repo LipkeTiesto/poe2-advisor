@@ -72,21 +72,6 @@ def save_index(idx: dict) -> None:
     p.write_text(json.dumps(idx, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def ensure_default_profile(manual_char, source: str = "manual") -> dict:
-    idx = load_index()
-    if not idx["profiles"]:
-        idx["profiles"] = [{
-            "id": DEFAULT_ID,
-            "name": str(getattr(manual_char, "name", "") or ""),
-            "class_name": str(getattr(manual_char, "class_name", "") or ""),
-            "level": max(1, int(getattr(manual_char, "level", 1) or 1)),
-            "source": source or "manual",
-        }]
-        idx["active_id"] = DEFAULT_ID
-        save_index(idx)
-    return idx
-
-
 def create_profile(name: str = "") -> tuple[dict, dict]:
     idx = load_index()
     pid = uuid.uuid4().hex[:8]

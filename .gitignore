@@ -8,3 +8,8 @@ PoE2Advisor.spec
 *.log
 .DS_Store
 Thumbs.db
+.env
+.env.*
+*.pem
+*.key
+config.json

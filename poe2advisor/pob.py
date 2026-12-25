@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 import requests
 
 from .config import USER_AGENT
-from .items import Item, parse_pob_item
+from .items import parse_pob_item
 
 
 @dataclass

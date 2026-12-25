@@ -262,11 +262,11 @@ class TestManualImport(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "manual_character.json"
             with mock.patch.object(config, "manual_profile_path", return_value=p):
-                mc = manual.ManualCharacter(name="Berthold", level=44, class_name="Warrior", stats={"Life": 1100})
+                mc = manual.ManualCharacter(name="IronVanguard", level=44, class_name="Warrior", stats={"Life": 1100})
                 manual.add_clipboard_item(mc, HELM_TEXT)
                 manual.save(mc)
                 loaded = manual.load()
-                self.assertEqual(loaded.name, "Berthold")
+                self.assertEqual(loaded.name, "IronVanguard")
                 self.assertEqual(loaded.level, 44)
                 self.assertEqual(loaded.stats["Life"], 1100)
                 self.assertIn("Helmet", loaded.items)
@@ -274,7 +274,7 @@ class TestManualImport(unittest.TestCase):
     def test_extract_from_screenshot_merges_non_null(self):
         s = config.Settings(provider="gemini", api_keys={"gemini": "fake"})
         fake_json = """```json
-{"name": "Berthold", "level": 45, "class_name": "Warrior", "ascendancy": "Titan",
+{"name": "IronVanguard", "level": 45, "class_name": "Warrior", "ascendancy": "Titan",
  "stats": {"Life": 1250, "FireResist": "62%", "ColdResist": null, "LightningResist": 75, "ChaosResist": -10},
  "skills": [{"active": "Rolling Slam", "level": 12, "supports": ["Brutality"]}]}
 ```"""
@@ -293,7 +293,7 @@ class TestOAuth(unittest.TestCase):
     def test_parse_ggg_character(self):
         payload = {
             "character": {
-                "name": "BertholdRockeater",
+                "name": "IronVanguard",
                 "class": "Titan",
                 "level": 48,
                 "equipment": [
@@ -605,14 +605,14 @@ Upgrade boots.
 
     def test_client_log_parse_and_scan_recent(self):
         sample_log = "\n".join([
-            "2026/12/24 18:56:02 7238812 3ef23181 [INFO Client 7080] : PLUXXXneLAME (Amazon) is now level 43",
-            "2026/12/24 19:28:41 9198640 3ef23181 [INFO Client 7080] : BertholdRockeater (Master at Arms) is now level 48",
-            "2026/12/24 20:09:19 11636015 3ef23181 [INFO Client 7080] : PLUXXXneLAME (Amazon) is now level 46",
+            "2026/12/24 18:56:02 7238812 3ef23181 [INFO Client 7080] : PartyRanger (Amazon) is now level 43",
+            "2026/12/24 19:28:41 9198640 3ef23181 [INFO Client 7080] : IronVanguard (Master at Arms) is now level 48",
+            "2026/12/24 20:09:19 11636015 3ef23181 [INFO Client 7080] : PartyRanger (Amazon) is now level 46",
             "2026/12/24 20:10:00 11640000 3ef23181 [INFO Client 7080] : Entered area Town",
         ])
         self.assertEqual(
             client_log.parse_level_up_line(sample_log.splitlines()[1]),
-            ("BertholdRockeater", "Master at Arms", 48),
+            ("IronVanguard", "Master at Arms", 48),
         )
         self.assertIsNone(client_log.parse_level_up_line(sample_log.splitlines()[3]))
 
@@ -620,9 +620,9 @@ Upgrade boots.
             lp = Path(td) / "Client.txt"
             lp.write_text(sample_log, encoding="utf-8")
             chars = client_log.scan_recent_characters(lp)
-            self.assertEqual(chars[0]["name"], "PLUXXXneLAME")
+            self.assertEqual(chars[0]["name"], "PartyRanger")
             self.assertEqual(chars[0]["level"], 46)
-            self.assertEqual(chars[1]["name"], "BertholdRockeater")
+            self.assertEqual(chars[1]["name"], "IronVanguard")
             self.assertEqual(chars[1]["level"], 48)
 
     def test_bridge_party_safe_level_up_goals_and_chat_rollback(self):
@@ -635,14 +635,14 @@ Upgrade boots.
                  mock.patch.object(config, "_path", return_value=tdp / "c.json"):
                 s = config.Settings(language="uk", provider="gemini", api_keys={"gemini": "fake"})
                 br = app_api.Bridge(s)
-                br.apply_client_character("BertholdRockeater", "Master at Arms", 48)
+                br.apply_client_character("IronVanguard", "Master at Arms", 48)
 
                 # Party member level-up MUST be ignored
-                br._on_client_level_up("PLUXXXneLAME", "Amazon", 49)
+                br._on_client_level_up("PartyRanger", "Amazon", 49)
                 self.assertEqual(br._manual.level, 48)
 
                 # Own character level-up MUST update level
-                br._on_client_level_up("BertholdRockeater", "Master at Arms", 49)
+                br._on_client_level_up("IronVanguard", "Master at Arms", 49)
                 self.assertEqual(br._manual.level, 49)
 
                 # Goals CRUD
@@ -1260,7 +1260,7 @@ class TestV04Features(unittest.TestCase):
                  mock.patch.object(config, "goals_path", return_value=tdp / "goals.json"), \
                  mock.patch.object(config, "chat_path", return_value=tdp / "chat.json"):
                 br = app_api.Bridge(config.Settings(language="uk", watch_client_log=True))
-                br.apply_client_character("BertholdRockeater", "Titan", 48)
+                br.apply_client_character("IronVanguard", "Titan", 48)
                 br.add_goal("Default goal", "gear", 1)
                 default_id = br._active_profile_id
                 with br._lock:
@@ -1282,7 +1282,7 @@ class TestV04Features(unittest.TestCase):
                 # Switch back to default
                 sw = br.switch_profile(default_id)
                 self.assertTrue(sw["ok"])
-                self.assertEqual(sw["manual"]["name"], "BertholdRockeater")
+                self.assertEqual(sw["manual"]["name"], "IronVanguard")
                 self.assertEqual(sw["manual"]["level"], 48)
                 self.assertEqual([g["title"] for g in sw["goals"]], ["Default goal"])
                 self.assertEqual([m["content"] for m in sw["chat"]], ["Default Q", "Default A"])

@@ -1,0 +1,53 @@
+#ifndef AppVersion
+  #define AppVersion "0.4.0"
+#endif
+
+#define AppName "PoE2 Advisor"
+#define AppExeName "PoE2Advisor.exe"
+#define SourceDir "..\dist\PoE2Advisor"
+#define OutputBaseFilename "PoE2Advisor-Setup-v" + AppVersion
+
+[Setup]
+AppId={{8F6C2B5E-7A4D-4E3B-9C1A-5B2E8D4F6A10}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} v{#AppVersion}
+AppPublisher=LipkeTiesto
+AppPublisherURL=https://github.com/LipkeTiesto/poe2-advisor
+AppSupportURL=https://github.com/LipkeTiesto/poe2-advisor/issues
+AppUpdatesURL=https://github.com/LipkeTiesto/poe2-advisor/releases
+DefaultDirName={autopf}\PoE2Advisor
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=commandline
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+OutputDir=..\dist\installer
+OutputBaseFilename={#OutputBaseFilename}
+SetupIconFile=..\assets\icon.ico
+UninstallDisplayIcon={app}\{#AppExeName}
+UninstallDisplayName={#AppName}
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=yes
+RestartApplications=no
+ShowLanguageDialog=auto
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "ukrainian"; MessagesFile: "compiler:Languages\Ukrainian.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+
+[Files]
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent

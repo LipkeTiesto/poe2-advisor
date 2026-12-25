@@ -6,27 +6,39 @@ This guide walks you through installing, configuring, updating, and troubleshoot
 
 ## Requirements
 
-- **OS:** Windows 10 or Windows 11 (64-bit)
+- **OS:** Windows 10 or Windows 11 (64-bit, or Windows 11 on Arm via x64 emulation)
 - **WebView2 Runtime:** Built into Windows 11 and modern Windows 10. If the app fails to open a window on an older Windows 10 installation, install the [Microsoft Edge WebView2 Evergreen Bootstrapper](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
 - **Path of Exile 2** running in **Windowed Fullscreen** mode (recommended so the in-game `Ctrl+C` comparison toast can render on top of the game without stealing focus).
 - **Optional:** An API key for an AI provider (Google Gemini has a free tier), or a local [Ollama](https://ollama.com/) installation.
 
 ---
 
-## Option 1: Quick Install (Prebuilt `.exe` — Recommended)
+## Option 1: Windows Installer (Recommended — Easiest)
 
-No Python or extra dependencies are required.
+No Python, no manual folders, and no administrator prompt required.
 
-1. Download the latest **`PoE2Advisor.exe`** (and optionally **`PoE2Advisor.exe.sha256`**) from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
-2. Place `PoE2Advisor.exe` into any dedicated folder (for example, `C:\Tools\PoE2Advisor\`). It is portable — no installer wizard is needed.
-3. *(Optional)* Verify the file checksum in PowerShell:
+1. Download **`PoE2Advisor-Setup-vX.Y.Z.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
+2. Double-click the installer and click **Next → Install → Finish**.
+   - Wizard supports **English** and **Ukrainian** (auto-detected from Windows).
+   - Installs for your user only (`%LOCALAPPDATA%\Programs\PoE2Advisor`) — no UAC admin rights required.
+   - Adds a **Start Menu** entry and optional **Desktop** shortcut (checked by default).
+   - Launches faster than the single-file portable build because PyInstaller files are already unpacked.
+   - Because the installer is currently unsigned, **Windows SmartScreen** may show *"Windows protected your PC"* on first run. Click **More info → Run anyway**.
+3. *(Optional)* Verify integrity against `SHA256SUMS.txt` from the same release in PowerShell:
    ```powershell
-   Get-FileHash .\PoE2Advisor.exe -Algorithm SHA256
-   Get-Content .\PoE2Advisor.exe.sha256
+   Get-FileHash .\PoE2Advisor-Setup-vX.Y.Z.exe -Algorithm SHA256
+   Get-Content .\SHA256SUMS.txt
    ```
-   Both SHA-256 hashes should match.
-4. Double-click `PoE2Advisor.exe`.
-   - Because the executable is currently unsigned, **Windows SmartScreen** may show *"Windows protected your PC"* on the first launch. Click **More info → Run anyway** (or build from source using Option 2 below).
+
+---
+
+## Option 2: Portable Single-File `.exe`
+
+If you prefer not to install anything:
+
+1. Download **`PoE2Advisor-Portable-vX.Y.Z.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
+2. Put it in any folder (e.g. `C:\Tools\PoE2Advisor\`) and double-click it.
+3. *(Optional)* Verify its hash against `SHA256SUMS.txt` in PowerShell.
 
 ---
 
@@ -75,9 +87,9 @@ Open the **Import** tab and choose one of three methods:
 
 ---
 
-## Option 2: Run or Build from Source (Python 3.12+)
+## Option 3: Run or Build from Source (Python 3.12+)
 
-Requires **Python 3.12+** and **Git** on Windows.
+Requires **Python 3.12+** and **Git** on Windows (plus [Inno Setup](https://jrsoftware.org/isinfo.php) via `winget install JRSoftware.InnoSetup` if building the installer).
 
 ```powershell
 git clone https://github.com/LipkeTiesto/poe2-advisor.git
@@ -93,13 +105,17 @@ Run directly from source:
 .\.venv\Scripts\python.exe main.py
 ```
 
-Build the standalone `.exe`:
+Build the Windows Installer (`dist\installer\PoE2Advisor-Setup-v<version>.exe`):
+
+```powershell
+.\build_installer.ps1
+```
+
+Build the portable single-file `.exe` (`dist\PoE2Advisor.exe`):
 
 ```powershell
 .\build_exe.ps1
 ```
-
-The output executable is created at `dist\PoE2Advisor.exe`.
 
 Verify with automated tests and smoke test:
 
@@ -118,8 +134,11 @@ Verify with automated tests and smoke test:
   - `manual_character.json`, `goals.json`, `chat.json` — default profile data
   - `profiles\<id>\` — additional character profiles
   - `cache\` — cached PoE2 Trade stats and passive tree data
-- **Updating:** when a newer GitHub Release is published, a clickable green badge (`↑ vX.Y.Z`) appears in the titlebar. Download the new `PoE2Advisor.exe` and replace the old one — all settings, profiles, goals, and chat history in `%APPDATA%\PoE2Advisor\` are preserved.
-- **Uninstalling:** delete `PoE2Advisor.exe` and, to remove all saved data and encrypted keys, delete `%APPDATA%\PoE2Advisor\`.
+- **Updating:** when a newer GitHub Release is published, a clickable green badge (`↑ vX.Y.Z`) appears in the titlebar. Run the new **`PoE2Advisor-Setup-vX.Y.Z.exe`** right over the existing installation (or replace the portable `.exe`) — all settings, profiles, goals, and chat history in `%APPDATA%\PoE2Advisor\` are preserved.
+- **Uninstalling:**
+  - *Installer:* open **Windows Settings → Apps → Installed apps → PoE2 Advisor → Uninstall**.
+  - *Portable:* delete `PoE2Advisor-Portable-vX.Y.Z.exe`.
+  - To also remove all saved data and encrypted keys, delete `%APPDATA%\PoE2Advisor\`.
 
 ---
 
@@ -132,7 +151,7 @@ Verify with automated tests and smoke test:
 | **`Client.txt not found`** | Check **Settings → Client.txt path** and point it manually to your PoE2 log file:<br>• Steam: `C:\Program Files (x86)\Steam\steamapps\common\Path of Exile 2\logs\Client.txt`<br>• Standalone: `C:\Program Files (x86)\Grinding Gear Games\Path of Exile 2\logs\Client.txt` |
 | **AI returns HTTP 404 / "model not found"** | Open **Settings**, click **List** next to **Model** to fetch currently available models for your provider, pick an active model, click **Test** → **Save**. |
 | **App fails to start on Windows 10 (WebView2 error)** | Install the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) and relaunch. |
-| **SmartScreen warning on first launch** | Normal for unsigned open-source `.exe` builds. Verify the `.sha256` hash from Releases and click **More info → Run anyway**, or build locally with `.\build_exe.ps1`. |
+| **SmartScreen warning on first launch** | Normal for unsigned open-source builds. Verify `SHA256SUMS.txt` from Releases and click **More info → Run anyway**, or build locally with `.\build_installer.ps1`. |
 
 ---
 

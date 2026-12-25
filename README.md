@@ -4,9 +4,10 @@ A Windows desktop application (clean dark UI built on WebView2) that analyzes yo
 
 ## Getting Started
 
-Download the latest `PoE2Advisor.exe` from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest) and double-click it. Neither Python nor any extra software is required (it uses Windows' built-in Edge WebView2).
+1. Download **`PoE2Advisor-Setup-vX.Y.Z.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
+2. Run it (**Next → Install → Finish**) — no Python or administrator rights required. It adds Start Menu and Desktop shortcuts and supports clean in-place upgrades and uninstall. *(A portable single-file `PoE2Advisor-Portable-vX.Y.Z.exe` is also available.)*
 
-Settings, API keys, and your imported character are stored locally in `%APPDATA%\PoE2Advisor\`.
+Settings, API keys, and your imported characters are stored locally in `%APPDATA%\PoE2Advisor\`.
 
 See the **[Full Installation & Setup Guide](docs/INSTALL.md)** for Windows SmartScreen / SHA-256 verification, AI provider setup, troubleshooting, and updating.
 
@@ -53,12 +54,13 @@ Paste a PoB2 build code or `pobb.in` link under **Import** → **PoB2 Code** for
 
 While playing (use **Windowed Fullscreen** so the overlay popup can render above the game), hover over any dropped item and press `Ctrl+C`. A compact dark toast with a verdict and stat diff appears over the game **without stealing focus**. On the **Compare** tab, you can click **Price check** (or enable **Auto price-check on Ctrl+C** in **Settings**) and **Ask AI** for a detailed verdict.
 
-## Building `.exe` from Source
+## Building from Source
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\pip install -r requirements.txt
-.\build_exe.ps1
+.\build_installer.ps1   # Windows Installer (requires Inno Setup)
+.\build_exe.ps1         # Portable single-file .exe
 ```
 
 ## Tests
@@ -69,9 +71,9 @@ python -m venv .venv
 
 ## Security & Windows SmartScreen
 
-- Release binaries are built automatically from source by GitHub Actions and published with `PoE2Advisor.exe.sha256` checksums. Verify locally with:
+- Release binaries are built automatically from source by GitHub Actions and published with `SHA256SUMS.txt`. Verify locally with:
   ```powershell
-  Get-FileHash PoE2Advisor.exe -Algorithm SHA256
+  Get-FileHash PoE2Advisor-Setup-vX.Y.Z.exe -Algorithm SHA256
   ```
 - Because the executable is currently unsigned, Windows SmartScreen may show a warning on first launch (**More info → Run anyway**). You can also build it yourself from source using the commands above.
 - API keys and OAuth tokens are encrypted locally via Windows DPAPI in `%APPDATA%\PoE2Advisor\config.json` and are only sent directly to your configured AI provider or Path of Exile API endpoints.

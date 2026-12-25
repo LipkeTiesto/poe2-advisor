@@ -1232,13 +1232,16 @@ class TestV04Features(unittest.TestCase):
         r_new.json.return_value = {
             "tag_name": "v0.5.0",
             "html_url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.5.0",
-            "assets": [{"name": "PoE2Advisor.exe", "browser_download_url": "https://example.com/PoE2Advisor.exe"}],
+            "assets": [
+                {"name": "PoE2Advisor-Portable-v0.5.0.exe", "browser_download_url": "https://example.com/PoE2Advisor-Portable-v0.5.0.exe"},
+                {"name": "PoE2Advisor-Setup-v0.5.0.exe", "browser_download_url": "https://example.com/PoE2Advisor-Setup-v0.5.0.exe"},
+            ],
         }
         with mock.patch("requests.get", return_value=r_new):
             info = updater.check_latest_release(current_version="0.4.0")
         self.assertTrue(info["available"])
         self.assertEqual(info["latest"], "v0.5.0")
-        self.assertEqual(info["download_url"], "https://example.com/PoE2Advisor.exe")
+        self.assertEqual(info["download_url"], "https://example.com/PoE2Advisor-Setup-v0.5.0.exe")
 
         r_same = mock.MagicMock(status_code=200)
         r_same.json.return_value = {"tag_name": "v0.4.0", "html_url": "https://example.com", "assets": []}

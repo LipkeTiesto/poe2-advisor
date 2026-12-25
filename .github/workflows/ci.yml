@@ -49,3 +49,69 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Smoke test
         run: python main.py --smoke-test
+
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Create .venv and install dependencies
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install --upgrade pip
+          .\.venv\Scripts\python.exe -m pip install --no-input -r requirements.txt
+      - name: Ensure Inno Setup is installed
+        shell: pwsh
+        run: |
+          $found = (Get-Command iscc -ErrorAction SilentlyContinue) -or
+            (Test-Path "C:\Program Files\Inno Setup 7\ISCC.exe") -or
+            (Test-Path "C:\Program Files (x86)\Inno Setup 7\ISCC.exe") -or
+            (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") -or
+            (Test-Path "C:\Program Files\Inno Setup 6\ISCC.exe")
+          if (-not $found) {
+            choco install innosetup -y --no-progress
+          }
+      - name: Build installer
+        shell: pwsh
+        run: .\build_installer.ps1
+      - name: Test silent install, smoke-test, and uninstall
+        shell: pwsh
+        run: |
+          $setup = Get-Item "dist\installer\PoE2Advisor-Setup-v*.exe" | Select-Object -First 1
+          if (-not $setup) { throw "Installer not found in dist\installer\" }
+          $installDir = Join-Path $env:RUNNER_TEMP "poe2-installed"
+          $tmpData = Join-Path $env:RUNNER_TEMP "poe2-smoke-inst"
+          New-Item -ItemType Directory -Force -Path $tmpData | Out-Null
+          $prevAppData = $env:APPDATA
+          try {
+            $ip = Start-Process -FilePath $setup.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$installDir`"" -Wait -PassThru
+            if ($ip.ExitCode -ne 0) { throw "Installer failed with exit code $($ip.ExitCode)" }
+            $exe = Join-Path $installDir "PoE2Advisor.exe"
+            if (-not (Test-Path $exe)) { throw "Installed exe missing at $exe" }
+            $env:APPDATA = $tmpData
+            $sp = Start-Process -FilePath $exe -ArgumentList "--smoke-test" -Wait -PassThru -NoNewWindow
+            if ($sp.ExitCode -ne 0) { throw "Installed smoke test failed with exit code $($sp.ExitCode)" }
+            $uninst = Join-Path $installDir "unins000.exe"
+            if (-not (Test-Path $uninst)) { throw "Uninstaller missing at $uninst" }
+            $up = Start-Process -FilePath $uninst -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+            if ($up.ExitCode -ne 0) { throw "Uninstaller failed with exit code $($up.ExitCode)" }
+            for ($i = 0; $i -lt 30; $i++) {
+              if (-not (Test-Path $exe)) { break }
+              Start-Sleep -Milliseconds 500
+            }
+            if (Test-Path $exe) { throw "Installed exe still exists after uninstall: $exe" }
+            Write-Host "Installer end-to-end check OK"
+          } finally {
+            $env:APPDATA = $prevAppData
+            Remove-Item -Recurse -Force $installDir, $tmpData -ErrorAction SilentlyContinue
+          }
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: dist/installer/PoE2Advisor-Setup-*.exe
+          retention-days: 7
+          if-no-files-found: error

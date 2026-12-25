@@ -47,11 +47,19 @@ def check_latest_release(current_version: str | None = None, timeout: int = 8) -
             return None
         html_url = str(data.get("html_url") or f"https://github.com/{REPO}/releases/latest")
         exe_url = html_url
+        first_exe = ""
         for asset in data.get("assets") or []:
             name = str(asset.get("name") or "").lower()
-            if name.endswith(".exe"):
-                exe_url = str(asset.get("browser_download_url") or html_url)
-                break
+            url = str(asset.get("browser_download_url") or "")
+            if name.endswith(".exe") and url:
+                if "setup" in name:
+                    exe_url = url
+                    break
+                if not first_exe:
+                    first_exe = url
+        else:
+            if first_exe:
+                exe_url = first_exe
         return {
             "available": is_newer(tag, cur),
             "latest": tag,

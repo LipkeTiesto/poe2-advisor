@@ -24,7 +24,9 @@ jobs:
         run: |
           $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
           if (-not $tag) { throw "Release tag is empty." }
+          $ver = $tag.TrimStart("v", "V")
           echo "tag=$tag" >> $env:GITHUB_OUTPUT
+          echo "ver=$ver" >> $env:GITHUB_OUTPUT
 
       - uses: actions/checkout@v4
 
@@ -43,27 +45,84 @@ jobs:
         shell: pwsh
         run: .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 
-      - name: Build Windows executable
-        shell: pwsh
-        run: .\build_exe.ps1
-
-      - name: Smoke-test packaged executable
+      - name: Ensure Inno Setup is installed
         shell: pwsh
         run: |
-          $tmp = Join-Path $env:RUNNER_TEMP "poe2-smoke"
-          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-          $env:APPDATA = $tmp
-          $p = Start-Process -FilePath ".\dist\PoE2Advisor.exe" -ArgumentList "--smoke-test" -Wait -PassThru -NoNewWindow
-          Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
-          if ($p.ExitCode -ne 0) {
-            throw "PoE2Advisor.exe --smoke-test failed with exit code $($p.ExitCode)"
+          $found = (Get-Command iscc -ErrorAction SilentlyContinue) -or
+            (Test-Path "C:\Program Files\Inno Setup 7\ISCC.exe") -or
+            (Test-Path "C:\Program Files (x86)\Inno Setup 7\ISCC.exe") -or
+            (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") -or
+            (Test-Path "C:\Program Files\Inno Setup 6\ISCC.exe")
+          if (-not $found) {
+            choco install innosetup -y --no-progress
           }
 
-      - name: Generate SHA256 checksum
+      - name: Build and verify Windows Installer
         shell: pwsh
         run: |
-          $hash = (Get-FileHash ".\dist\PoE2Advisor.exe" -Algorithm SHA256).Hash.ToLower()
-          "$hash  PoE2Advisor.exe" | Out-File -Encoding ascii ".\dist\PoE2Advisor.exe.sha256"
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $ver = "${{ steps.meta.outputs.ver }}"
+          .\build_installer.ps1 -Version $ver
+          $setup = ".\dist\installer\PoE2Advisor-Setup-v$ver.exe"
+          $installDir = Join-Path $env:RUNNER_TEMP "poe2-installed"
+          $tmpData = Join-Path $env:RUNNER_TEMP "poe2-smoke-inst"
+          New-Item -ItemType Directory -Force -Path $tmpData | Out-Null
+          $prevAppData = $env:APPDATA
+          try {
+            $ip = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$installDir`"" -Wait -PassThru
+            if ($ip.ExitCode -ne 0) { throw "Installer failed with exit code $($ip.ExitCode)" }
+            $exe = Join-Path $installDir "PoE2Advisor.exe"
+            if (-not (Test-Path $exe)) { throw "Installed exe missing at $exe" }
+            $env:APPDATA = $tmpData
+            $sp = Start-Process -FilePath $exe -ArgumentList "--smoke-test" -Wait -PassThru -NoNewWindow
+            if ($sp.ExitCode -ne 0) { throw "Installed smoke test failed with exit code $($sp.ExitCode)" }
+            $uninst = Join-Path $installDir "unins000.exe"
+            $up = Start-Process -FilePath $uninst -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+            if ($up.ExitCode -ne 0) { throw "Uninstaller failed with exit code $($up.ExitCode)" }
+            for ($i = 0; $i -lt 30; $i++) {
+              if (-not (Test-Path $exe)) { break }
+              Start-Sleep -Milliseconds 500
+            }
+            if (Test-Path $exe) { throw "Installed exe still exists after uninstall: $exe" }
+          } finally {
+            $env:APPDATA = $prevAppData
+            Remove-Item -Recurse -Force $installDir, $tmpData -ErrorAction SilentlyContinue
+          }
+          New-Item -ItemType Directory -Force -Path ".\dist\release" | Out-Null
+          Copy-Item $setup ".\dist\release\PoE2Advisor-Setup-$tag.exe" -Force
+
+      - name: Build and smoke-test Portable executable
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          .\build_exe.ps1 -Mode onefile
+          $tmp = Join-Path $env:RUNNER_TEMP "poe2-smoke-port"
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          $prevAppData = $env:APPDATA
+          try {
+            $env:APPDATA = $tmp
+            $p = Start-Process -FilePath ".\dist\PoE2Advisor.exe" -ArgumentList "--smoke-test" -Wait -PassThru -NoNewWindow
+            if ($p.ExitCode -ne 0) { throw "Portable smoke test failed with exit code $($p.ExitCode)" }
+          } finally {
+            $env:APPDATA = $prevAppData
+            Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+          }
+          New-Item -ItemType Directory -Force -Path ".\dist\release" | Out-Null
+          Copy-Item ".\dist\PoE2Advisor.exe" ".\dist\release\PoE2Advisor-Portable-$tag.exe" -Force
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $files = @(
+            "PoE2Advisor-Setup-$tag.exe",
+            "PoE2Advisor-Portable-$tag.exe"
+          )
+          $lines = foreach ($f in $files) {
+            $hash = (Get-FileHash ".\dist\release\$f" -Algorithm SHA256).Hash.ToLower()
+            "$hash  $f"
+          }
+          $lines | Out-File -Encoding ascii ".\dist\release\SHA256SUMS.txt"
 
       - name: Publish GitHub Release
         shell: pwsh
@@ -71,12 +130,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ steps.meta.outputs.tag }}"
+          $assets = @(
+            ".\dist\release\PoE2Advisor-Setup-$tag.exe",
+            ".\dist\release\PoE2Advisor-Portable-$tag.exe",
+            ".\dist\release\SHA256SUMS.txt"
+          )
           $ErrorActionPreference = "Continue"
           gh release view $tag *> $null
           $exists = ($LASTEXITCODE -eq 0)
           $ErrorActionPreference = "Stop"
           if ($exists) {
-            gh release upload $tag ".\dist\PoE2Advisor.exe" ".\dist\PoE2Advisor.exe.sha256" --clobber
+            gh release upload $tag @assets --clobber
           } else {
-            gh release create $tag ".\dist\PoE2Advisor.exe" ".\dist\PoE2Advisor.exe.sha256" --target "${{ github.sha }}" --title "PoE2 Advisor $tag" --generate-notes
+            gh release create $tag @assets --target "${{ github.sha }}" --title "PoE2 Advisor $tag" --generate-notes
           }

@@ -12,7 +12,7 @@
       <div class="titlebar-left">
         <img src="icon.png" class="titlebar-icon" alt="" />
         <span class="titlebar-title" data-i18n="app_title">PoE2 Порадник</span>
-        <span class="titlebar-ver">v0.2</span>
+        <span class="titlebar-ver" id="app-ver">v0.3.0</span>
       </div>
       <div class="titlebar-controls">
         <button class="win-btn" id="btn-win-min" title="Minimize" aria-label="Minimize">
@@ -204,13 +204,18 @@
                   <label><span data-i18n="lbl_level">Рівень</span><input id="m-level" type="number" min="1" max="100" /></label>
                   <label><span>Life</span><input id="m-Life" type="number" /></label>
                   <label><span>Energy Shield</span><input id="m-EnergyShield" type="number" /></label>
+                  <label><span>Mana</span><input id="m-Mana" type="number" /></label>
+                  <label><span>Spirit</span><input id="m-Spirit" type="number" /></label>
                   <label><span>DPS</span><input id="m-CombinedDPS" type="number" /></label>
+                  <label><span>Armour</span><input id="m-Armour" type="number" /></label>
+                  <label><span>Evasion</span><input id="m-Evasion" type="number" /></label>
                   <label><span>Fire Res %</span><input id="m-FireResist" type="number" /></label>
                   <label><span>Cold Res %</span><input id="m-ColdResist" type="number" /></label>
                   <label><span>Light Res %</span><input id="m-LightningResist" type="number" /></label>
                   <label><span>Chaos Res %</span><input id="m-ChaosResist" type="number" /></label>
-                  <label><span>Spirit</span><input id="m-Spirit" type="number" /></label>
-                  <label><span>Armour / EV</span><input id="m-Armour" type="number" /></label>
+                  <label><span>Str</span><input id="m-Str" type="number" /></label>
+                  <label><span>Dex</span><input id="m-Dex" type="number" /></label>
+                  <label><span>Int</span><input id="m-Int" type="number" /></label>
                 </div>
               </div>
             </div>
@@ -335,7 +340,10 @@
           </label>
           <label class="span-2">
             <span data-i18n="s_key">API-ключ</span>
-            <input id="s-key" type="password" placeholder="AIza... / sk-..." />
+            <div class="inline-row">
+              <input id="s-key" type="password" placeholder="AIza... / sk-..." />
+              <button type="button" class="btn-ghost small danger" id="btn-clear-key" data-i18n="clear_key">Очистити</button>
+            </div>
             <small class="muted" data-i18n="s_key_help">Ключ Gemini: aistudio.google.com/apikey (безкоштовний ліміт). Зберігається лише локально.</small>
           </label>
           <label class="span-2">

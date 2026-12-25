@@ -103,8 +103,74 @@ def _clean_mod(line: str) -> str:
 
 
 _PROP_KEYS = {"Armour", "Evasion", "Evasion Rating", "Energy Shield", "Spirit", "Runic Ward",
-              "Physical Damage", "Elemental Damage", "Critical Hit Chance", "Attacks per Second",
-              "Block chance", "Reload Time"}
+              "Physical Damage", "Elemental Damage", "Chaos Damage", "Critical Hit Chance",
+              "Attacks per Second", "Block chance", "Reload Time", "Level"}
+
+_PROP_CLASS_MAP = {
+    "Two Handed Mace": "Two Hand Maces",
+    "Two Hand Mace": "Two Hand Maces",
+    "Two Handed Sword": "Two Hand Swords",
+    "Two Hand Sword": "Two Hand Swords",
+    "Two Handed Axe": "Two Hand Axes",
+    "Two Hand Axe": "Two Hand Axes",
+    "Quarterstaff": "Quarterstaves",
+    "Crossbow": "Crossbows",
+    "Staff": "Staves",
+    "Talisman": "Talismans",
+    "Bow": "Bows",
+    "One Handed Mace": "One Hand Maces",
+    "One Hand Mace": "One Hand Maces",
+    "One Handed Sword": "One Hand Swords",
+    "One Hand Sword": "One Hand Swords",
+    "One Handed Axe": "One Hand Axes",
+    "One Hand Axe": "One Hand Axes",
+    "Spear": "Spears",
+    "Flail": "Flails",
+    "Wand": "Wands",
+    "Sceptre": "Sceptres",
+    "Dagger": "Daggers",
+    "Claw": "Claws",
+    "Shield": "Shields",
+    "Buckler": "Bucklers",
+    "Focus": "Foci",
+    "Quiver": "Quivers",
+}
+
+_BASE_CLASS_RULES: list[tuple[tuple[str, ...], str]] = [
+    (("crossbow",), "Crossbows"),
+    (("quarterstaff", "pillar", "crescent staff", "longstaff"), "Quarterstaves"),
+    (("great maul", "greathammer", "two-hand mace", "two hand mace", "war maul", "maul"), "Two Hand Maces"),
+    (("greatsword", "greatblade", "two-hand sword", "two hand sword"), "Two Hand Swords"),
+    (("greataxe", "great axe", "two-hand axe", "two hand axe", "halberd"), "Two Hand Axes"),
+    (("bow",), "Bows"),
+    (("staff",), "Staves"),
+    (("talisman",), "Talismans"),
+    (("buckler",), "Bucklers"),
+    (("shield",), "Shields"),
+    (("focus",), "Foci"),
+    (("quiver",), "Quivers"),
+    (("wand",), "Wands"),
+    (("sceptre",), "Sceptres"),
+    (("spear",), "Spears"),
+    (("flail",), "Flails"),
+    (("dagger",), "Daggers"),
+    (("claw",), "Claws"),
+]
+
+
+def infer_item_class(item: Item) -> str:
+    """Infer canonical PoE2 item class from item_class, properties, or base name."""
+    if item.item_class in ITEM_CLASS_MAP:
+        return item.item_class
+    for pk in item.properties:
+        if pk in _PROP_CLASS_MAP:
+            return _PROP_CLASS_MAP[pk]
+    base_l = (item.base or "").lower()
+    if base_l:
+        for keywords, cls in _BASE_CLASS_RULES:
+            if any(kw in base_l for kw in keywords):
+                return cls
+    return ""
 
 
 def parse_pob_item(raw: str) -> Item:
@@ -152,6 +218,8 @@ def parse_pob_item(raw: str) -> Item:
     n = implicit_count or 0
     it.implicits = [m for m in mods[:n] if m]
     it.explicits = [m for m in mods[n:] if m]
+    if not it.item_class:
+        it.item_class = infer_item_class(it)
     return it
 
 
@@ -225,7 +293,7 @@ def _add(d, k, v):
     d[k] = d.get(k, 0) + v
 
 
-@_p(r"^\+?(\d+) to maximum Life$")
+@_p(r"^([+-]?\d+) to maximum Life$")
 def _(d, m): _add(d, "life", int(m[1]))
 
 
@@ -233,41 +301,49 @@ def _(d, m): _add(d, "life", int(m[1]))
 def _(d, m): _add(d, "life_inc", int(m[1]))
 
 
-@_p(r"^\+?(\d+) to maximum Mana$")
+@_p(r"^([+-]?\d+)% increased maximum Energy Shield$")
+def _(d, m): _add(d, "es_inc", int(m[1]))
+
+
+@_p(r"^([+-]?\d+) to maximum Mana$")
 def _(d, m): _add(d, "mana", int(m[1]))
 
 
-@_p(r"^\+?(\d+) to maximum Energy Shield$")
+@_p(r"^([+-]?\d+) to maximum Energy Shield$")
 def _(d, m): _add(d, "es", int(m[1]))
 
 
-@_p(r"^\+?(\d+)% to (Fire|Cold|Lightning|Chaos) Resistance$")
+@_p(r"^([+-]?\d+)% to Maximum (?:Fire|Cold|Lightning|Chaos|all Elemental) Resistances?$")
+def _(d, m): _add(d, "max_res", int(m[1]))
+
+
+@_p(r"^([+-]?\d+)% to (Fire|Cold|Lightning|Chaos) Resistance$")
 def _(d, m): _add(d, m[2].lower() + "_res", int(m[1]))
 
 
-@_p(r"^\+?(\d+)% to (Fire|Cold|Lightning) and (Fire|Cold|Lightning) Resistances$")
+@_p(r"^([+-]?\d+)% to (Fire|Cold|Lightning) and (Fire|Cold|Lightning) Resistances$")
 def _(d, m):
     _add(d, m[2].lower() + "_res", int(m[1]))
     _add(d, m[3].lower() + "_res", int(m[1]))
 
 
-@_p(r"^\+?(\d+)% to all Elemental Resistances$")
+@_p(r"^([+-]?\d+)% to all Elemental Resistances$")
 def _(d, m):
     for e in ("fire", "cold", "lightning"):
         _add(d, e + "_res", int(m[1]))
 
 
-@_p(r"^\+?(\d+) to (Strength|Dexterity|Intelligence)$")
+@_p(r"^([+-]?\d+) to (Strength|Dexterity|Intelligence)$")
 def _(d, m): _add(d, m[2].lower()[:3], int(m[1]))
 
 
-@_p(r"^\+?(\d+) to (Strength|Dexterity|Intelligence) and (Strength|Dexterity|Intelligence)$")
+@_p(r"^([+-]?\d+) to (Strength|Dexterity|Intelligence) and (Strength|Dexterity|Intelligence)$")
 def _(d, m):
     _add(d, m[2].lower()[:3], int(m[1]))
     _add(d, m[3].lower()[:3], int(m[1]))
 
 
-@_p(r"^\+?(\d+) to all Attributes$")
+@_p(r"^([+-]?\d+) to all Attributes$")
 def _(d, m):
     for a in ("str", "dex", "int"):
         _add(d, a, int(m[1]))
@@ -277,12 +353,16 @@ def _(d, m):
 def _(d, m): _add(d, "move_speed", int(m[1]))
 
 
-@_p(r"^\+?(\d+) to Spirit$")
+@_p(r"^([+-]?\d+) to (?:maximum )?Spirit$")
 def _(d, m): _add(d, "spirit", int(m[1]))
 
 
 @_p(r"^\+?(\d+) to Level of all (.+) Skills$")
 def _(d, m): _add(d, "skill_levels", int(m[1]))
+
+
+@_p(r"^([+-]?\d+) to Accuracy Rating$")
+def _(d, m): _add(d, "accuracy", int(m[1]))
 
 
 @_p(r"^\+?(\d+) to (Armour|Evasion Rating)$")
@@ -293,7 +373,7 @@ def _(d, m): _add(d, "armour" if m[2] == "Armour" else "evasion", int(m[1]))
 def _(d, m): _add(d, "def_inc", int(m[1]))
 
 
-@_p(r"^(\d+)% increased (Attack|Cast) Speed$")
+@_p(r"^(\d+)% increased (?:Attack|Cast|Skill|Attack and Cast) Speed$")
 def _(d, m): _add(d, "speed", int(m[1]))
 
 
@@ -309,12 +389,17 @@ def _(d, m): _add(d, "flat_damage", (int(m[1]) + int(m[2])) / 2)
 def _(d, m): _add(d, "crit", int(m[1]))
 
 
-@_p(r"^(\d+)% increased Rarity of Items found$")
+@_p(r"^([+-]?\d+)% increased Rarity of Items found$")
 def _(d, m): _add(d, "rarity", int(m[1]))
 
 
-@_p(r"^Gain (\d+) (Life|Mana) per enemy (?:killed|hit\b.*)$|^Leeches .+$|^(\d+(?:\.\d+)?) Life Regeneration per second$")
+@_p(r"^Gain (\d+) (Life|Mana) per enemy (?:killed|hit\b.*)$|^Leeches .+$|^(?:Regenerate\s+)?(\d+(?:\.\d+)?)\s+Life(?:\s+Regeneration)?\s+per\s+second$")
 def _(d, m): _add(d, "sustain", 1)
+
+
+def _parse_damage_range(val: str) -> float:
+    pairs = re.findall(r"(\d+)\s*-\s*(\d+)", str(val))
+    return sum((int(a) + int(b)) / 2.0 for a, b in pairs)
 
 
 def extract_stats(item: Item | None) -> dict:
@@ -333,19 +418,49 @@ def extract_stats(item: Item | None) -> dict:
             num = re.search(r"\d+", str(item.properties[key]))
             if num:
                 d[name] = d.get(name, 0) + int(num.group())
+    if "Spirit" in item.properties:
+        num = re.search(r"\d+", str(item.properties["Spirit"]))
+        if num:
+            _add(d, "spirit", int(num.group()))
+    if "Block chance" in item.properties:
+        num = re.search(r"\d+", str(item.properties["Block chance"]))
+        if num:
+            d["block_chance"] = int(num.group())
+    if "Critical Hit Chance" in item.properties:
+        num = re.search(r"\d+(?:\.\d+)?", str(item.properties["Critical Hit Chance"]))
+        if num:
+            d["weapon_crit"] = float(num.group())
+    aps = 1.0
+    if "Attacks per Second" in item.properties:
+        num = re.search(r"\d+(?:\.\d+)?", str(item.properties["Attacks per Second"]))
+        if num:
+            aps = float(num.group())
+    pdps = _parse_damage_range(item.properties["Physical Damage"]) * aps if "Physical Damage" in item.properties else 0.0
+    edps = _parse_damage_range(item.properties["Elemental Damage"]) * aps if "Elemental Damage" in item.properties else 0.0
+    cdps = _parse_damage_range(item.properties["Chaos Damage"]) * aps if "Chaos Damage" in item.properties else 0.0
+    if pdps > 0:
+        d["weapon_pdps"] = round(pdps, 1)
+    if edps > 0:
+        d["weapon_edps"] = round(edps, 1)
+    total_wdps = pdps + edps + cdps
+    if total_wdps > 0:
+        d["weapon_dps"] = round(total_wdps, 1)
     d["total_ele_res"] = d.get("fire_res", 0) + d.get("cold_res", 0) + d.get("lightning_res", 0)
     return d
 
 
 STAT_LABELS = {
-    "life": "Life", "life_inc": "% Life", "mana": "Mana", "es": "Energy Shield",
+    "life": "Life", "life_inc": "% Life", "mana": "Mana", "es": "Energy Shield", "es_inc": "% ES",
     "fire_res": "Fire Res", "cold_res": "Cold Res", "lightning_res": "Lightning Res",
-    "chaos_res": "Chaos Res", "total_ele_res": "Total Ele Res", "str": "Str", "dex": "Dex", "int": "Int",
+    "chaos_res": "Chaos Res", "max_res": "+Max Res", "total_ele_res": "Total Ele Res",
+    "str": "Str", "dex": "Dex", "int": "Int", "accuracy": "Accuracy",
     "move_speed": "Move Speed", "spirit": "Spirit", "skill_levels": "+Skill Levels",
     "armour": "Armour (flat)", "evasion": "Evasion (flat)", "def_inc": "% Defences",
     "speed": "% Attack/Cast Speed", "damage_inc": "% Damage", "flat_damage": "Flat Damage (avg)",
     "crit": "% Crit", "rarity": "% Rarity", "base_armour": "Armour", "base_evasion": "Evasion",
     "base_es": "ES (base)", "sustain": "Sustain mods",
+    "weapon_dps": "Weapon DPS", "weapon_pdps": "Physical DPS", "weapon_edps": "Elemental DPS",
+    "weapon_crit": "Base Crit %", "block_chance": "Block %",
 }
 
 

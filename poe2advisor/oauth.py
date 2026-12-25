@@ -14,8 +14,8 @@ import webbrowser
 
 import requests
 
-from . import config, pob
-from .items import Item, extract_stats
+from . import __version__, config, pob
+from .items import Item, extract_stats, infer_item_class
 
 AUTH_URL = "https://www.pathofexile.com/oauth/authorize"
 TOKEN_URL = "https://www.pathofexile.com/oauth/token"
@@ -52,7 +52,7 @@ class OAuthError(Exception):
 def user_agent(settings) -> str:
     cid = (settings.oauth_client_id or "unregistered").strip()
     email = (settings.oauth_contact_email or "local-user").strip()
-    return f"OAuth {cid}/0.2 (contact: {email})"
+    return f"OAuth {cid}/{__version__} (contact: {email})"
 
 
 def _b64url(raw: bytes) -> str:
@@ -232,17 +232,19 @@ def _parse_ggg_item(raw: dict) -> Item:
         for key in ("explicitMods", "fracturedMods", "desecratedMods", "craftedMods")
         for m in (raw.get(key) or [])
     ]
-    return Item(
+    it = Item(
         rarity=rarity,
         name=name,
         base=base,
-        item_class=_clean_ggg_markup(raw.get("inventoryId") or ""),
+        item_class="",
         item_level=int(raw.get("ilvl") or 0),
         properties=props,
         implicits=implicits,
         explicits=explicits,
         corrupted=bool(raw.get("corrupted")),
     )
+    it.item_class = infer_item_class(it) or _clean_ggg_markup(raw.get("inventoryId") or "")
+    return it
 
 
 def _gem_level(raw_gem: dict) -> int:
@@ -260,9 +262,10 @@ def parse_ggg_character(data: dict) -> pob.Build:
     """Convert raw GET /character/poe2/<name> JSON payload into a pob.Build."""
     char = data.get("character") if isinstance(data.get("character"), dict) else data
     b = pob.Build(
+        name=str(char.get("name") or ""),
         level=int(char.get("level") or 1),
         class_name=str(char.get("class") or ""),
-        ascendancy=str(char.get("class") or ""),
+        ascendancy="",
         main_group_index=1,
     )
 
@@ -342,7 +345,7 @@ I would like to register a public OAuth 2.1 desktop client for Path of Exile 2:
 - Redirect URI: http://127.0.0.1/callback (loopback with ephemeral port)
 - Requested Scopes: account:profile account:characters
 - Description: A lightweight desktop companion tool for personal/friends use that reads the user's own PoE2 characters (equipment, skills, and passive tree) to provide build improvement suggestions, resistance checks, and links to the official PoE2 trade site. No automation, no game memory reading, and strict rate-limit compliance.
-- User-Agent Format: OAuth <client_id>/0.2 (contact: {email})
+- User-Agent Format: OAuth <client_id>/{__version__} (contact: {email})
 - Contact Email: {email}
 
 Thank you very much for your time!

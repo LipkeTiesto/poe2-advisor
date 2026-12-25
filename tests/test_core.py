@@ -255,6 +255,7 @@ class TestManualImport(unittest.TestCase):
         self.assertEqual(b.level, 40)
         self.assertIn("FireResist", b.stats)
         self.assertEqual(b.skills[0].active[0].name, "Rolling Slam")
+        self.assertEqual(b.skills[0].active[0].level, 11)
         self.assertEqual(b.skills[0].supports[0].name, "Brutality")
 
     def test_save_load_roundtrip(self):
@@ -696,6 +697,321 @@ Upgrade boots.
             with self.assertRaises(llm.LLMError):
                 llm.chat(s, "sys", [{"role": "user", "content": "hi"}], retries=2)
             self.assertEqual(mp.call_count, 1)
+
+
+class TestAuditFixesAndNewCoverage(unittest.TestCase):
+    def test_cross_platform_clipboard_and_popup_import(self):
+        import importlib
+        import poe2advisor.clipboard as clip_mod
+        import poe2advisor.popup as popup_mod
+        importlib.reload(clip_mod)
+        importlib.reload(popup_mod)
+        self.assertEqual(clip_mod.get_cursor_pos(), (100, 100))
+        self.assertEqual(clip_mod.get_clipboard_text(), "")
+        self.assertFalse(clip_mod.set_clipboard_text("hi"))
+        popup_mod._make_no_activate(0)
+
+    def test_negative_mods_poe2_mods_and_weapon_properties(self):
+        ventor = items.parse_game_item("""Item Class: Rings
+Rarity: Unique
+Ventor's Gamble
+Gold Ring
+--------
++15% to Fire Resistance (implicit)
+--------
+-12% to Cold Resistance
++35 to maximum Life
+12% increased Skill Speed
+15% increased Attack and Cast Speed
+10% increased maximum Energy Shield
+Regenerate 18.5 Life per second
++120 to Accuracy Rating
++1% to Maximum Fire Resistance
+""")
+        st = items.extract_stats(ventor)
+        self.assertEqual(st["fire_res"], 15)
+        self.assertEqual(st["cold_res"], -12)
+        self.assertEqual(st["life"], 35)
+        self.assertEqual(st["speed"], 27)
+        self.assertEqual(st["es_inc"], 10)
+        self.assertEqual(st["sustain"], 1)
+        self.assertEqual(st["accuracy"], 120)
+        self.assertEqual(st["max_res"], 1)
+
+        sceptre = items.parse_game_item("""Item Class: Sceptres
+Rarity: Rare
+Spirit Stick
+Rattling Sceptre
+--------
+Spirit: 100
+--------
++2 to Level of all Minion Skills
+""")
+        self.assertEqual(items.extract_stats(sceptre)["spirit"], 100)
+
+        shield = items.parse_game_item("""Item Class: Shields
+Rarity: Rare
+Iron Wall
+Tower Shield
+--------
+Block chance: 28%
+Armour: 240
+--------
++40 to maximum Life
+""")
+        self.assertEqual(items.extract_stats(shield)["block_chance"], 28)
+
+        wep = items.parse_game_item("""Item Class: One Hand Maces
+Rarity: Rare
+Thunder Mace
+Spiked Club
+--------
+Physical Damage: 40-60
+Elemental Damage: 10-30
+Critical Hit Chance: 6.5%
+Attacks per Second: 1.5
+""")
+        wst = items.extract_stats(wep)
+        self.assertEqual(wst["weapon_pdps"], 75.0)
+        self.assertEqual(wst["weapon_edps"], 30.0)
+        self.assertEqual(wst["weapon_dps"], 105.0)
+        self.assertEqual(wst["weapon_crit"], 6.5)
+
+    def test_weapon_compare_dual_wield_and_resist_overcap_logic(self):
+        b = pob.Build(level=50, class_name="Warrior", stats={"Life": "1000", "FireResist": "75", "ColdResist": "60", "LightningResist": "75"})
+        w1 = items.parse_game_item("Item Class: One Hand Maces\nRarity: Rare\nWeak Mace\nSpiked Club\n--------\nPhysical Damage: 40-60\nAttacks per Second: 1.2\n")
+        w2 = items.parse_game_item("Item Class: One Hand Maces\nRarity: Rare\nWeaker Mace\nSpiked Club\n--------\nPhysical Damage: 20-30\nAttacks per Second: 1.0\n")
+        b.items["Weapon 1"] = w1
+        b.items["Weapon 2"] = w2
+        a = analysis.analyze(b)
+
+        strong = items.parse_game_item("Item Class: One Hand Maces\nRarity: Rare\nBig Mace\nSpiked Club\n--------\nPhysical Damage: 90-140\nAttacks per Second: 1.5\n")
+        c = compare.compare(strong, a)
+        self.assertEqual(c.slot, "Weapon 2")
+        self.assertEqual(c.verdict, "up")
+
+        # Dropping already-uncapped Cold res 60 -> 40 must NOT be marked as upgrade
+        b.items["Helmet"] = items.parse_game_item("Item Class: Helmets\nRarity: Rare\nOld Helm\nIron Helmet\n--------\n+20% to Cold Resistance\n+40 to maximum Life\n")
+        a2 = analysis.analyze(b)
+        new_helm = items.parse_game_item("Item Class: Helmets\nRarity: Rare\nNo Res Helm\nIron Helmet\n--------\n+100 to maximum Life\n")
+        self.assertEqual(compare.compare(new_helm, a2).verdict, "down")
+
+        # Overcapped Fire res allows dropping 15% Fire res without false downgrade
+        b_oc = pob.Build(
+            level=60,
+            class_name="Warrior",
+            stats={"Life": "1200", "FireResist": "75", "FireResistOverCap": "30", "ColdResist": "75", "LightningResist": "75"},
+        )
+        b_oc.items["Helmet"] = items.parse_game_item("Item Class: Helmets\nRarity: Rare\nOld\nIron Helmet\n--------\n+15% to Fire Resistance\n+30 to maximum Life\n")
+        a_oc = analysis.analyze(b_oc)
+        up_helm = items.parse_game_item("Item Class: Helmets\nRarity: Rare\nNew\nIron Helmet\n--------\n+110 to maximum Life\n")
+        self.assertEqual(compare.compare(up_helm, a_oc).verdict, "up")
+
+    def test_pob_and_oauth_2h_blocking_and_name_no_duplicate(self):
+        pob_2h = items.parse_pob_item("""Rarity: RARE
+Big Bonk
+Great Maul
+Physical Damage: 100-150
+Item Level: 60
+Implicits: 0
++50 to Strength""")
+        self.assertEqual(pob_2h.item_class, "Two Hand Maces")
+        b_pob = pob.Build(level=60, class_name="Warrior")
+        b_pob.items["Weapon 1"] = pob_2h
+        self.assertIn("Weapon 2", analysis.analyze(b_pob).blocked_slots)
+
+        ggg_2h = {
+            "character": {
+                "name": "Bonker",
+                "class": "Titan",
+                "level": 60,
+                "equipment": [{
+                    "inventoryId": "Weapon",
+                    "frameType": 2,
+                    "name": "Big Bonk",
+                    "typeLine": "Great Maul",
+                    "baseType": "Great Maul",
+                    "ilvl": 60,
+                    "properties": [{"name": "Two Handed Mace", "values": []}],
+                    "explicitMods": ["+50 to Strength"],
+                }],
+                "skills": [],
+                "passives": {"hashes": []},
+            }
+        }
+        b_ggg = oauth.parse_ggg_character(ggg_2h)
+        self.assertEqual(b_ggg.name, "Bonker")
+        self.assertEqual(b_ggg.class_name, "Titan")
+        self.assertEqual(b_ggg.ascendancy, "")
+        a_ggg = analysis.analyze(b_ggg)
+        self.assertIn("Weapon 2", a_ggg.blocked_slots)
+        ctx = prompts.build_context(a_ggg, 10, "exalted", "Standard")
+        self.assertIn("Bonker — level 60 Titan", ctx)
+        self.assertNotIn("Titan (Titan)", ctx)
+
+    def test_secret_masking_save_preserve_clear_and_legacy_plaintext(self):
+        import json
+        import os
+
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            cfg_p = tdp / "config.json"
+            cfg_p.write_text(json.dumps({"provider": "gemini", "api_keys": {"gemini": "AIzaSecret123456"}}), encoding="utf-8")
+            with mock.patch.object(config, "_path", return_value=cfg_p), \
+                 mock.patch.object(config, "manual_profile_path", return_value=tdp / "m.json"), \
+                 mock.patch.object(config, "goals_path", return_value=tdp / "g.json"):
+                loaded = config.load()
+                self.assertEqual(loaded.api_keys["gemini"], "AIzaSecret123456")
+
+                config.save(loaded)
+                self.assertEqual(loaded.api_keys["gemini"], "AIzaSecret123456")
+                if os.name != "nt":
+                    self.assertEqual(cfg_p.stat().st_mode & 0o777, 0o600)
+
+                br = app_api.Bridge(loaded)
+                ser = br._serialize_settings()
+                self.assertNotIn("api_keys", ser)
+                self.assertTrue(ser["api_keys_configured"]["gemini"])
+                self.assertNotIn("AIzaSecret123456", ser["api_keys_masked"]["gemini"])
+                self.assertEqual(ser["version"], "0.3.0")
+
+                # Blank string preserves existing key
+                br.save_settings({"api_keys": {"gemini": ""}})
+                self.assertEqual(br._s.api_keys["gemini"], "AIzaSecret123456")
+
+                # Explicit None removes key
+                br.save_settings({"api_keys": {"gemini": None}})
+                self.assertNotIn("gemini", br._s.api_keys)
+
+                # apply_client_character does not duplicate class into ascendancy
+                br.apply_client_character("Hero", "Titan", 50)
+                self.assertEqual(br._manual.class_name, "Titan")
+                self.assertEqual(br._manual.ascendancy, "")
+
+    def test_bridge_concurrency_guard_goal_trade_clipboard_and_screenshot_resize(self):
+        import io
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            with mock.patch.object(config, "_path", return_value=tdp / "c.json"), \
+                 mock.patch.object(config, "manual_profile_path", return_value=tdp / "m.json"), \
+                 mock.patch.object(config, "goals_path", return_value=tdp / "g.json"):
+                s = config.Settings(provider="gemini", api_keys={"gemini": "k"})
+                br = app_api.Bridge(s)
+                br._analysis = _sample_analysis_no_tree()
+                br._build = br._analysis.build
+
+                br._busy_ai = True
+                self.assertFalse(br.send_chat("hi")["ok"])
+                self.assertFalse(br.run_analysis()["ok"])
+                br._busy_ai = False
+
+                with mock.patch.object(trade, "run_search", side_effect=lambda ts, *a, **kw: ts):
+                    res = br.open_goal_trade("Boots")
+                    self.assertTrue(res["ok"])
+                    self.assertTrue(any(r["slot"] == "Boots" for r in res["trade"]))
+
+                self.assertIn("text", br.get_clipboard_text())
+
+                # Oversized screenshot gets resized down to <= 1600px
+                img = Image.new("RGB", (2000, 1000), color=(40, 80, 120))
+                buf = io.BytesIO()
+                img.save(buf, format="PNG")
+                data_url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+                captured = {}
+
+                def fake_extract(_s, b64_arg, mime_arg):
+                    raw = base64.b64decode(b64_arg)
+                    out_im = Image.open(io.BytesIO(raw))
+                    captured["size"] = out_im.size
+                    captured["mime"] = mime_arg
+                    return {"level": 51, "stats": {}, "skills": []}
+
+                with mock.patch.object(manual, "extract_from_screenshot", side_effect=fake_extract):
+                    sr = br.import_screenshot_data_url(data_url)
+                    self.assertTrue(sr["ok"])
+                    self.assertLessEqual(max(captured["size"]), 1600)
+                    self.assertEqual(captured["mime"], "image/png")
+
+    def test_tree_trade_oauth_refresh_and_unfenced_json_fallback(self):
+        import json
+        from poe2advisor import tree as tree_mod
+
+        tree_data = {
+            "nodes": {
+                "1": {"name": "Start", "classStartIndex": 0, "connections": [{"id": 2}]},
+                "2": {"name": "Small Str", "stats": ["+10 to Strength"], "connections": [{"id": 3}]},
+                "3": {"name": "Big Notable", "isNotable": True, "stats": ["+20% Damage"], "connections": [{"id": 4}]},
+                "4": {"name": "Far Keystone", "isKeystone": True, "stats": ["Special"], "connections": []},
+            }
+        }
+        t = tree_mod.Tree(tree_data)
+        desc = t.describe([2, 3])
+        self.assertEqual(desc["small"], 1)
+        self.assertEqual([n.name for n in desc["notable"]], ["Big Notable"])
+        nearby = t.nearby_unallocated([2], max_dist=3)
+        self.assertEqual([(d, n.name) for d, n in nearby], [(1, "Big Notable"), (2, "Far Keystone")])
+
+        # Trade helpers, level scaling, corrupt cache recovery, and run_search
+        self.assertEqual(trade._norm("+#% to Fire Resistance"), "#% to fire resistance")
+        ts_empty = trade.TradeSearch("Boots", "armour.boots", [], total=0)
+        self.assertEqual(ts_empty.price_text, "—")
+        ts_priced = trade.TradeSearch("Boots", "armour.boots", [], total=3, prices=[(2, "exalted"), (6, "exalted"), (10, "exalted")])
+        self.assertEqual(ts_priced.price_text, "2–6 exalted")
+
+        b_hi = pob.Build(level=82, class_name="Ranger", stats={"Life": "2000", "FireResist": "75", "ColdResist": "75", "LightningResist": "75"})
+        a_hi = analysis.analyze(b_hi)
+        boots_q = trade.slot_search(a_hi, "Boots")
+        self.assertIsNotNone(boots_q)
+        self.assertTrue(any(lbl == "move_speed" and mn == 30 for _sid, lbl, mn in boots_q.stats))
+
+        with tempfile.TemporaryDirectory() as td:
+            cache_d = Path(td)
+            (cache_d / "trade_stats.json").write_text("{corrupt", encoding="utf-8")
+            fake_stats = {"result": [{"id": "pseudo", "entries": [{"id": "pseudo.life", "text": "+# total maximum Life"}]}]}
+            resp = mock.MagicMock(status_code=200)
+            resp.json.return_value = fake_stats
+            with mock.patch.object(trade, "cache_dir", return_value=cache_d), \
+                 mock.patch.object(trade, "_stats_cache", None), \
+                 mock.patch("requests.get", return_value=resp):
+                found = trade.find_stat_id("+# total maximum Life")
+                self.assertEqual(found[0], "pseudo.life")
+
+        ts_run = trade.TradeSearch("Helmet", "armour.helmet", [("pseudo.life", "life", 50)], prices=[(99, "divine")], error="old")
+        r_search = mock.MagicMock(status_code=200)
+        r_search.json.return_value = {"id": "abc123", "total": 1, "result": ["id1"]}
+        r_fetch = mock.MagicMock(status_code=200)
+        r_fetch.json.return_value = {"result": [{"listing": {"price": {"amount": 5, "currency": "exalted"}}}]}
+        with mock.patch.object(trade, "_request", side_effect=[r_search, r_fetch]):
+            trade.run_search(ts_run, "Standard", 50, 10, "exalted")
+        self.assertEqual(ts_run.error, "")
+        self.assertEqual(ts_run.prices, [(5.0, "exalted")])
+        self.assertIn("abc123", ts_run.url)
+
+        # OAuth ensure_token refresh
+        with tempfile.TemporaryDirectory() as td:
+            cfg_p = Path(td) / "config.json"
+            s = config.Settings(
+                oauth_client_id="cid",
+                oauth_access_token="old",
+                oauth_refresh_token="rtok",
+                oauth_token_expiry=0.0,
+            )
+            r_tok = mock.MagicMock(status_code=200)
+            r_tok.json.return_value = {"access_token": "newtok", "refresh_token": "newrtok", "expires_in": 3600}
+            with mock.patch.object(config, "_path", return_value=cfg_p), \
+                 mock.patch("requests.post", return_value=r_tok):
+                self.assertEqual(oauth.ensure_token(s), "newtok")
+                self.assertEqual(s.oauth_refresh_token, "newrtok")
+
+        # Unfenced trailing JSON fallback
+        raw_nf = 'Some advice.\n{"goals": [{"priority": 1, "title": "Upgrade"}], "trade": []}'
+        md_nf, tr_nf, g_nf = prompts.extract_structured_json(raw_nf)
+        self.assertEqual(md_nf, "Some advice.")
+        self.assertEqual(tr_nf, [])
+        self.assertEqual(len(g_nf), 1)
+        self.assertEqual(g_nf[0]["title"], "Upgrade")
 
 
 if __name__ == "__main__":

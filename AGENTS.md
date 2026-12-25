@@ -28,6 +28,8 @@ Instructions for AI coding agents and contributors working in this repository.
 
 ## Release & Version Bump Checklist
 
+> **Mandatory Release Rule:** The in-app updater queries GitHub's `/releases/latest` endpoint and compares `tag_name` against `__version__`. Simply merging a PR into `main` does **not** make the update visible to installed apps. **Every user-facing update (feature, bug fix, or UI change) MUST include a version bump, git tag, and published GitHub Release**, unless the user explicitly asks to batch changes or skip releasing.
+
 When bumping the app version (e.g., `X.Y.Z`), update all of these files together:
 
 1. `poe2advisor/__init__.py` — `__version__ = "X.Y.Z"`
@@ -38,7 +40,7 @@ When bumping the app version (e.g., `X.Y.Z`), update all of these files together
 6. `tests/test_ui_e2e.py` — `#app-ver` assertion and mock update `current` fields
 7. `ROADMAP.md` — update **Current release**, check off shipped items, move milestone to **Completed Milestones**
 
-Note: pushing tag `vX.Y.Z` triggers `.github/workflows/release.yml`, which builds `PoE2Advisor-Setup-vX.Y.Z.exe`, generates `SHA256SUMS.txt`, and publishes the GitHub Release.
+After committing on `main`, create and push the release tag (`git tag vX.Y.Z && git push origin main vX.Y.Z`). Pushing `vX.Y.Z` triggers `.github/workflows/release.yml`, which builds `PoE2Advisor-Setup-vX.Y.Z.exe`, generates `SHA256SUMS.txt`, and publishes the GitHub Release. Confirm both `CI` and `Release` workflows succeed and `/releases/latest` serves `vX.Y.Z`.
 
 ## Verification Commands
 

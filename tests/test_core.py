@@ -879,7 +879,7 @@ Implicits: 0
                 self.assertNotIn("api_keys", ser)
                 self.assertTrue(ser["api_keys_configured"]["gemini"])
                 self.assertNotIn("AIzaSecret123456", ser["api_keys_masked"]["gemini"])
-                self.assertEqual(ser["version"], "0.5.2")
+                self.assertEqual(ser["version"], "0.5.3")
 
                 # Blank string preserves existing key
                 br.save_settings({"api_keys": {"gemini": ""}})

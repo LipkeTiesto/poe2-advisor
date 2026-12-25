@@ -1,8 +1,8 @@
 # PoE2 Advisor Roadmap
 
-**Current release:** `v0.5.2` (2026-12-25)  
+**Current release:** `v0.5.3` (2026-12-25)  
 **Platform:** Windows 10/11 desktop companion (Python 3.12 + WebView2 / `pywebview`, Inno Setup installer)  
-**CI & Tests:** 53 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
+**CI & Tests:** 57 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
 
 > **How to maintain this file**
 > - Update `ROADMAP.md` in **every** feature PR or release commit.
@@ -40,8 +40,6 @@ Focus: accurate endgame valuation and deeper build/gear analysis for Path of Exi
   - In `poe2advisor/app_api.py:send_chat()`, prepend a compact diff summary when character level, stats, or equipped slots change mid-conversation so AI advice stays current.
 - [ ] **Unmet requirements vs. verdict**
   - `compare()` can return `up` and `explain.py` can say "equip right now" while a note on the same item says the level/attribute requirement is not met. Unmet requirements should change the verdict or the advice.
-- [x] **Graphite UI**
-  - New design system in `poe2advisor/web/style.css` (tokens in `:root`, bundled Inter font), redesigned Overview and Compare, same palette in `poe2advisor/popup.py`, localized slot names, resistances after the swap.
 - [ ] **Upgrade GitHub Actions off Node.js 20**
   - Bump `actions/checkout`, `actions/setup-python`, `actions/setup-node`, and `actions/upload-artifact` in `.github/workflows/ci.yml` and `.github/workflows/release.yml` to resolve the Node 20 deprecation warning.
 
@@ -84,6 +82,13 @@ Focus: long-term maintainability, user diagnostics, and trusted Windows distribu
 ---
 
 ## Completed Milestones
+
+### `v0.5.3` (2026-12-25)
+
+Graphite UI redesign release (PR #7) and mandatory release workflow documentation.
+
+- [x] **Graphite UI** — New design system in `poe2advisor/web/style.css` (tokens in `:root`, bundled `Inter.woff2` font), redesigned Overview and Compare views, matching palette in `poe2advisor/popup.py`, localized slot names, resistances-after-swap preview, and updated screenshots.
+- [x] **Mandatory release rule** — Updated `AGENTS.md` to require a version bump, git tag, and published GitHub Release on every user-facing update so the in-app updater detects new builds.
 
 ### `v0.5.2` (2026-12-25)
 

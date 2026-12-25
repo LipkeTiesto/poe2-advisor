@@ -706,10 +706,16 @@ class TestAuditFixesAndNewCoverage(unittest.TestCase):
         import poe2advisor.popup as popup_mod
         importlib.reload(clip_mod)
         importlib.reload(popup_mod)
-        self.assertEqual(clip_mod.get_cursor_pos(), (100, 100))
-        self.assertEqual(clip_mod.get_clipboard_text(), "")
-        self.assertFalse(clip_mod.set_clipboard_text("hi"))
-        popup_mod._make_no_activate(0)
+        pos = clip_mod.get_cursor_pos()
+        self.assertIsInstance(pos, tuple)
+        self.assertEqual(len(pos), 2)
+        with mock.patch.object(clip_mod, "user32", None), \
+             mock.patch.object(clip_mod, "kernel32", None), \
+             mock.patch.object(popup_mod, "_user32", None):
+            self.assertEqual(clip_mod.get_cursor_pos(), (100, 100))
+            self.assertEqual(clip_mod.get_clipboard_text(), "")
+            self.assertFalse(clip_mod.set_clipboard_text("hi"))
+            popup_mod._make_no_activate(0)
 
     def test_negative_mods_poe2_mods_and_weapon_properties(self):
         ventor = items.parse_game_item("""Item Class: Rings

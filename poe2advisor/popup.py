@@ -105,7 +105,7 @@ class CompareToast:
         if self._started:
             self._q.put(("quit", None))
 
-    def show_message(self, title: str, subtitle: str, color: str = "#34d399", duration_ms: int = 3000) -> None:
+    def show_message(self, title: str, subtitle: str, color: str = "#5b9a62", duration_ms: int = 3000) -> None:
         if not self._started:
             self.start()
         self._q.put(("toast", {
@@ -114,7 +114,7 @@ class CompareToast:
             "verdict": subtitle,
             "verdict_color": color,
             "price_line": "",
-            "price_color": "#d9b468",
+            "price_color": "#e6c656",
             "rows": [],
             "duration_ms": duration_ms,
         }))
@@ -141,7 +141,7 @@ class CompareToast:
             "verdict": verdict,
             "verdict_color": verdict_color,
             "price_line": price_line or "",
-            "price_color": "#d9b468",
+            "price_color": "#e6c656",
             "what_it_is": what_it_is or "",
             "where_to_use": where_to_use or "",
             "notes": list(notes or [])[:2],
@@ -149,7 +149,7 @@ class CompareToast:
             "duration_ms": duration_ms,
         }))
 
-    def update_price(self, token: int, price_line: str, color: str = "#d9b468") -> None:
+    def update_price(self, token: int, price_line: str, color: str = "#e6c656") -> None:
         if not self._started:
             return
         self._q.put(("price", {
@@ -165,9 +165,9 @@ class CompareToast:
         root.withdraw()
         root.overrideredirect(True)
         root.attributes("-topmost", True)
-        root.configure(bg="#262b36")
+        root.configure(bg="#48484d")
 
-        frame = tk.Frame(root, bg="#14171d", padx=12, pady=10)
+        frame = tk.Frame(root, bg="#1b1b1e", padx=12, pady=10)
         frame.pack(fill="both", expand=True, padx=1, pady=1)
 
         hide_job = {"id": None}
@@ -191,52 +191,52 @@ class CompareToast:
             current["token"] = int(payload.get("token") or 0)
             current["payload"] = dict(payload)
 
-            lbl_t = tk.Label(frame, text=payload["title"], bg="#14171d", fg="#edf0f5",
+            lbl_t = tk.Label(frame, text=payload["title"], bg="#1b1b1e", fg="#eeeeee",
                              font=("Segoe UI", 9, "bold"), anchor="w", justify="left", wraplength=360)
             lbl_t.pack(fill="x")
             lbl_t.bind("<Button-1>", hide)
 
-            lbl_v = tk.Label(frame, text=payload["verdict"], bg="#14171d", fg=payload["verdict_color"],
+            lbl_v = tk.Label(frame, text=payload["verdict"], bg="#1b1b1e", fg=payload["verdict_color"],
                              font=("Segoe UI", 10, "bold"), anchor="w", justify="left", pady=2, wraplength=360)
             lbl_v.pack(fill="x")
             lbl_v.bind("<Button-1>", hide)
 
             price_line = payload.get("price_line")
             if price_line:
-                lbl_p = tk.Label(frame, text=price_line, bg="#14171d", fg=payload.get("price_color", "#d9b468"),
+                lbl_p = tk.Label(frame, text=price_line, bg="#1b1b1e", fg=payload.get("price_color", "#e6c656"),
                                  font=("Segoe UI", 8, "bold"), anchor="w", justify="left", pady=1, wraplength=360)
                 lbl_p.pack(fill="x")
                 lbl_p.bind("<Button-1>", hide)
 
             what = payload.get("what_it_is")
             if what:
-                lbl_w = tk.Label(frame, text=what, bg="#14171d", fg="#cfd5e2",
+                lbl_w = tk.Label(frame, text=what, bg="#1b1b1e", fg="#aaaaaa",
                                  font=("Segoe UI", 8), anchor="w", justify="left", pady=1, wraplength=360)
                 lbl_w.pack(fill="x")
                 lbl_w.bind("<Button-1>", hide)
 
             where = payload.get("where_to_use")
             if where:
-                lbl_u = tk.Label(frame, text=where, bg="#14171d", fg="#d9b468",
+                lbl_u = tk.Label(frame, text=where, bg="#1b1b1e", fg="#eeeeee",
                                  font=("Segoe UI", 8, "bold"), anchor="w", justify="left", pady=2, wraplength=360)
                 lbl_u.pack(fill="x")
                 lbl_u.bind("<Button-1>", hide)
 
             for note in (payload.get("notes") or [])[:2]:
-                lbl_n = tk.Label(frame, text=f"⚠ {note}", bg="#14171d", fg="#fbbf24",
+                lbl_n = tk.Label(frame, text=f"⚠ {note}", bg="#1b1b1e", fg="#d4a72c",
                                  font=("Segoe UI", 8), anchor="w", justify="left", pady=1, wraplength=360)
                 lbl_n.pack(fill="x")
                 lbl_n.bind("<Button-1>", hide)
 
             rows = payload.get("rows") or []
             if rows:
-                tbl = tk.Frame(frame, bg="#14171d", pady=2)
+                tbl = tk.Frame(frame, bg="#1b1b1e", pady=2)
                 tbl.pack(fill="x")
                 for i, (stat, delta, col) in enumerate(rows[:10]):
-                    s_lbl = tk.Label(tbl, text=stat, bg="#14171d", fg="#8b93a5",
+                    s_lbl = tk.Label(tbl, text=stat, bg="#1b1b1e", fg="#aaaaaa",
                                      font=("Segoe UI", 8), anchor="w")
                     s_lbl.grid(row=i, column=0, sticky="w", padx=(0, 14))
-                    d_lbl = tk.Label(tbl, text=delta, bg="#14171d", fg=col,
+                    d_lbl = tk.Label(tbl, text=delta, bg="#1b1b1e", fg=col,
                                      font=("Segoe UI", 8, "bold"), anchor="e")
                     d_lbl.grid(row=i, column=1, sticky="e")
                     s_lbl.bind("<Button-1>", hide)
@@ -285,7 +285,7 @@ class CompareToast:
                         ):
                             updated = dict(current["payload"])
                             updated["price_line"] = payload.get("price_line", "")
-                            updated["price_color"] = payload.get("color", "#d9b468")
+                            updated["price_color"] = payload.get("color", "#e6c656")
                             updated["duration_ms"] = 7000
                             render(updated, keep_pos=True)
             except queue.Empty:

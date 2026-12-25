@@ -2353,5 +2353,42 @@ class TestV052ReliabilityAndUX(unittest.TestCase):
             fake_u32.SetForegroundWindow.assert_called_once_with(999)
 
 
+class TestResAfterAndPool(unittest.TestCase):
+    def _analysis(self, **stats):
+        b = pob.Build(level=68, stats={"Life": 560, "EnergyShield": 90, "FireResist": 75, "ColdResist": 54,
+                                       "LightningResist": 75, "ChaosResist": -15, **stats})
+        return analysis.analyze(b)
+
+    def _cmp(self, *diff):
+        return compare.Comparison(new=items.Item(), diff=[(k, 0, 0, d) for k, d in diff])
+
+    def test_res_after_caps_and_skips_unchanged(self):
+        c = self._cmp(("cold_res", 34), ("fire_res", 0), ("chaos_res", 10), ("life", 50))
+        self.assertEqual(compare.res_after(c, self._analysis()), {"cold_res": 75, "chaos_res": -5})
+        self.assertEqual(compare.res_after(c, None), {})
+
+    def test_res_after_uses_overcap_and_raised_cap(self):
+        a = self._analysis(FireResistOverCap=20, LightningResist=78)
+        c = self._cmp(("fire_res", -25), ("lightning_res", 10))
+        self.assertEqual(compare.res_after(c, a), {"fire_res": 70, "lightning_res": 78})
+
+    def test_pool_target_matches_low_pool_issue(self):
+        a = self._analysis()
+        self.assertEqual((a.pool, a.pool_target), (650, 914))
+        self.assertIn("low_pool", [i.key for i in a.issues])
+
+    def test_popup_shows_localized_slot(self):
+        text = "Item Class: Helmets\nRarity: Rare\nGrim Crown\nIron Greathelm\n--------\nItem Level: 70\n--------\n+48 to maximum Life"
+        with tempfile.TemporaryDirectory() as td, \
+             mock.patch.object(config, "_path", return_value=Path(td) / "c.json"), \
+             mock.patch.object(config, "manual_profile_path", return_value=Path(td) / "m.json"):
+            for lang, slot in (("en", "Helmet"), ("uk", "Шолом")):
+                br = app_api.Bridge(config.Settings(language=lang, watch_clipboard=True, show_popup=True, auto_price_check=False))
+                br._analysis = self._analysis()
+                br._toast = mock.Mock()
+                br._on_clipboard_change(text)
+                self.assertEqual(br._toast.show_comparison.call_args.args[1], slot)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -218,6 +218,12 @@ class TestWebUIE2E(unittest.TestCase):
                         page.click("#btn-save-meta")
                         page.wait_for_function("document.querySelector('#badge-title').textContent.includes('AltHero')")
 
+                        # Overview shows the main finding, resistances and gear
+                        page.click(".nav-item[data-view='overview']")
+                        self.assertTrue(page.locator("#view-overview .headline").inner_text().strip())
+                        self.assertEqual(page.locator("#view-overview .res-track").count(), 4)
+                        self.assertEqual(page.locator("#badge-avatar").inner_text(), "AH")
+
                         # Switch back to default profile -> stats/goals isolated
                         page.select_option("#profile-select", "default")
                         page.wait_for_function("!document.querySelector('#badge-title').textContent.includes('AltHero')")
@@ -277,7 +283,7 @@ class TestWebUIE2E(unittest.TestCase):
                         }):
                             page.locator("#goals-list [data-trade-slot]").first.click()
                             page.wait_for_selector("#view-trade.active .trade-row.highlight")
-                        self.assertIn("Boots", page.locator("#view-trade .trade-row.highlight").inner_text())
+                        self.assertIn("Черевики", page.locator("#view-trade .trade-row.highlight").inner_text())
 
                         # 8. Compare Price Check & Ask AI enabled on noslot Jewel/Gem + .explain-card rendering
                         page.click(".nav-item[data-view='compare']")
@@ -345,7 +351,7 @@ class TestWebUIE2E(unittest.TestCase):
                         # Stage 1 checks: auto_price_check loading, Equip button visibility, streaming compare AI, AI stop, topbar persistence
                         self.assertTrue(page.locator(".price-card").is_visible())
                         self.assertFalse(page.locator("#btn-cmp-equip").is_hidden())
-                        self.assertIn("Weapon 1", page.locator("#btn-cmp-equip").inner_text())
+                        self.assertIn("Зброя 1", page.locator("#btn-cmp-equip").inner_text())
 
                         # Stale price_check_done with mismatched compare_seq must be ignored
                         emit("price_check_done", {
@@ -378,10 +384,10 @@ class TestWebUIE2E(unittest.TestCase):
                         # Compare AI streaming cursor + Stop button
                         emit("compare_ai_chunk", {"text": "Comparing **Agnar** vs rare…"})
                         self.assertTrue(page.locator("#btn-cmp-ai-stop").is_visible())
-                        self.assertGreaterEqual(page.locator("#compare-body .streaming-cursor").count(), 1)
+                        self.assertGreaterEqual(page.locator("#compare-ai .streaming-cursor").count(), 1)
                         emit("compare_ai_done", {"markdown": "Keep Agnar."})
                         self.assertTrue(page.locator("#btn-cmp-ai-stop").is_hidden())
-                        self.assertIn("Keep Agnar.", page.locator("#compare-body").inner_text())
+                        self.assertIn("Keep Agnar.", page.locator("#compare-ai").inner_text())
 
                         # Equip button hidden for noslot/blocked
                         emit("clipboard_compare", {
@@ -417,7 +423,11 @@ class TestWebUIE2E(unittest.TestCase):
                         self.assertTrue(page.locator("#btn-ai-stop").is_hidden())
 
                         # 9. Layout at 960x640 has zero horizontal overflow
-                        page.set_viewport_size({"width": 960, "height": 640})
+                        emit("leagues", {"leagues": ["Conquerors of Wraeclast"], "selected": "Conquerors of Wraeclast"})
+                        for width, height in ((1240, 840), (960, 640)):
+                            page.set_viewport_size({"width": width, "height": height})
+                            box = page.locator("#btn-analyze").bounding_box()
+                            self.assertLessEqual(box["x"] + box["width"], width, "Analyze button is cut off")
                         for view in ("overview", "goals", "import", "ai", "trade", "compare"):
                             page.click(f".nav-item[data-view='{view}']")
                             overflow = page.evaluate(

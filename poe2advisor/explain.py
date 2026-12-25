@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 
+from . import i18n
 from .items import (
     ALL_WEAPON_CLASSES,
     AUGMENT_CLASSES,
@@ -18,41 +19,41 @@ from .items import (
 )
 
 _BADGE_COLORS = {
-    "uncut_gem": "#4fd1c5",
-    "skill_gem": "#4fd1c5",
-    "support_gem": "#60a5fa",
-    "augment": "#c084fc",
-    "omen": "#f472b6",
-    "currency": "#d9b468",
-    "jewel": "#a78bfa",
-    "waystone": "#fb923c",
-    "tablet": "#fbbf24",
-    "trial": "#f59e0b",
-    "fragment": "#e879f9",
-    "flask": "#34d399",
-    "charm": "#2dd4bf",
-    "weapon": "#e08b47",
-    "gear": "#8b93a5",
-    "other": "#8b93a5",
+    "uncut_gem": "#4db6ac",
+    "skill_gem": "#4db6ac",
+    "support_gem": "#4db6ac",
+    "augment": "#b8a77f",
+    "omen": "#b8a77f",
+    "currency": "#b8a77f",
+    "jewel": "#8f93f0",
+    "waystone": "#aaaaaa",
+    "tablet": "#aaaaaa",
+    "trial": "#b8a77f",
+    "fragment": "#b8a77f",
+    "flask": "#aaaaaa",
+    "charm": "#aaaaaa",
+    "weapon": "#aaaaaa",
+    "gear": "#aaaaaa",
+    "other": "#aaaaaa",
 }
 
 _BADGES = {
-    "uncut_gem": ("💎 Необроблений гем", "💎 Uncut Gem"),
-    "skill_gem": ("💎 Гем вміння", "💎 Skill Gem"),
-    "support_gem": ("🔷 Гем підтримки", "🔷 Support Gem"),
-    "augment": ("🔮 Аугмент / Руна", "🔮 Augment / Rune"),
-    "omen": ("🕯 Омен (Ритуал)", "🕯 Omen (Ritual)"),
-    "currency": ("💰 Валюта / Крафт", "💰 Currency / Craft"),
-    "jewel": ("💠 Самоцвіт (Jewel)", "💠 Jewel"),
-    "waystone": ("🗺 Waystone (Карта)", "🗺 Waystone (Map)"),
-    "tablet": ("📜 Табличка Атласу", "📜 Atlas Tablet"),
-    "trial": ("⚖ Випробування", "⚖ Trial Key / Relic"),
-    "fragment": ("🗝 Фрагмент / Бос", "🗝 Fragment / Boss"),
-    "flask": ("🧪 Флакон", "🧪 Flask"),
-    "charm": ("🧿 Шарм (Charm)", "🧿 Charm"),
-    "weapon": ("⚔ Зброя", "⚔ Weapon"),
-    "gear": ("🛡 Екіпіровка", "🛡 Gear"),
-    "other": ("ℹ Предмет", "ℹ Item"),
+    "uncut_gem": ("Необроблений гем", "Uncut Gem"),
+    "skill_gem": ("Гем вміння", "Skill Gem"),
+    "support_gem": ("Гем підтримки", "Support Gem"),
+    "augment": ("Аугмент / Руна", "Augment / Rune"),
+    "omen": ("Омен (Ритуал)", "Omen (Ritual)"),
+    "currency": ("Валюта / Крафт", "Currency / Craft"),
+    "jewel": ("Самоцвіт (Jewel)", "Jewel"),
+    "waystone": ("Waystone (Карта)", "Waystone (Map)"),
+    "tablet": ("Табличка Атласу", "Atlas Tablet"),
+    "trial": ("Випробування", "Trial Key / Relic"),
+    "fragment": ("Фрагмент / Бос", "Fragment / Boss"),
+    "flask": ("Флакон", "Flask"),
+    "charm": ("Шарм (Charm)", "Charm"),
+    "weapon": ("Зброя", "Weapon"),
+    "gear": ("Екіпіровка", "Gear"),
+    "other": ("Предмет", "Item"),
 }
 
 # Canonical substring -> (uk description, en description, use_hint_tag)
@@ -855,6 +856,7 @@ def _explain_trial(item: Item, lang: str) -> tuple[str, str, list[str]]:
 def _explain_gear_or_weapon(item: Item, analysis, comp, lang: str) -> tuple[str, str, list[str]]:
     cls = item.item_class or infer_item_class(item)
     slot = getattr(comp, "slot", "") if comp else ""
+    slot_uk = i18n.SLOTS_UK.get(slot, slot)
     verdict = getattr(comp, "verdict", "") if comp else ""
     tips: list[str] = []
 
@@ -892,7 +894,7 @@ def _explain_gear_or_weapon(item: Item, analysis, comp, lang: str) -> tuple[str,
     if verdict == "nobuild":
         where = _t(lang, "Імпортуй персонажа, щоб порівняти з поточним слотом.", "Import a character to compare against your equipped slot.")
     elif verdict == "blocked":
-        where = _t(lang, f"Слот {slot} зараз заблоковано — екіпірувати не можна ({comp.blocked_reason}).",
+        where = _t(lang, f"Слот «{slot_uk}» зараз заблоковано — екіпірувати не можна ({comp.blocked_reason}).",
                    f"Slot {slot} is currently blocked ({comp.blocked_reason}).")
     elif verdict == "mismatch":
         nc, cc = comp.mismatch_classes if comp and comp.mismatch_classes else (cls, "?")
@@ -902,17 +904,17 @@ def _explain_gear_or_weapon(item: Item, analysis, comp, lang: str) -> tuple[str,
         where = _t(lang, "Унік має особливі ефекти, які не видно в простих цифрах — натисни «Спитати AI» перед заміною!",
                    "This Unique has special mechanics beyond raw numbers — click Ask AI before swapping!")
     elif verdict == "up":
-        where = _t(lang, f"Можна вдягати в слот {slot} прямо зараз — виглядає краще за поточне!",
+        where = _t(lang, f"Можна вдягати в слот «{slot_uk}» прямо зараз — виглядає краще за поточне!",
                    f"Equip in {slot} — looks like a real upgrade over your current item!")
     elif verdict == "side":
-        where = _t(lang, f"Схоже по силі на {slot}. Порівняй резисти, шкоду і вимоги або натисни «Спитати AI».",
+        where = _t(lang, f"Схоже по силі на річ у слоті «{slot_uk}». Порівняй резисти, шкоду і вимоги або натисни «Спитати AI».",
                    f"Roughly equal to your {slot}. Check resists, DPS, and requirements or Ask AI.")
     elif verdict == "down":
         if item.rarity == "Normal" and item.item_level >= 50:
             where = _t(lang, "Порожня біла база високого ilvl — годиться під крафт (Transmute/Alchemy/Essence) або продаж.",
                        "High-ilvl Normal crafting base — consider crafting (Transmute/Alchemy/Essence) or sell.")
         else:
-            where = _t(lang, f"Гірше за твоє в {slot} — краще продати, розібрати на Salvage або Disenchant.",
+            where = _t(lang, f"Гірше за річ у слоті «{slot_uk}» — краще продати, розібрати на Salvage або Disenchant.",
                        f"Worse than your {slot} — vendor, salvage, or disenchant it.")
     else:
         where = _t(lang, "Натисни «Спитати AI» або оціни ціну на трейді.", "Click Ask AI or check its trade price.")
@@ -924,7 +926,7 @@ def explain_item(item: Item, analysis, comp=None, lang: str = "uk") -> dict:
     cat = classify_item(item)
     b_uk, b_en = _BADGES.get(cat, _BADGES["other"])
     badge = _t(lang, b_uk, b_en)
-    color = _BADGE_COLORS.get(cat, "#8b93a5")
+    color = _BADGE_COLORS.get(cat, "#aaaaaa")
 
     if cat == "uncut_gem":
         what, where, tips = _explain_uncut_gem(item, analysis, lang)

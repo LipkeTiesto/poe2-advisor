@@ -95,14 +95,14 @@ def authorize(settings, timeout: int = 180) -> dict:
 
             ok = "code" in result
             msg = "Authorization successful! You can close this tab." if ok else f"Authorization failed: {result.get('error', '')}"
-            color = "#34d399" if ok else "#f87171"
+            color = "#5b9a62" if ok else "#e06a6c"
             body = (
                 "<!doctype html><html><head><meta charset='utf-8'><title>PoE2 Advisor</title></head>"
-                "<body style='background:#0d0f12;color:#edf0f5;font-family:Segoe UI,sans-serif;"
+                "<body style='background:#141416;color:#eeeeee;font-family:Segoe UI,sans-serif;"
                 "display:flex;align-items:center;justify-content:center;height:100vh;margin:0'>"
-                f"<div style='background:#14171d;border:1px solid #262b36;border-radius:12px;padding:28px 36px;text-align:center'>"
+                f"<div style='background:#1b1b1e;border:1px solid #2c2c31;border-radius:8px;padding:28px 36px;text-align:center'>"
                 f"<h2 style='margin:0 0 8px;color:{color}'>PoE2 Advisor</h2>"
-                f"<p style='margin:0;color:#8b93a5'>{html.escape(msg)}</p></div></body></html>"
+                f"<p style='margin:0;color:#aaaaaa'>{html.escape(msg)}</p></div></body></html>"
             ).encode("utf-8")
             self.send_response(200 if ok else 400)
             self.send_header("Content-Type", "text/html; charset=utf-8")

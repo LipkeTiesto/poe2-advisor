@@ -1,4 +1,4 @@
-"""Automated tests for PoE2 Advisor v0.4 core modules, combo import, OAuth, LLM vision/streaming, and Bridge."""
+"""Automated tests for PoE2 Advisor core modules, combo import, OAuth, LLM vision/streaming, explainer, updater, and Bridge."""
 from __future__ import annotations
 
 import base64
@@ -879,7 +879,7 @@ Implicits: 0
                 self.assertNotIn("api_keys", ser)
                 self.assertTrue(ser["api_keys_configured"]["gemini"])
                 self.assertNotIn("AIzaSecret123456", ser["api_keys_masked"]["gemini"])
-                self.assertEqual(ser["version"], "0.4.0")
+                self.assertEqual(ser["version"], "0.5.0")
 
                 # Blank string preserves existing key
                 br.save_settings({"api_keys": {"gemini": ""}})

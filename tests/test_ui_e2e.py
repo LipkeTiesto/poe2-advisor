@@ -122,18 +122,18 @@ class TestWebUIE2E(unittest.TestCase):
                             page.evaluate(f"window.onAppEvent && window.onAppEvent({payload});")
 
                         # 1. Version badge + update pill opens Settings update box + check/progress UI
-                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.4.0")
+                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.5.0")
                         self.assertTrue(page.locator("#btn-update-pill").is_hidden())
                         emit("update_available", {
                             "available": True,
-                            "latest": "v0.5.0",
-                            "current": "0.4.0",
-                            "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.5.0",
+                            "latest": "v0.6.0",
+                            "current": "0.5.0",
+                            "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.6.0",
                             "notes": "Updater release notes",
                             "is_installer": True,
                         })
                         self.assertTrue(page.locator("#btn-update-pill").is_visible())
-                        self.assertIn("v0.5.0", page.locator("#btn-update-pill").inner_text())
+                        self.assertIn("v0.6.0", page.locator("#btn-update-pill").inner_text())
                         page.click("#btn-update-pill")
                         page.wait_for_selector("#settings-modal:not([hidden])")
                         self.assertTrue(page.locator("#update-box").is_visible())
@@ -143,14 +143,14 @@ class TestWebUIE2E(unittest.TestCase):
                             "ok": True,
                             "update_info": {
                                 "available": True,
-                                "latest": "v0.5.1",
-                                "current": "0.4.0",
-                                "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.5.1",
+                                "latest": "v0.6.1",
+                                "current": "0.5.0",
+                                "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.6.1",
                                 "is_installer": True,
                             },
                         }):
                             page.click("#btn-check-updates")
-                            page.wait_for_function("document.querySelector('#s-update-status').textContent.includes('v0.5.1')")
+                            page.wait_for_function("document.querySelector('#s-update-status').textContent.includes('v0.6.1')")
                         emit("update_progress", {"stage": "downloading", "downloaded": 50, "total": 100, "percent": 50})
                         self.assertTrue(page.locator("#s-update-progress").is_visible())
                         self.assertIn("50%", page.locator("#s-update-status").inner_text())

@@ -1,13 +1,13 @@
-# PoE2 Advisor v0.4
+# PoE2 Advisor v0.5.0
 
-A Windows desktop application (clean dark UI built on WebView2) that analyzes your **Path of Exile 2** character, gives AI build advice, generates links to the official trade site, and compares items straight from the game via `Ctrl+C` without stealing focus.
+A Windows desktop companion (dark UI built on WebView2, English & Ukrainian) for **Path of Exile 2**. Press `Ctrl+C` on any item or gem in-game to see what it is, where to use it, and how it compares to your equipped gear without stealing focus — plus live market Price Check, PoE2 Trade search links, streaming AI build advice with upgrade goals, multi-character profiles, and one-click in-app updates.
 
 ## Getting Started
 
-1. Download **`PoE2Advisor-Setup-vX.Y.Z.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
-2. Run it (**Next → Install → Finish**) — no Python or administrator rights required. It adds Start Menu and Desktop shortcuts and supports clean in-place upgrades and uninstall.
+1. Download **`PoE2Advisor-Setup-v0.5.0.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
+2. Run it (**Next → Install → Finish**) — per-user install (`%LOCALAPPDATA%\Programs\PoE2Advisor`) with no Python or administrator rights required. The wizard supports English and Ukrainian, creates Start Menu and optional Desktop shortcuts, and supports clean in-place upgrades and standard Windows uninstall.
 
-Settings, API keys, and your imported characters are stored locally in `%APPDATA%\PoE2Advisor\`.
+Settings, encrypted API keys, and character profiles are stored locally in `%APPDATA%\PoE2Advisor\`.
 
 See the **[Full Installation & Setup Guide](docs/INSTALL.md)** for Windows SmartScreen / SHA-256 verification, AI provider setup, troubleshooting, and updating.
 
@@ -17,64 +17,72 @@ See the **[Full Installation & Setup Guide](docs/INSTALL.md)** for Windows Smart
 | --- | --- |
 | ![PoE2 Advisor Overview](docs/screenshots/overview.png) | ![PoE2 Advisor Compare and Price Check](docs/screenshots/compare.png) |
 
-## What's New in v0.4
-- **Live AI streaming & persistent chat:** AI replies stream token-by-token (SSE/NDJSON for Gemini, OpenAI, Anthropic, and Ollama) and chat history persists per character across restarts, with a **Clear chat** button.
-- **Price Check on `Ctrl+C`:** check estimated market prices for dropped uniques and rares (80% key-stat floor) directly on the **Compare** tab (plus optional auto price-check in **Settings**).
-- **Multi-character profiles:** create, switch, and delete isolated character profiles with their own gear, stats, goals, and chat history (with `Client.txt` level-up tracking across saved profiles).
-- **Auto-update badge & automated `.exe` releases:** silent check against GitHub Releases shows a clickable titlebar pill when a newer version is available; tagged pushes automatically build, smoke-test, and publish `PoE2Advisor.exe` with SHA-256 checksums.
-- **Hardened security & CI:** Windows DPAPI encryption for API keys/OAuth tokens, masked keys in Settings, weapon DPS & PoE2 mod parsing fixes, and Linux/Windows CI including headless Playwright E2E tests.
+## What's New in v0.5.0
 
-## What's New in v0.3
-- **Upgrade Goals (checklist):** dedicated **Goals** tab and a **Top priorities now** panel on **Overview**. The AI automatically builds a prioritized list (`P1/P2/P3`) with quick **Trade** links; you can check off completed items and add your own goals.
-- **Auto level-up from `Client.txt`:** the app automatically locates PoE2's log file (including Steam libraries on any drive) and updates only your character's level (ignoring party members).
-- **AI chat resilience:** on AI server lag/overload (429/5xx/timeout), the app automatically retries up to 3 times with backoff, never loses your prompt, and provides **↻ Retry** and **Edit in input** buttons.
+- **Universal `Ctrl+C` Item & Gem Explainer:** press `Ctrl+C` on **any** PoE2 item — Skill, Support, and Uncut Gems, Currency, Runes/Soul Cores/Augments, Omens, Jewels, Waystones (with map hazard warnings), Atlas Tablets, Trial keys/relics, Boss Fragments, Flasks/Charms, and Gear — to instantly see **"What it is"** and **"Where to use it now"** in both the in-game overlay toast and the **Compare** tab (Ukrainian & English).
+- **Smarter Gear & Weapon Comparison:** flags Uniques with special or unmodelled mechanics (`Grants Skill`, e.g., *Agnar*) as `⚠ Unique mechanics — verify with AI` instead of false "Upgrade" verdicts; adds level- and attribute-scaled weapon DPS, archetype-aware stat weights (`attack`, `spell`, `minion`, `hybrid`), weapon-class mismatch warnings, unidentified item handling, attribute/level requirement checks, Boots Movement Speed drop protection, and PoE2 1.0 item classes (`Tower Shields`, `Crest Shields`, `Targes`, `Traps`).
+- **Built-In In-App Updater:** check for updates manually under **Settings → Updates** (or click the green titlebar badge when a newer version is available), read release notes, and click **Update now** to download the installer with a live progress bar, automatically verify its SHA-256 hash against `SHA256SUMS.txt`, and launch the setup wizard directly from inside the app.
+
+## Key Features
+
+- **In-game `Ctrl+C` overlay (no focus steal):** runs on top of PoE2 in **Windowed Fullscreen** mode for instant explanations, equipped-slot comparisons with stat diffs, live **Price check**, and **Ask AI**.
+- **Market Price Check & PoE2 Trade:** price-check Uniques, Rares (80% key-stat floor), Jewels, and Gems straight from `Ctrl+C` (with optional **Auto price-check on Ctrl+C** in **Settings**), plus automated PoE2 Trade search recommendations for your weakest gear slots within your league and budget.
+- **Streaming AI Build Advice & Upgrade Goals:** real-time token streaming (Gemini, OpenAI, Anthropic, or local Ollama), persistent per-character chat with **Clear chat**, automatic retry with backoff on transient API errors (**↻ Retry** / **Edit in input**), and a prioritized `P1/P2/P3` **Goals** checklist with quick **Trade** links.
+- **Multi-Character Profiles & `Client.txt` Level Tracking:** create, switch, and delete isolated character profiles with separate gear, stats, goals, and chat history, plus automatic level-up detection from PoE2's `Client.txt` (Steam or Standalone, ignoring party members).
+- **Bilingual Interface:** instant switching between **Українська** and **English** in **Settings**.
 
 ## 3 Ways to Import a Character
 
 ### 1. Straight from the Game — No PoB2 (`Ctrl+C` + Screenshot)
 1. Open **Import** → **In-game (Ctrl+C + Screenshot)**.
-2. Enable **Auto-collect gear via Ctrl+C**, switch to PoE2, and press `Ctrl+C` on each of your equipped items (works for gems too). The app automatically places each item into the right slot.
-3. Take a screenshot of the character (`C`) or skills (`G`) panel with `Win+Shift+S` and press `Ctrl+V` on the **Import** tab (or click **Paste screenshot from clipboard**). The AI automatically fills in Life, ES, DPS, resistances, and skills.
+2. Enable **Auto-collect gear via Ctrl+C**, switch to PoE2, and press `Ctrl+C` on each equipped item (works for gems too). Turn auto-collect off once done so future `Ctrl+C` presses compare/explain drops instead of replacing your gear.
+3. Take a screenshot of your Character (`C`) or Skills (`G`) panel with `Win+Shift+S` and press `Ctrl+V` on the **Import** tab (or click **Paste screenshot from clipboard**). AI fills in Life, ES, Mana, Spirit, DPS, resistances, attributes, and skills — or edit the 14 Core Stats manually.
+4. *(Optional)* Bind your character name under **Auto level-up from Client.txt** to track level-ups automatically.
 
-### 2. Automatically via Path of Exile (OAuth 2.1)
-1. Under **Import** → **Path of Exile (OAuth)**, there is a ready-to-send email template for `oauth@grindinggear.com` — click **Copy email** and send it to GGG.
-2. Once you receive your `client_id`, paste it in the same tab and click **Save** → **Sign in with Path of Exile**.
-3. From there, your character, gear, gems, and passives load in one click without PoB2.
+### 2. Path of Exile (OAuth 2.1)
+1. Under **Import** → **Path of Exile (OAuth)**, click **Copy email** to grab the ready-to-send template for `oauth@grindinggear.com` and request a `client_id`.
+2. Paste your `client_id`, click **Save** → **Sign in with Path of Exile** (browser PKCE loopback), and import characters, gear, gems, and passives in one click.
 
-### 3. Path of Building 2 Code (Fallback)
-Paste a PoB2 build code or `pobb.in` link under **Import** → **PoB2 Code** for the most accurate DPS/EHP numbers and the full passive tree.
+### 3. Path of Building 2 Code
+Paste a PoB2 build code or `pobb.in` link under **Import** → **PoB2 Code** for the most accurate DPS/EHP numbers and full passive tree.
 
-## AI Setup
+## AI Setup (Optional)
+
+`Ctrl+C` item explanations, gear comparison, rule-based checks, price checks, and trade links work without an API key. Configuring an AI provider unlocks deep build analysis, screenshot parsing, chat, and AI-generated goals.
 
 1. Click **Settings** (bottom-left).
-2. Choose a provider: **Google Gemini** (free tier via [Google AI Studio](https://aistudio.google.com/apikey)), **OpenAI**, **Anthropic**, or local **Ollama** (no API key needed).
-3. Click **Test** → **Save**.
+2. Choose a provider: **Google Gemini** (free tier via [Google AI Studio](https://aistudio.google.com/apikey), default `gemini-3.5-flash-lite`), **OpenAI** (`gpt-6-luna`), **Anthropic** (`claude-sonnet-5-6`), or local **Ollama** (`http://localhost:11434`, `llama3.1`, no API key needed).
+3. Use **List** to fetch currently available models if needed, then click **Test** → **Save**.
 
-## Comparing Items (`Ctrl+C`)
+## Updating
 
-While playing (use **Windowed Fullscreen** so the overlay popup can render above the game), hover over any dropped item and press `Ctrl+C`. A compact dark toast with a verdict and stat diff appears over the game **without stealing focus**. On the **Compare** tab, you can click **Price check** (or enable **Auto price-check on Ctrl+C** in **Settings**) and **Ask AI** for a detailed verdict.
+When a new GitHub Release is published, a green pill (`↑ vX.Y.Z`) appears in the titlebar. Click it — or go to **Settings → Updates → Check for updates** — to view the release notes and click **Update now**. The app downloads `PoE2Advisor-Setup-vX.Y.Z.exe` from GitHub Releases, verifies its SHA-256 checksum against `SHA256SUMS.txt`, and launches the installer over your existing installation while preserving all settings, profiles, goals, and chat history in `%APPDATA%\PoE2Advisor\`.
 
-## Building from Source
+## Building from Source & Tests
+
+Requires Python 3.12+ (plus [Inno Setup](https://jrsoftware.org/isinfo.php) to build the Windows installer):
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\pip install -r requirements.txt
-.\build_installer.ps1   # Builds Windows Installer (requires Inno Setup)
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe main.py         # Run from source
+.\build_installer.ps1                      # Build Windows Installer (requires Inno Setup)
 ```
 
-## Tests
+Run tests and smoke test:
 
 ```powershell
-.\.venv\Scripts\python -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe main.py --smoke-test
 ```
 
 ## Security & Windows SmartScreen
 
-- Release binaries are built automatically from source by GitHub Actions and published with `SHA256SUMS.txt`. Verify locally with:
+- Releases publish **`PoE2Advisor-Setup-vX.Y.Z.exe`** and **`SHA256SUMS.txt`**, built automatically from source by GitHub Actions. Verify locally in PowerShell (the in-app updater also verifies SHA-256 automatically):
   ```powershell
-  Get-FileHash PoE2Advisor-Setup-vX.Y.Z.exe -Algorithm SHA256
+  Get-FileHash PoE2Advisor-Setup-v0.5.0.exe -Algorithm SHA256
   ```
-- Because the executable is currently unsigned, Windows SmartScreen may show a warning on first launch (**More info → Run anyway**). You can also build it yourself from source using the commands above.
+- Because the installer is currently unsigned, Windows SmartScreen may show a warning on first launch (**More info → Run anyway**). You can also build it from source with `.\build_installer.ps1`.
 - API keys and OAuth tokens are encrypted locally via Windows DPAPI in `%APPDATA%\PoE2Advisor\config.json` and are only sent directly to your configured AI provider or Path of Exile API endpoints.
 
 ## License & Disclaimer

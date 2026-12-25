@@ -46,7 +46,7 @@ No Python, no manual folders, and no administrator prompt required.
    - **Ollama (local / offline, no API key):** install Ollama, pull a model (e.g. `ollama pull llama3.1`), keep **Ollama URL** at `http://localhost:11434`, and set the model name (`llama3.1`).
 4. Click **Test** to verify connectivity, then click **Save**.
 5. *(Optional)* Configure the checkboxes in **Settings**:
-   - **Compare items on Ctrl+C in game** — watches clipboard copies and updates the **Compare** tab.
+   - **Compare items on Ctrl+C in game** — watches clipboard copies to explain gems, currency, augments, waystones, and other PoE2 items, and updates the **Compare** tab.
    - **Show mini toast over the game (no focus steal)** — displays a dark comparison popup over PoE2.
    - **Auto price-check on Ctrl+C (PoE2 Trade)** — automatically queries PoE2 Trade market estimates whenever you press `Ctrl+C` on an item.
    - **Auto-update character level from Client.txt** — tracks your saved characters' level-ups automatically while ignoring unknown party members.
@@ -72,7 +72,7 @@ Open the **Import** tab and choose one of three methods:
 
 ### 3. Price Check & Multi-Character Profiles
 
-- **Price Check:** on the **Compare** tab, click **Price check** for any copied item (Uniques/Relics match by name & base type; Rares/Magics match by category and up to 4 key stats at an 80% floor), or enable **Auto price-check on Ctrl+C** in **Settings**.
+- **Price Check:** on the **Compare** tab, click **Price check** for any copied item (Uniques/Relics match by name & base type; Rares/Magics match by category and up to 4 key stats at an 80% floor; Jewels and Gems are supported too), or enable **Auto price-check on Ctrl+C** in **Settings**.
 - **Multi-Character Profiles:** use the dropdown below the character card in the sidebar to create (`+`), switch, or delete (`×`) separate profiles. Each profile has isolated gear, stats, goals, and persistent AI chat history.
 
 ---
@@ -118,7 +118,7 @@ Verify with automated tests and smoke test:
   - `manual_character.json`, `goals.json`, `chat.json` — default profile data
   - `profiles\<id>\` — additional character profiles
   - `cache\` — cached PoE2 Trade stats and passive tree data
-- **Updating:** when a newer GitHub Release is published, a clickable green badge (`↑ vX.Y.Z`) appears in the titlebar. Run the new **`PoE2Advisor-Setup-vX.Y.Z.exe`** right over the existing installation — all settings, profiles, goals, and chat history in `%APPDATA%\PoE2Advisor\` are preserved.
+- **Updating:** when a newer GitHub Release is published, a clickable green badge (`↑ vX.Y.Z`) appears in the titlebar. Click it — or open **Settings → Updates → Check for updates** — to inspect the release notes and click **Update now**. The app downloads **`PoE2Advisor-Setup-vX.Y.Z.exe`** from GitHub Releases, automatically verifies its SHA-256 checksum against `SHA256SUMS.txt`, and launches the setup wizard over the existing installation while preserving all settings, profiles, goals, and chat history in `%APPDATA%\PoE2Advisor\`. Manual download from GitHub Releases also remains supported.
 - **Uninstalling:** open **Windows Settings → Apps → Installed apps → PoE2 Advisor → Uninstall**. To also remove all saved data and encrypted keys, delete `%APPDATA%\PoE2Advisor\`.
 
 ---

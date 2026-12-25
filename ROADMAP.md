@@ -38,6 +38,10 @@ Focus: accurate endgame valuation and deeper build/gear analysis for Path of Exi
   - Expand `SLOT_CATEGORY` (`poe2advisor/items.py`) and `_build_slot_search()` (`poe2advisor/trade.py`) beyond armour/accessories to cover Weapons, Shields, Foci, and Quivers tailored to build archetype.
 - [ ] **Fresh character delta in ongoing AI chat**
   - In `poe2advisor/app_api.py:send_chat()`, prepend a compact diff summary when character level, stats, or equipped slots change mid-conversation so AI advice stays current.
+- [ ] **Unmet requirements vs. verdict**
+  - `compare()` can return `up` and `explain.py` can say "equip right now" while a note on the same item says the level/attribute requirement is not met. Unmet requirements should change the verdict or the advice.
+- [x] **Graphite UI**
+  - New design system in `poe2advisor/web/style.css` (tokens in `:root`, bundled Inter font), redesigned Overview and Compare, same palette in `poe2advisor/popup.py`, localized slot names, resistances after the swap.
 - [ ] **Upgrade GitHub Actions off Node.js 20**
   - Bump `actions/checkout`, `actions/setup-python`, `actions/setup-node`, and `actions/upload-artifact` in `.github/workflows/ci.yml` and `.github/workflows/release.yml` to resolve the Node 20 deprecation warning.
 

@@ -15,19 +15,19 @@ from pathlib import Path
 from . import __version__
 from . import analysis as analysis_mod
 from . import client_log, clipboard, config, goals as goals_mod, i18n, llm, manual, oauth, pob, profiles as profiles_mod, prompts, trade, updater
-from .compare import Comparison, compare
+from .compare import Comparison, compare, res_after
 from .items import GEAR_SLOTS, STAT_LABELS, extract_stats, parse_game_item
 
 VERDICT_COLOR = {
-    "up": "#34d399",
-    "side": "#fbbf24",
-    "down": "#f87171",
-    "check_unique": "#e08b47",
-    "mismatch": "#fbbf24",
-    "unid": "#fbbf24",
-    "noslot": "#8b93a5",
-    "nobuild": "#8b93a5",
-    "blocked": "#8b93a5",
+    "up": "#5b9a62",
+    "side": "#d4a72c",
+    "down": "#e06a6c",
+    "check_unique": "#d9813a",
+    "mismatch": "#d4a72c",
+    "unid": "#d4a72c",
+    "noslot": "#aaaaaa",
+    "nobuild": "#aaaaaa",
+    "blocked": "#aaaaaa",
 }
 
 
@@ -178,7 +178,7 @@ class Bridge:
             if self._toast and self._s.show_popup:
                 title = f"↑ {name}: Lv {level}"
                 sub = "Рівень оновлено з Client.txt" if self._s.language == "uk" else "Level updated from Client.txt"
-                self._toast.show_message(title, sub, "#d9b468", 3000)
+                self._toast.show_message(title, sub, "#e6c656", 3000)
             return
 
         if self._manual.name and self._manual.name.strip().lower() == name_l:
@@ -202,7 +202,7 @@ class Bridge:
             if self._toast and self._s.show_popup:
                 title = f"↑ {name}: Lv {level}"
                 sub = "Рівень оновлено з Client.txt" if self._s.language == "uk" else "Level updated from Client.txt"
-                self._toast.show_message(title, sub, "#d9b468", 3000)
+                self._toast.show_message(title, sub, "#5b9a62", 3000)
             return
 
         # Check non-active saved profiles; unknown party members are still ignored
@@ -317,6 +317,7 @@ class Bridge:
                 "severity": i.severity,
                 "key": i.key,
                 "text": i18n.t("issue_" + i.key, **p),
+                "params": dict(i.params),
             })
         return out
 
@@ -391,6 +392,8 @@ class Bridge:
             "blocked_slots": dict(a.blocked_slots),
             "keystones": list(a.keystones),
             "res": dict(a.res),
+            "pool": a.pool,
+            "pool_target": a.pool_target,
             "stats": stats_map,
             "issues": self._serialize_issues(a),
             "slots": slots_out,
@@ -402,20 +405,20 @@ class Bridge:
     def _serialize_comparison(self, c: Comparison) -> dict:
         if c.verdict == "blocked":
             verdict_text = i18n.t("verdict_blocked", reason=c.blocked_reason)
-            verdict_color = VERDICT_COLOR.get(c.verdict, "#8b93a5")
+            verdict_color = VERDICT_COLOR.get(c.verdict, "#aaaaaa")
         elif c.verdict == "mismatch" and c.mismatch_classes:
             verdict_text = i18n.t(
                 "verdict_mismatch",
                 new_cls=c.mismatch_classes[0],
                 cur_cls=c.mismatch_classes[1],
             )
-            verdict_color = VERDICT_COLOR.get(c.verdict, "#fbbf24")
+            verdict_color = VERDICT_COLOR.get(c.verdict, "#d4a72c")
         elif c.verdict == "noslot" and c.badge:
             verdict_text = c.badge
-            verdict_color = c.badge_color or "#8b93a5"
+            verdict_color = c.badge_color or "#aaaaaa"
         else:
             verdict_text = i18n.t("verdict_" + c.verdict)
-            verdict_color = VERDICT_COLOR.get(c.verdict, "#8b93a5")
+            verdict_color = VERDICT_COLOR.get(c.verdict, "#aaaaaa")
         return {
             "new": self._serialize_item(c.new),
             "current": self._serialize_item(c.current),
@@ -429,6 +432,7 @@ class Bridge:
             "where_to_use": c.where_to_use,
             "notes": list(c.notes),
             "delta_score": round(c.delta_score, 1),
+            "res_after": res_after(c, self._analysis),
             "diff": [
                 {"key": k, "label": STAT_LABELS.get(k, k), "new": n, "cur": o, "delta": d}
                 for k, n, o, d in c.diff
@@ -520,11 +524,11 @@ class Bridge:
             self._emit("price_check_done", res)
             if update_toast and self._toast and self._s.show_popup:
                 if res.get("error"):
-                    price_line = f"💰 {res['error']}"
-                    color = "#8b93a5"
+                    price_line = i18n.t("price_line", text=res["error"])
+                    color = "#aaaaaa"
                 else:
-                    price_line = f"💰 {res['price_text']} ({res['total']})"
-                    color = "#d9b468"
+                    price_line = i18n.t("price_line", text=f"{res['price_text']} ({res['total']})")
+                    color = "#e6c656"
                 self._toast.update_price(target_seq, price_line, color)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -546,9 +550,9 @@ class Bridge:
                     "profiles": self._serialize_profiles(),
                 })
                 if self._toast and self._s.show_popup:
-                    label = f"✓ {slot}: {it.title}"
+                    label = f"✓ {i18n.slot(slot)}: {it.title}"
                     sub = "Додано до персонажа" if self._s.language == "uk" else "Added to character"
-                    self._toast.show_message(label, sub, "#34d399", 2600)
+                    self._toast.show_message(label, sub, "#5b9a62", 2600)
                 return
         if not self._s.watch_clipboard:
             return
@@ -566,11 +570,11 @@ class Bridge:
         sc["auto_price_check"] = bool(self._s.auto_price_check)
         self._emit("clipboard_compare", sc)
         if self._toast and self._s.show_popup:
-            rows = [(r["label"], f"{r['delta']:+g}", "#34d399" if r["delta"] > 0 else "#f87171" if r["delta"] < 0 else "#8b93a5")
+            rows = [(r["label"], f"{r['delta']:+g}", "#5b9a62" if r["delta"] > 0 else "#e06a6c" if r["delta"] < 0 else "#aaaaaa")
                     for r in sc["diff"]]
             self._toast.show_comparison(
                 it.title,
-                c.slot,
+                i18n.slot(c.slot),
                 sc["verdict_text"],
                 sc["verdict_color"],
                 rows,
@@ -578,7 +582,7 @@ class Bridge:
                 where_to_use=sc["where_to_use"],
                 notes=sc["notes"],
                 token=seq,
-                price_line="💰 …" if self._s.auto_price_check else "",
+                price_line=i18n.t("price_line", text="…") if self._s.auto_price_check else "",
             )
         if self._s.auto_price_check:
             self._run_price_check_bg(it, seq=seq, update_toast=True)

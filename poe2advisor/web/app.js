@@ -3,6 +3,32 @@
 
   const I18N = {
     uk: {
+      hl_weakest: "Найслабший слот: {slot}",
+      hl_missing: ", до капу 75% бракує {n}%.",
+      hl_pool: ", орієнтир для рівня {lv}: {n}.",
+      hl_next: "Що ще підсилити: {slot}",
+      hl_replace: "{a} замість {b}",
+      cap: "кап 75%",
+      level: "рівень",
+      open_trade: "Відкрити на трейді",
+      res_short: "Резисти",
+      res_after: "Резисти після заміни",
+      stats_title: "Стати",
+      more_issues: "Ще варто виправити",
+      score: "Оцінка",
+      stat: "Показник",
+      find_trade: "Знайти на трейді",
+      full_text: "Повний текст предмета",
+      price_filters: "Фільтри пошуку",
+      vt_up: "Апгрейд",
+      vt_side: "Нарівні",
+      vt_down: "Гірше",
+      vt_check_unique: "Перевір унік",
+      vt_mismatch: "Інший тип зброї",
+      vt_unid: "Неопізнаний",
+      vt_nobuild: "Немає білда",
+      vt_blocked: "Заблоковано",
+      slots: { "Weapon 1": "Зброя 1", "Weapon 2": "Зброя 2", "Helmet": "Шолом", "Body Armour": "Обладунок", "Gloves": "Рукавиці", "Boots": "Черевики", "Amulet": "Амулет", "Ring 1": "Перстень 1", "Ring 2": "Перстень 2", "Belt": "Пояс" },
       app_title: "PoE2 Порадник",
       no_char: "Персонаж не доданий",
       no_char_hint: "Перейди у «Персонаж»",
@@ -59,14 +85,12 @@
       compare_clip: "Порівняти з буфера",
       ask_ai: "Спитати AI",
       compare_empty: "Наведи на будь-який предмет, гем або валюту в грі й натисни Ctrl+C — пояснення та порівняння з'являться тут і в міні-вікні поверх гри.",
-      compare_stat: "Стат",
       compare_new: "Новий",
       compare_cur: "Вдягнуто",
       compare_diff: "Різниця",
       cmp_what: "Для чого це",
       cmp_where: "Куди використати зараз",
       cmp_notes: "Важливо",
-      cmp_item: "Деталі предмета",
       s_language: "Мова інтерфейсу",
       s_provider: "AI-провайдер",
       s_key: "API-ключ",
@@ -101,7 +125,7 @@
       blocked_by_label: "Заблоковано",
       goals_title: "Цілі покращення",
       goals_top: "Головні цілі зараз",
-      goals_all_link: "Усі цілі →",
+      goals_all_link: "Усі цілі",
       goals_desc: "AI автоматично складає список кроків після аналізу. Можна відмічати виконане й додавати власні цілі.",
       goals_from_rules: "З аналізу",
       goals_clear_done: "Очистити виконані",
@@ -158,10 +182,36 @@
       ai_stop: "Зупинити",
       ai_cancelled: "Запит AI скасовано",
       equip_slot: "Вдягти в слот",
-      equipped_ok: "Вдягнуто в",
+      equipped_ok: "Вдягнуто",
       ggg_notice: "Неофіційний фанатський проєкт; не пов'язаний із Grinding Gear Games.",
     },
     en: {
+      hl_weakest: "Weakest slot: {slot}",
+      hl_missing: ", {n}% short of the 75% cap.",
+      hl_pool: ", rough target for level {lv}: {n}.",
+      hl_next: "Next upgrade: {slot}",
+      hl_replace: "{a} instead of {b}",
+      cap: "75% cap",
+      level: "level",
+      open_trade: "Open on trade",
+      res_short: "Resistances",
+      res_after: "Resistances after the swap",
+      stats_title: "Stats",
+      more_issues: "Also worth fixing",
+      score: "Score",
+      stat: "Stat",
+      find_trade: "Find on trade",
+      full_text: "Full item text",
+      price_filters: "Search filters",
+      vt_up: "Upgrade",
+      vt_side: "Sidegrade",
+      vt_down: "Worse",
+      vt_check_unique: "Check the unique",
+      vt_mismatch: "Other weapon type",
+      vt_unid: "Unidentified",
+      vt_nobuild: "No build",
+      vt_blocked: "Blocked",
+      slots: {},
       app_title: "PoE2 Advisor",
       no_char: "No character loaded",
       no_char_hint: "Go to Import",
@@ -218,14 +268,12 @@
       compare_clip: "Compare from clipboard",
       ask_ai: "Ask AI",
       compare_empty: "Hover any item, gem, or currency in game and press Ctrl+C to see what it's for, where to use it now, and how it compares.",
-      compare_stat: "Stat",
       compare_new: "New",
       compare_cur: "Equipped",
       compare_diff: "Diff",
       cmp_what: "What it's for",
       cmp_where: "Where to use now",
       cmp_notes: "Notes",
-      cmp_item: "Item details",
       s_language: "Interface language",
       s_provider: "AI provider",
       s_key: "API key",
@@ -260,7 +308,7 @@
       blocked_by_label: "Blocked by",
       goals_title: "Upgrade Goals",
       goals_top: "Top priorities now",
-      goals_all_link: "All goals →",
+      goals_all_link: "All goals",
       goals_desc: "AI populates actionable steps after analysis. Check items off or add your own.",
       goals_from_rules: "From rules",
       goals_clear_done: "Clear completed",
@@ -317,7 +365,7 @@
       ai_stop: "Stop",
       ai_cancelled: "AI request cancelled",
       equip_slot: "Equip to slot",
-      equipped_ok: "Equipped to",
+      equipped_ok: "Equipped",
       ggg_notice: "This product isn't affiliated with or endorsed by Grinding Gear Games in any way.",
     }
   };
@@ -368,6 +416,38 @@
   const tr = (k) => (I18N[state.settings?.language || "uk"] || I18N.uk)[k] || k;
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const api = () => window.pywebview.api;
+  const fill = (k, vars) => tr(k).replace(/\{(\w+)\}/g, (_, v) => vars[v] ?? "");
+  const slotLabel = (s) => tr("slots")[s] || s;
+  const itemName = (it) => it?.name || it?.title || "";
+  // Backend texts carry the English slot name; show it in the interface language
+  const locSlot = (text, slot) => String(text ?? "").replace(slot || /$^/, (m, at) => (at ? slotLabel(slot).toLowerCase() : slotLabel(slot)));
+
+  const ICONS = {
+    "Weapon 1": '<path d="M18 4l2 2-9 9-2-2 9-9z"/><path d="M7 13l4 4M4 20l4-4"/>',
+    "Helmet": '<path d="M5 13a7 7 0 0 1 14 0v5H5v-5z"/><path d="M9 13h6"/>',
+    "Body Armour": '<path d="M8 4l4 2 4-2 4 3-2 4v9H6v-9L4 7l4-3z"/>',
+    "Gloves": '<path d="M8 12V6a1.5 1.5 0 0 1 3 0v4m0-4.5a1.5 1.5 0 0 1 3 0V11m0-4a1.5 1.5 0 0 1 3 0v8a5 5 0 0 1-5 5H9a4 4 0 0 1-4-4v-3a1.5 1.5 0 0 1 3 0"/>',
+    "Boots": '<path d="M7 4h6v8l5 2.5V19H5v-3l2-1.5V4z"/><path d="M7 7.5h6"/>',
+    "Amulet": '<path d="M7 4c0 4 2.2 7 5 7s5-3 5-7"/><path d="M12 11l4 4.5-4 4.5-4-4.5z"/>',
+    "Ring 1": '<circle cx="12" cy="14" r="6"/><path d="M12 4l3 3-3 2-3-2z"/>',
+    "Belt": '<rect x="3" y="9" width="18" height="6" rx="2"/><rect x="9" y="8" width="6" height="8" rx="1"/>',
+    Life: '<path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/>',
+    "Energy Shield": '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/>',
+    Mana: '<path d="M12 3.5S6 10.2 6 14.5a6 6 0 0 0 12 0c0-4.3-6-11-6-11z"/>',
+    Spirit: '<path d="M12 3l2.8 6 6.2.8-4.5 4.2 1.1 6.2-5.6-3-5.6 3L7.5 14 3 9.8 9.2 9z"/>',
+    DPS: '<path d="M14.5 4.5l5 5M4 20l5-5M15 4l5 5-9.5 9.5-5-5z"/>',
+    EHP: '<path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/>',
+    check: '<path d="M20 6L9 17l-5-5"/>',
+    chevron: '<path d="M6 9l6 6 6-6"/>',
+  };
+  ICONS["Weapon 2"] = ICONS["Weapon 1"];
+  ICONS.skill_gem = ICONS.support_gem = ICONS.uncut_gem = ICONS.jewel = '<path d="M7 4h10l4 6-9 10L3 10l4-6z"/><path d="M3 10h18M9 10l3 10 3-10"/>';
+  ICONS.waystone = ICONS.tablet = '<path d="M9 5L4 7v12l5-2 6 2 5-2V5l-5 2-6-2z"/><path d="M9 5v12M15 7v12"/>';
+  ICONS.flask = ICONS.charm = '<path d="M10 3h4M11 3v5l-4 7a4 4 0 0 0 3.5 6h3a4 4 0 0 0 3.5-6l-4-7V3"/><path d="M8 14h8"/>';
+  ICONS["Ring 2"] = ICONS["Ring 1"];
+  const ITEM_ICON = '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>';
+  const icon = (k) => `<svg class="ico" aria-hidden="true" viewBox="0 0 24 24">${ICONS[k] || ITEM_ICON}</svg>`;
 
   function toast(msg, kind = "ok") {
     const el = $("app-toast");
@@ -496,6 +576,9 @@
   function renderBadge() {
     const a = state.analysis;
     const badge = $("char-badge");
+    const who = a?.name || a?.ascendancy || a?.class_name || "Exile";
+    const caps = who.match(/\p{Lu}/gu) || [];
+    $("badge-avatar").textContent = a ? (caps.length > 1 ? caps.slice(0, 2).join("") : who.slice(0, 2).toUpperCase()) : "?";
     if (!a) {
       badge.classList.add("empty");
       $("badge-title").textContent = tr("no_char");
@@ -505,12 +588,13 @@
     badge.classList.remove("empty");
     const srcLabel = { manual: "Ctrl+C", oauth: "OAuth", pob: "PoB2" }[a.source] || a.source;
     const cls = a.ascendancy || a.class_name || "Exile";
+    badge.title = srcLabel;
     if (a.name) {
       $("badge-title").textContent = a.name;
-      $("badge-meta").textContent = `${cls} · Lv ${a.level} · ${srcLabel}`;
+      $("badge-meta").textContent = `${cls} · ${tr("level")} ${a.level}`;
     } else {
       $("badge-title").textContent = cls;
-      $("badge-meta").textContent = `Lv ${a.level} · ${srcLabel}`;
+      $("badge-meta").textContent = `${tr("level")} ${a.level}`;
     }
   }
 
@@ -587,7 +671,8 @@
 
     if (notesEl) {
       const notes = hasUpdate && u.notes ? String(u.notes).trim() : "";
-      notesEl.textContent = notes;
+      notesEl.innerHTML = renderMd(notes);
+      wireMdLinks(notesEl);
       notesEl.hidden = !notes;
     }
   }
@@ -612,6 +697,48 @@
     if (delBtn) delBtn.disabled = list.length <= 1;
   }
 
+  const RES = [["fire_res", "Fire"], ["cold_res", "Cold"], ["lightning_res", "Lightning"], ["chaos_res", "Chaos"]];
+  const pctText = (v) => `${v < 0 ? "−" : ""}${Math.abs(Math.round(v))}%`;
+
+  // The one thing to fix first; issues arrive sorted by severity
+  function headline(a) {
+    const weak = a.slots.find((s) => s.weakest)?.slot || "";
+    const lower = (x) => slotLabel(x).toLowerCase();
+    const i = a.issues[0];
+    if (!i) return { label: weak ? fill("hl_next", { slot: lower(weak) }) : "", strong: tr("no_issues"), slot: weak };
+    const out = { label: weak ? fill("hl_weakest", { slot: lower(weak) }) : "", strong: locSlot(i.text, i.params.slot), rest: "", slot: weak };
+    if (i.key === "res_uncapped") {
+      const [k, name] = RES.slice(0, 3).reduce((m, r) => (a.res[r[0]] < a.res[m[0]] ? r : m));
+      out.strong = `${name} Resistance ${pctText(a.res[k])}`;
+      out.rest = fill("hl_missing", { n: Math.round(75 - a.res[k]) });
+    } else if (i.key === "low_pool") {
+      out.strong = `Life + ES ${fmtNum(a.pool)}`;
+      out.rest = fill("hl_pool", { lv: a.level, n: fmtNum(a.pool_target) });
+    } else if (i.key === "empty_slot" || i.key === "low_rarity") {
+      out.label = slotLabel(i.params.slot);
+      out.slot = i.params.slot;
+    }
+    return out;
+  }
+
+  const sectionHead = (title, note = "") => `<div class="section-head"><h2>${esc(title)}</h2>${note}</div>`;
+  const tradeBtn = (slot) => (slot ? `<button class="btn-secondary small" data-trade-slot="${esc(slot)}">${icon("search")}${esc(tr("find_trade"))}</button>` : "");
+
+  function resCard(a, title, after) {
+    const w = (v) => Math.max(0, Math.min(100, (v / 75) * 100));
+    return `<section class="card">${sectionHead(title, `<span class="note">${esc(tr("cap"))}</span>`)}
+      <div class="res-list">${RES.filter(([k]) => !(k === "chaos_res" && a.ci)).map(([k, name]) => {
+        const cur = a.res[k] ?? 0;
+        const to = after?.[k] ?? cur;
+        const val = to === cur ? pctText(cur) : `<span class="old">${pctText(cur)} →</span> <span class="${to > cur ? "pos" : "neg"}">${pctText(to)}</span>`;
+        const base = Math.min(w(cur), w(to));
+        return `<div>
+          <div class="res-head"><span>${name} Resistance</span><b class="${to === cur && cur < 0 ? "neg" : ""}">${val}</b></div>
+          <div class="res-track"><i class="${cur >= 75 && to >= 75 ? "capped" : ""}" style="width:${base}%"></i>${to === cur ? "" : `<i class="${to > cur ? "gain" : "loss"}" style="width:${Math.max(w(cur), w(to)) - base}%"></i>`}</div>
+        </div>`;
+      }).join("")}</div></section>`;
+  }
+
   function renderOverview() {
     const el = $("view-overview");
     const a = state.analysis;
@@ -621,9 +748,9 @@
           <h2>${esc(tr("welcome_title"))}</h2>
           <p class="muted">${esc(tr("welcome_sub"))}</p>
           <div class="step-cards">
-            <div class="step-card" data-jump="manual"><b>${esc(tr("w_manual_t"))}</b><span>${esc(tr("w_manual_d"))}</span></div>
-            <div class="step-card" data-jump="oauth"><b>${esc(tr("w_oauth_t"))}</b><span>${esc(tr("w_oauth_d"))}</span></div>
-            <div class="step-card" data-jump="pob"><b>${esc(tr("w_pob_t"))}</b><span>${esc(tr("w_pob_d"))}</span></div>
+            <button class="step-card" data-jump="manual"><b>${esc(tr("w_manual_t"))}</b><span>${esc(tr("w_manual_d"))}</span></button>
+            <button class="step-card" data-jump="oauth"><b>${esc(tr("w_oauth_t"))}</b><span>${esc(tr("w_oauth_d"))}</span></button>
+            <button class="step-card" data-jump="pob"><b>${esc(tr("w_pob_t"))}</b><span>${esc(tr("w_pob_d"))}</span></button>
           </div>
         </div>`;
       el.querySelectorAll(".step-card").forEach((c) => {
@@ -631,102 +758,65 @@
       });
       return;
     }
+    const top = headline(a);
+    const goals = (state.goals || []).filter((g) => !g.done).slice(0, 3);
+    const slots = [...a.slots].sort((x, y) => GEAR_SLOTS.indexOf(x.slot) - GEAR_SLOTS.indexOf(y.slot));
+    const topRarity = a.slots.find((s) => s.slot === top.slot)?.item?.rarity;
     const st = a.stats || {};
-    const dps = st.CombinedDPS ?? st.TotalDPS ?? st.FullDPS;
-    const kpis = [
-      ["Life", fmtNum(st.Life)],
-      ["Energy Shield", fmtNum(st.EnergyShield)],
-      ["Mana", fmtNum(st.Mana)],
-      ["Spirit", fmtNum(st.Spirit)],
-      ["DPS", fmtNum(dps)],
-      ["EHP", fmtNum(st.TotalEHP)],
-    ];
-    const resMeta = [
-      ["fire_res", "Fire", "#f97316"],
-      ["cold_res", "Cold", "#38bdf8"],
-      ["lightning_res", "Lightning", "#facc15"],
-      ["chaos_res", "Chaos", "#a78bfa"],
-    ];
-    if (!state.selectedSlot && a.slots.length) state.selectedSlot = a.slots[0].slot;
-    const selObj = a.slots.find((s) => s.slot === state.selectedSlot) || a.slots[0];
-
-    const topGoals = (state.goals || []).filter((g) => !g.done).slice(0, 3);
-    const topGoalsHtml = topGoals.length ? `
-      <div class="card top-goals-card">
-        <div class="card-head">
-          <h3>${esc(tr("goals_top"))}</h3>
-          <button class="btn-ghost small" id="btn-jump-goals">${esc(tr("goals_all_link"))}</button>
-        </div>
-        <div class="goals-list">${topGoals.map(goalItemHtml).join("")}</div>
-      </div>` : "";
+    const stats = [["Life", st.Life], ["Energy Shield", st.EnergyShield], ["Mana", st.Mana], ["Spirit", st.Spirit], ["DPS", st.CombinedDPS ?? st.TotalDPS ?? st.FullDPS]];
+    if (st.TotalEHP) stats.push(["EHP", st.TotalEHP]);
 
     el.innerHTML = `
-      ${topGoalsHtml}
-      <div class="kpi-grid">
-        ${kpis.map(([l, v]) => `<div class="kpi"><div class="kpi-label">${esc(l)}</div><div class="kpi-value">${esc(v)}</div></div>`).join("")}
-      </div>
+      <div class="dashboard">
+        <div class="col">
+          <section class="card finding">
+            ${top.label ? `<div class="finding-top">
+              <div class="finding-slot"><span class="tile rarity-${esc(topRarity || "Normal")}">${icon(top.slot)}</span><span class="finding-label">${esc(top.label)}</span></div>
+              ${tradeBtn(top.slot)}
+            </div>` : ""}
+            <h1 class="headline"><strong>${esc(top.strong)}</strong>${esc(top.rest || "")}</h1>
+          </section>
 
-      <div class="card">
-        <h3>${esc(tr("res_title"))}</h3>
-        <div class="res-grid">
-          ${resMeta.map(([k, l, col]) => {
-            const val = a.res[k] ?? 0;
-            const pct = Math.max(0, Math.min(100, (val / 75) * 100));
-            const ok = k === "chaos_res" ? val >= 0 : val >= 75;
-            const grad = ok
-              ? `linear-gradient(90deg, ${col}bb 0%, ${col} 100%)`
-              : "linear-gradient(90deg, #ef4444bb 0%, #f87171 100%)";
-            return `<div class="res-item">
-              <div class="res-top"><span>${l}</span><b style="color:${ok ? col : "var(--bad)"}">${val}%</b></div>
-              <div class="res-bar"><div class="res-fill" style="width:${pct}%;background:${grad}"></div></div>
-            </div>`;
-          }).join("")}
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>${esc(tr("issues_title"))}</h3>
-        ${a.issues.length
-          ? `<ul class="issue-list">${a.issues.map((i) => `<li class="issue-item"><span class="dot sev${i.severity}"></span><span>${esc(i.text)}</span></li>`).join("")}</ul>`
-          : `<p class="muted">${esc(tr("no_issues"))}</p>`}
-      </div>
-
-      <div class="gear-layout">
-        <div class="card">
-          <h3>${esc(tr("gear_title"))}</h3>
-          <div class="gear-grid">
-            ${a.slots.map((s) => {
-              const cls = ["gear-slot"];
-              if (s.slot === state.selectedSlot) cls.push("selected");
-              if (s.weakest) cls.push("weakest");
-              if (s.blocked_by) cls.push("blocked");
-              const rcls = s.item ? `rarity-${s.item.rarity}` : (s.blocked_by ? "muted" : "");
-              const topRight = s.blocked_by
-                ? `<span>🔒 ${esc(tr("blocked"))}</span>`
-                : (s.weakest ? `<span class="weak-tag">${esc(tr("weakest"))}</span>` : (s.score !== null ? `<span>${s.score}</span>` : ""));
-              const bodyName = s.blocked_by
-                ? esc(s.blocked_by)
-                : (s.item ? esc(s.item.title) : esc(tr("empty_slot")));
-              return `<button class="${cls.join(" ")}" data-slot="${esc(s.slot)}">
-                <div class="gear-slot-top">
-                  <span>${esc(s.slot)}</span>
-                  ${topRight}
+          ${goals.length ? `
+          <section class="card">
+            ${sectionHead(tr("nav_goals"), `<button class="btn-link" id="btn-jump-goals">${esc(tr("goals_all_link"))}</button>`)}
+            <div class="goals-list">${goals.map((g) => `
+              <div class="goal-row">
+                <input type="checkbox" class="goal-check" data-toggle-gid="${esc(g.id)}" aria-label="${esc(locSlot(g.title, g.slot))}" />
+                <div class="goal-body">
+                  <div class="goal-title">${esc(locSlot(g.title, g.slot))}</div>
+                  ${g.details ? `<div class="goal-details">${esc(g.details)}</div>` : ""}
                 </div>
-                <div class="gear-slot-name ${rcls}">${bodyName}</div>
-              </button>`;
-            }).join("")}
+                ${tradeBtn(g.slot)}
+              </div>`).join("")}</div>
+          </section>` : ""}
+
+          <div class="grid-2">
+            ${resCard(a, tr("res_short"))}
+            <section class="card">${sectionHead(tr("stats_title"))}
+              ${stats.map(([l, v]) => `<div class="stat-row"><span>${icon(l)}${l}</span><b>${esc(fmtNum(v))}</b></div>`).join("")}
+            </section>
           </div>
+
+          ${a.issues.length > 1 ? `
+          <section class="card">${sectionHead(tr("more_issues"))}
+            <ul class="issue-list">${a.issues.slice(1).map((i) => `<li><span class="dot sev${i.severity}"></span>${esc(locSlot(i.text, i.params.slot))}</li>`).join("")}</ul>
+          </section>` : ""}
         </div>
-        <div class="card item-detail">
-          ${selObj && selObj.blocked_by ? `
-            <h3>${esc(selObj.slot)}</h3>
-            <p class="muted">🔒 ${esc(tr("blocked_by_label"))}: ${esc(selObj.blocked_by)}</p>
-          ` : (selObj && selObj.item ? `
-            <h3 class="rarity-${esc(selObj.item.rarity)}">${esc(selObj.item.title)}</h3>
-            <div class="muted small">${esc(selObj.slot)} · ${esc(selObj.item.rarity)}${selObj.item.item_level ? ` · ilvl ${selObj.item.item_level}` : ""}</div>
-            <pre>${esc(selObj.item.text)}</pre>
-          ` : `<h3>${esc(selObj?.slot || "")}</h3><p class="muted">${esc(tr("empty_slot"))}</p>`)}
-        </div>
+
+        <section class="card gear-panel">
+          ${sectionHead(tr("gear_title"), `<span class="note">${esc(tr("score"))}</span>`)}
+          <div class="gear-list">${slots.map((s) => {
+            const open = s.slot === state.selectedSlot && !!s.item;
+            const name = s.blocked_by || itemName(s.item) || tr("empty_slot");
+            const rar = s.item && !s.blocked_by ? `rarity-${esc(s.item.rarity)}` : "muted";
+            return `<button class="gear-slot${s.weakest ? (a.issues.length ? " weakest" : " weakest calm") : ""}${s.blocked_by ? " blocked" : ""}" data-slot="${esc(s.slot)}" aria-expanded="${open}" title="${esc(s.item?.title || name)}">
+                <span class="gear-tile ${rar}">${icon(s.slot)}</span>
+                <span class="gear-info"><span class="gear-name ${rar}">${esc(name)}</span><span class="gear-label">${esc(slotLabel(s.slot))}</span></span>
+                <span class="gear-score">${s.blocked_by ? `<small>${esc(tr("blocked"))}</small>` : `${s.score == null ? "" : `<b>${esc(Math.round(s.score))}</b>`}${s.weakest ? `<small>${esc(tr("weakest"))}</small>` : ""}`}</span>
+              </button>${open ? `<pre class="item-text">${esc(s.item.text)}</pre>` : ""}`;
+          }).join("")}</div>
+        </section>
       </div>
 
       ${a.skills.length ? `
@@ -749,7 +839,10 @@
       </div>` : ""}
     `;
     el.querySelectorAll(".gear-slot").forEach((b) => {
-      b.onclick = () => { state.selectedSlot = b.dataset.slot; renderOverview(); };
+      b.onclick = () => {
+        state.selectedSlot = state.selectedSlot === b.dataset.slot ? null : b.dataset.slot;
+        renderOverview();
+      };
     });
     const jg = $("btn-jump-goals");
     if (jg) jg.onclick = () => switchView("goals");
@@ -765,11 +858,11 @@
       <div class="goal-item ${g.done ? "done" : ""}" data-gid="${esc(g.id)}">
         <input type="checkbox" class="goal-check" data-toggle-gid="${esc(g.id)}" ${g.done ? "checked" : ""} />
         <div class="goal-body">
-          <div class="goal-title">${esc(g.title)}</div>
+          <div class="goal-title">${esc(locSlot(g.title, g.slot))}</div>
           <div class="goal-meta">
             <span class="prio-badge prio-${g.priority}">P${g.priority}</span>
             <span class="cat-tag">${esc(catLabel(g.category))}</span>
-            ${g.slot ? `<span class="cat-tag">${esc(g.slot)}</span>` : ""}
+            ${g.slot ? `<span class="cat-tag">${esc(slotLabel(g.slot))}</span>` : ""}
           </div>
           ${g.details ? `<div class="goal-details">${esc(g.details)}</div>` : ""}
         </div>
@@ -815,7 +908,7 @@
     const done = all.filter((g) => g.done);
     const pill = $("nav-goals-pill");
     if (pill) {
-      pill.textContent = String(active.length);
+      pill.textContent = `(${active.length})`;
       pill.hidden = active.length === 0;
     }
     const el = $("goals-list");
@@ -872,11 +965,11 @@
       const bReason = !it && blockedMap[slot];
       if (bReason) {
         return `<div class="slot-chip blocked" title="${esc(bReason)}">
-          <span class="slot-chip-name muted"><b>${esc(slot)}:</b> 🔒 ${esc(tr("blocked"))}</span>
+          <span class="slot-chip-name muted"><b>${esc(slotLabel(slot))}:</b> ${esc(tr("blocked"))}</span>
         </div>`;
       }
       return `<div class="slot-chip ${it ? "filled" : ""}">
-        <span class="slot-chip-name ${it ? `rarity-${it.rarity}` : "muted"}"><b>${esc(slot)}:</b> ${it ? esc(it.title) : "—"}</span>
+        <span class="slot-chip-name ${it ? `rarity-${it.rarity}` : "muted"}"><b>${esc(slotLabel(slot))}:</b> ${it ? esc(it.title) : "—"}</span>
         ${it ? `<button data-rm-slot="${esc(slot)}" title="Remove">×</button>` : ""}
       </div>`;
     }).join("");
@@ -1001,7 +1094,7 @@
       const isHi = hiSlot && String(r.slot || "").toLowerCase() === hiSlot;
       return `
       <div class="trade-row${isHi ? " highlight" : ""}" data-slot="${esc(r.slot)}">
-        <div class="trade-slot">${esc(r.slot)}</div>
+        <div class="trade-slot">${esc(slotLabel(r.slot))}</div>
         <div class="trade-what">${esc(r.what)}</div>
         <div class="muted" style="text-align:center">${r.total ?? "…"}</div>
         <div class="trade-price">${esc(r.price)}</div>
@@ -1022,101 +1115,78 @@
   }
 
   function renderCompare() {
-    const el = $("compare-body");
     const c = state.compare;
-    const pcBtn = $("btn-cmp-price");
-    const eqBtn = $("btn-cmp-equip");
-    const aiStopBtn = $("btn-cmp-ai-stop");
-    if (pcBtn) pcBtn.disabled = !c?.new || !!state.priceCheckLoading;
+    const a = state.analysis;
+    const worn = !!c?.current?.text && c.current.text === c.new?.text;
+    $("btn-cmp-price").disabled = !c?.new || !!state.priceCheckLoading;
     $("btn-cmp-ai").disabled = !c?.new || !!state.compareAiThinking;
-    if (aiStopBtn) aiStopBtn.hidden = !state.compareAiThinking;
-    if (eqBtn) {
-      const canEquip = !!(c && c.slot && !["noslot", "blocked", "unid"].includes(c.verdict));
-      eqBtn.hidden = !canEquip;
-      if (canEquip) {
-        eqBtn.textContent = `${tr("equip_slot")} (${c.slot})`;
-      }
-    }
+    $("btn-cmp-ai").hidden = !!state.compareAiThinking;
+    $("btn-cmp-ai-stop").hidden = !state.compareAiThinking;
+    const eqBtn = $("btn-cmp-equip");
+    eqBtn.hidden = !c?.slot || worn || ["noslot", "blocked", "unid"].includes(c.verdict);
+    if (!eqBtn.hidden) eqBtn.querySelector("span").textContent = `${tr("equip_slot")} (${slotLabel(c.slot)})`;
+
+    const ai = $("compare-ai");
+    const aiText = state.compareAiThinking ? state.compareAiStreaming : state.compareAi;
+    ai.innerHTML = aiText
+      ? `<section class="card md">${sectionHead("AI")}${renderMd(aiText)}${state.compareAiThinking ? '<span class="streaming-cursor"></span>' : ""}</section>`
+      : state.compareAiThinking ? `<div class="card muted">${esc(state.compareAiRetryText || tr("compare_ai_thinking"))}</div>` : "";
+    wireMdLinks(ai);
+
     if (!c) {
-      el.innerHTML = `<div class="card"><p class="muted">${esc(tr("compare_empty"))}</p></div>`;
+      $("compare-head").innerHTML = `<span class="tile">${icon("search")}</span><span class="finding-label">Ctrl+C</span>`;
+      $("compare-title").textContent = tr("compare_empty");
+      $("compare-body").innerHTML = "";
+      $("compare-side").innerHTML = a ? resCard(a, tr("res_short")) : "";
       return;
     }
-    const notes = Array.isArray(c.notes) ? c.notes.filter(Boolean) : [];
-    const explainHtml = (c.what_it_is || c.where_to_use || notes.length) ? `
-      <div class="card explain-card">
-        ${c.what_it_is ? `<div class="explain-row"><div class="explain-label">${esc(tr("cmp_what"))}</div><div class="explain-text">${esc(c.what_it_is)}</div></div>` : ""}
-        ${c.where_to_use ? `<div class="explain-row"><div class="explain-label">${esc(tr("cmp_where"))}</div><div class="explain-where">${esc(c.where_to_use)}</div></div>` : ""}
-        ${notes.length ? `<div class="explain-notes">${notes.map((n) => `<div class="explain-note">⚠ ${esc(n)}</div>`).join("")}</div>` : ""}
-      </div>` : "";
-    let priceHtml = "";
+    const scored = ["up", "side", "down"].includes(c.verdict);
+    const paired = !!c.current && !worn && (scored || ["check_unique", "mismatch"].includes(c.verdict));
+    const rarity = (it) => `rarity-${esc(it?.rarity || "Normal")}`;
+    const span = (it) => `<span class="${rarity(it)}">${esc(itemName(it))}</span>`;
+    // gems, currency etc. have no slot: the backend names the category instead of a verdict
+    const verdict = worn ? tr("compare_cur") : c.verdict === "noslot" ? c.verdict_text : tr(`vt_${c.verdict}`);
+    $("compare-head").innerHTML = `<span class="tile ${rarity(c.new)}">${icon(c.slot || c.category)}</span>
+      <span class="verdict"><b class="vt-${worn ? "up" : esc(c.verdict)}">${worn || c.verdict === "up" ? icon("check") : ""}${esc(verdict)}</b>${c.slot ? `<small>${esc(slotLabel(c.slot))}</small>` : ""}</span>`;
+    $("compare-title").innerHTML = (paired
+      ? esc(tr("hl_replace")).replace("{a}", () => span(c.new)).replace("{b}", () => span(c.current))
+      : span(c.new)) + (scored || c.verdict === "noslot" ? "" : `<p class="note">${esc(c.verdict_text)}</p>`);
+
+    const about = [["cmp_what", c.what_it_is], ["cmp_where", c.where_to_use]].filter(([, text]) => text && !worn);
+    const notes = worn ? [] : (c.notes || []).filter(Boolean);
+    const diff = worn ? [] : c.diff || [];
+    const col = (label, it) => `<th class="num"><small>${esc(label)}</small>${it ? `${span(it)}${it.base && it.base !== itemName(it) ? `<small>${esc(it.base)}</small>` : ""}` : `<span class="muted">${esc(tr("empty_slot"))}</span>`}</th>`;
+    const texts = [c.new, paired ? c.current : null].filter((it) => it?.text);
+    $("compare-body").innerHTML = `
+      ${about.length || notes.length ? `<section class="card explain-card">
+        ${about.map(([key, text]) => `<div class="${key}"><small>${esc(tr(key))}</small><p>${esc(text)}</p></div>`).join("")}
+        ${notes.length ? `<div><small>${esc(tr("cmp_notes"))}</small><ul class="issue-list">${notes.map((n) => `<li><i class="dot sev2"></i>${esc(n)}</li>`).join("")}</ul></div>` : ""}
+      </section>` : ""}
+      ${diff.length ? `<section class="card"><table class="compare-table">
+        <thead><tr><th><small>${esc(tr("stat"))}</small></th>${col(tr("compare_new"), c.new)}${col(tr("compare_cur"), c.current)}<th class="num"><small>${esc(tr("compare_diff"))}</small></th></tr></thead>
+        <tbody>${diff.map((d) => `<tr><td>${esc(d.label)}</td><td class="num">${fmtStatVal(d.new)}</td><td class="num worn">${fmtStatVal(d.cur)}</td><td class="num ${d.delta > 0 ? "pos" : d.delta < 0 ? "neg" : "muted"}">${d.delta > 0 ? "+" : ""}${fmtStatVal(d.delta)}</td></tr>`).join("")}</tbody>
+      </table></section>` : ""}
+      ${texts.length ? `<div class="${texts.length > 1 ? "grid-2" : "slot"}">${texts.map((it) => `<details class="item-card"><summary><span>${span(it)}<small>${esc(tr("full_text"))}</small></span>${icon("chevron")}</summary><pre class="item-text">${esc(it.text)}</pre></details>`).join("")}</div>` : ""}`;
+
+    const pc = state.priceCheck;
+    let price = "";
     if (state.priceCheckLoading) {
-      priceHtml = `<div class="card price-card muted">${esc(tr("price_checking"))}</div>`;
-    } else if (state.priceCheck) {
-      const pc = state.priceCheck;
-      priceHtml = `
-        <div class="card price-card">
-          <div class="price-head">
-            <div>
-              <div class="muted small">${esc(tr("price_title"))} · ${esc(pc.league || "")}</div>
-              <div class="price-main">${esc(pc.price_text || "—")} <span class="muted small">(${pc.total ?? 0} ${esc(tr("price_listings"))})</span></div>
-            </div>
-            <button class="btn-secondary small" ${pc.url ? `data-pc-url="${esc(pc.url)}"` : "disabled"}>${esc(tr("trade_open"))}</button>
-          </div>
-          ${pc.filters_used?.length ? `<div class="price-chips">${pc.filters_used.map((f) => `<span class="cat-tag">${esc(f)}</span>`).join("")}</div>` : ""}
-        </div>`;
+      price = `<section class="card price-card muted">${esc(tr("price_checking"))}</section>`;
+    } else if (pc) {
+      price = `<section class="card price-card">
+        ${sectionHead(tr("price_title"), `<span class="note">${esc(pc.league || "")}</span>`)}
+        <div class="price-main"><b>${esc(pc.price_text || "—")}</b><span class="note">${pc.total ?? 0} ${esc(tr("price_listings"))}</span></div>
+        ${pc.filters_used?.length ? `<small class="muted">${esc(tr("price_filters"))}</small><div class="price-chips">${pc.filters_used.map((f) => `<span class="pill">${esc(f)}</span>`).join("")}</div>` : ""}
+        <button class="btn-secondary small" ${pc.url ? `data-pc-url="${esc(pc.url)}"` : "disabled"}>${icon("search")}${esc(tr("open_trade"))}</button>
+      </section>`;
     }
-    const detailsHtml = c.slot ? `
-      <div class="grid-2">
-        <div class="card item-detail">
-          <h3 class="rarity-${esc(c.new?.rarity || "Normal")}">${esc(tr("compare_new"))}</h3>
-          <pre>${esc(c.new?.text || "")}</pre>
-        </div>
-        <div class="card item-detail">
-          <h3 class="rarity-${esc(c.current?.rarity || "Normal")}">${esc(tr("compare_cur"))}</h3>
-          <pre>${esc(c.current?.text || tr("empty_slot"))}</pre>
-        </div>
-      </div>` : `
-      <div class="card item-detail">
-        <h3 class="rarity-${esc(c.new?.rarity || "Normal")}">${esc(c.new?.title || tr("cmp_item"))}</h3>
-        <pre>${esc(c.new?.text || "")}</pre>
-      </div>`;
-    let cmpAiHtml = "";
-    if (state.compareAiThinking) {
-      if (state.compareAiStreaming) {
-        cmpAiHtml = `<div class="card md streaming"><h3>AI</h3>${renderMd(state.compareAiStreaming)}<span class="streaming-cursor"></span></div>`;
-      } else {
-        cmpAiHtml = `<div class="card muted">${esc(state.compareAiRetryText || tr("compare_ai_thinking"))}</div>`;
-      }
-    } else if (state.compareAi) {
-      cmpAiHtml = `<div class="card md"><h3>AI</h3>${renderMd(state.compareAi)}</div>`;
-    }
-    el.innerHTML = `
-      <div class="verdict-banner">
-        <div class="muted small">${esc(c.new?.title || "")}${c.slot ? ` → ${esc(c.slot)}` : ""}</div>
-        <div class="verdict-title" style="color:${esc(c.verdict_color)}">${esc(c.verdict_text)}</div>
-      </div>
-      ${explainHtml}
-      ${priceHtml}
-      ${c.diff?.length ? `
-      <div class="card">
-        <table class="cmp-table">
-          <thead><tr><th>${esc(tr("compare_stat"))}</th><th>${esc(tr("compare_new"))}</th><th>${esc(tr("compare_cur"))}</th><th>${esc(tr("compare_diff"))}</th></tr></thead>
-          <tbody>
-            ${c.diff.map((d) => {
-              const cls = d.delta > 0 ? "pos" : d.delta < 0 ? "neg" : "muted";
-              const sign = d.delta > 0 ? "+" : "";
-              return `<tr><td>${esc(d.label)}</td><td>${fmtStatVal(d.new)}</td><td>${fmtStatVal(d.cur)}</td><td class="${cls}">${sign}${fmtStatVal(d.delta)}</td></tr>`;
-            }).join("")}
-          </tbody>
-        </table>
-      </div>` : ""}
-      ${cmpAiHtml}
-      ${detailsHtml}
-    `;
-    el.querySelectorAll("button[data-pc-url]").forEach((b) => {
+    const side = $("compare-side");
+    // gear: resistances after the swap come first; anything else: the price does
+    const res = a ? resCard(a, tr(paired ? "res_after" : "res_short"), paired ? c.res_after : null) : "";
+    side.innerHTML = c.slot ? res + price : price + res;
+    side.querySelectorAll("button[data-pc-url]").forEach((b) => {
       b.onclick = () => api().open_url(b.dataset.pcUrl);
     });
-    wireMdLinks(el);
   }
 
   function renderLeagues() {
@@ -1165,7 +1235,7 @@
       renderBadge();
       renderManual();
       renderOverview();
-      toast(`✓ ${data.slot}: ${data.title}`, "ok");
+      toast(`✓ ${slotLabel(data.slot)}: ${data.title}`, "ok");
     } else if (type === "clipboard_compare") {
       state.compare = data;
       state.compareAi = "";
@@ -1703,7 +1773,7 @@
         state.manual = res.manual;
         state.analysis = res.analysis;
         renderAll();
-        toast(`✓ ${res.slot}: ${res.title}`, "ok");
+        toast(`✓ ${slotLabel(res.slot)}: ${res.title}`, "ok");
       } else toast(res.error, "err");
     };
     $("btn-clear-manual").onclick = async () => {
@@ -1903,7 +1973,7 @@
         state.priceCheck = null;
         state.priceCheckLoading = false;
         renderAll();
-        toast(`${tr("equipped_ok")} ${res.slot}`, "ok");
+        toast(`${tr("equipped_ok")}: ${slotLabel(res.slot)}`, "ok");
       } else {
         toast(res.error, "err");
       }

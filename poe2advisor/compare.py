@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from . import explain as explain_mod
 from . import i18n
-from .analysis import ONE_HAND_2H_CLASSES, TWO_HANDED_BLOCKING_CLASSES, Analysis, weights_for
+from .analysis import ONE_HAND_2H_CLASSES, RES_CAP, TWO_HANDED_BLOCKING_CLASSES, Analysis, weights_for
 from .items import (
     ALL_WEAPON_CLASSES,
     ITEM_CLASS_MAP,
@@ -30,7 +30,7 @@ class Comparison:
     mismatch_classes: tuple = ()  # (new_class, cur_class)
     category: str = ""
     badge: str = ""
-    badge_color: str = "#8b93a5"
+    badge_color: str = "#aaaaaa"
     what_it_is: str = ""
     where_to_use: str = ""
     notes: list = field(default_factory=list)
@@ -250,3 +250,18 @@ def compare(item: Item, analysis: Analysis | None, lang: str | None = None) -> C
         c.verdict = raw_verdict
 
     return _attach_explanation(c, analysis, eff_lang)
+
+
+def res_after(c: Comparison, analysis: Analysis | None) -> dict:
+    """Character resistances that change if the new item replaces the current one."""
+    if analysis is None:
+        return {}
+    out = {}
+    for k, _new, _cur, delta in c.diff:
+        if not delta or k not in analysis.res or (k == "chaos_res" and analysis.ci):
+            continue
+        cur = analysis.res[k]
+        # ponytail: without PoB2 the overcap is unknown, so a capped res may read lower than in game
+        raw = cur + analysis.overcap.get(k, 0.0) + delta
+        out[k] = min(max(RES_CAP, cur), raw)
+    return out

@@ -69,6 +69,8 @@ class Analysis:
     archetype: str = "hybrid"
     blood_magic: bool = False
     mom: bool = False
+    pool: float = 0.0  # Life + ES (+ Mana with MoM)
+    pool_target: float = 0.0  # rough target for the level
 
 
 _MINION_KEYWORDS = (
@@ -336,4 +338,5 @@ def analyze(build: Build) -> Analysis:
         build, es_based, issues, slots, weapons, res, deficits, tinfo, nearby,
         blocked_slots=blocked_slots, ci=has_ci, keystones=sorted(keystones), overcap=overcap,
         archetype=archetype, blood_magic=has_bm, mom=has_mom,
+        pool=pool, pool_target=expected,
     )

@@ -1,6 +1,12 @@
 """UI strings (Ukrainian / English)."""
 from __future__ import annotations
 
+# The web UI keeps the same names in app.js (I18N.uk.slots)
+SLOTS_UK = {
+    "Weapon 1": "Зброя 1", "Weapon 2": "Зброя 2", "Helmet": "Шолом", "Body Armour": "Обладунок", "Gloves": "Рукавиці",
+    "Boots": "Черевики", "Amulet": "Амулет", "Ring 1": "Перстень 1", "Ring 2": "Перстень 2", "Belt": "Пояс",
+}
+
 _T = {
     "err_no_code": ("Спочатку встав код білда з PoB2.", "Paste a PoB2 build code first."),
     "ai_no_key": ("API-ключ не задано — поради AI пропущено. Відкрий Налаштування.",
@@ -9,15 +15,16 @@ _T = {
                 "AI is still processing the previous request. Please wait."),
     "compare_not_item": ("У буфері обміну зараз не предмет із PoE2.",
                          "Clipboard does not contain a PoE2 item."),
-    "verdict_up": ("⬆ Схоже на апгрейд", "⬆ Looks like an upgrade"),
-    "verdict_side": ("↔ Приблизно те саме", "↔ Roughly the same"),
-    "verdict_down": ("⬇ Гірше за поточний", "⬇ Worse than current"),
+    "price_line": ("Ціна: {text}", "Price: {text}"),
+    "verdict_up": ("Схоже на апгрейд", "Looks like an upgrade"),
+    "verdict_side": ("Приблизно те саме", "Roughly the same"),
+    "verdict_down": ("Гірше за поточний", "Worse than current"),
     "verdict_noslot": ("Цей тип предмета не порівнюється з шмотом", "This item type is not compared with gear"),
     "verdict_nobuild": ("Спершу завантаж білд", "Load a build first"),
-    "verdict_blocked": ("⛔ Слот заблоковано ({reason})", "⛔ Slot blocked ({reason})"),
-    "verdict_check_unique": ("⚠ Унік з особливими механіками — перевір через AI", "⚠ Unique mechanics — verify with AI"),
-    "verdict_mismatch": ("⚠ Інший тип зброї ({new_cls} ≠ {cur_cls})", "⚠ Different weapon class ({new_cls} ≠ {cur_cls})"),
-    "verdict_unid": ("❓ Неідентифікований предмет", "❓ Unidentified item"),
+    "verdict_blocked": ("Слот заблоковано ({reason})", "Slot blocked ({reason})"),
+    "verdict_check_unique": ("Унік з особливими механіками — перевір через AI", "Unique mechanics — verify with AI"),
+    "verdict_mismatch": ("Інший тип зброї ({new_cls} ≠ {cur_cls})", "Different weapon class ({new_cls} ≠ {cur_cls})"),
+    "verdict_unid": ("Неідентифікований предмет", "Unidentified item"),
     "issue_res_uncapped": ("{res}: {value:g}% (до капу 75% бракує {missing:g}%)", "{res}: {value:g}% (missing {missing:g}% to 75% cap)"),
     "issue_chaos_negative": ("Хаос-резист від'ємний ({value:g}%)", "Chaos resistance is negative ({value:g}%)"),
     "issue_low_pool": ("Мало Life+ES: {pool:g} (орієнтир для рівня ~{expected:g})", "Low Life+ES: {pool:g} (rough target ~{expected:g})"),
@@ -40,6 +47,10 @@ def set_lang(lang: str):
 
 def lang() -> str:
     return _lang
+
+
+def slot(name: str) -> str:
+    return SLOTS_UK.get(name, name) if _lang == "uk" else name
 
 
 def t(key: str, **kw) -> str:

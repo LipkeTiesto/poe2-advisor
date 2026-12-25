@@ -42,8 +42,8 @@ def _apply_win32_chrome(title: str, icon_path: Path) -> None:
         corner = ctypes.c_int(2)
         dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(corner), ctypes.sizeof(corner))
 
-        # DWMWA_BORDER_COLOR = 34, BGR for #2c3240 -> 0x0040322C
-        border_col = ctypes.c_int(0x0040322C)
+        # DWMWA_BORDER_COLOR = 34, BGR for #2c2c31 -> 0x00312C2C
+        border_col = ctypes.c_int(0x00312C2C)
         dwmapi.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(border_col), ctypes.sizeof(border_col))
 
         # Set small & big icons from icon.ico (IMAGE_ICON=1, LR_LOADFROMFILE=0x10)
@@ -162,7 +162,7 @@ def main() -> None:
         frameless=True,
         easy_drag=False,
         resizable=True,
-        background_color="#0d0f12",
+        background_color="#141416",
     )
     bridge._attach_window(win)
     bridge._on_exit_hook = _release_single_instance

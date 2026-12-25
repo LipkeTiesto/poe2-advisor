@@ -283,3 +283,126 @@ def ai_searches(spec: list, analysis) -> list[TradeSearch]:
         if stats:
             out.append(TradeSearch(norm_slot, cat, stats, source="ai"))
     return out
+
+
+_PRICE_CHECK_STAT_ORDER = (
+    "move_speed", "spirit", "life", "es", "total_ele_res",
+    "fire_res", "cold_res", "lightning_res", "chaos_res",
+    "str", "dex", "int",
+)
+
+
+def price_check_item(item, league: str, fetch_prices: bool = True) -> dict:
+    """Estimate market price of an item (Unique/Relic by name, Rare/Magic by key mods at 80% floor)."""
+    from .items import ITEM_CLASS_MAP, STAT_LABELS, extract_stats
+
+    lg_name = league or "Standard"
+    lg = urllib.parse.quote(lg_name)
+    filters_used: list[str] = []
+    q: dict = {
+        "query": {
+            "status": {"option": "online"},
+            "filters": {},
+        },
+        "sort": {"price": "asc"},
+    }
+
+    if item.rarity in ("Unique", "Relic") and (item.name or item.base):
+        if item.name and item.name != item.base:
+            q["query"]["name"] = item.name
+        q["query"]["type"] = item.base or item.name
+        q["query"]["filters"]["type_filters"] = {"filters": {"rarity": {"option": "unique"}}}
+        filters_used.append(f"Unique: {item.title}")
+    else:
+        cat = ITEM_CLASS_MAP.get(item.item_class, ([], ""))[1]
+        if cat:
+            q["query"]["filters"]["type_filters"] = {"filters": {"category": {"option": cat}}}
+            filters_used.append(cat)
+        st = extract_stats(item)
+        stat_filters: list[dict] = []
+        has_total_ele = False
+        for k in _PRICE_CHECK_STAT_ORDER:
+            if len(stat_filters) >= 4:
+                break
+            if k in ("fire_res", "cold_res", "lightning_res") and has_total_ele:
+                continue
+            val = st.get(k, 0)
+            if not val or val <= 0:
+                continue
+            sid_key = "ele_res" if k == "total_ele_res" else k
+            sid = STAT_IDS.get(sid_key)
+            if not sid:
+                continue
+            floor_val = max(1, int(val * 0.8))
+            stat_filters.append({"id": sid, "value": {"min": floor_val}})
+            filters_used.append(f"{STAT_LABELS.get(k, k)} ≥{floor_val}")
+            if k == "total_ele_res":
+                has_total_ele = True
+        if stat_filters:
+            if len(stat_filters) > 2:
+                q["query"]["stats"] = [{
+                    "type": "count",
+                    "value": {"min": max(1, len(stat_filters) - 1)},
+                    "filters": stat_filters,
+                }]
+            else:
+                q["query"]["stats"] = [{"type": "and", "filters": stat_filters}]
+        else:
+            q["query"]["stats"] = [{"type": "and", "filters": []}]
+
+    fallback = f"{BASE}/trade2/search/poe2/{lg}?q=" + urllib.parse.quote(json.dumps(q, separators=(",", ":")))
+    url = fallback
+    total = 0
+    prices: list[tuple[float, str]] = []
+    error = ""
+    try:
+        r = _request("POST", f"{BASE}/api/trade2/search/poe2/{lg}", data=json.dumps(q))
+        if r.status_code != 200:
+            try:
+                error = r.json().get("error", {}).get("message", f"HTTP {r.status_code}")
+            except Exception:
+                error = f"HTTP {r.status_code}"
+        else:
+            j = r.json()
+            total = int(j.get("total", 0))
+            url = f"{BASE}/trade2/search/poe2/{lg}/{j['id']}"
+            ids = j.get("result", [])[:10]
+            if fetch_prices and ids:
+                r2 = _request("GET", f"{BASE}/api/trade2/fetch/{','.join(ids)}?query={j['id']}")
+                if r2.status_code == 200:
+                    for res in r2.json().get("result", []) or []:
+                        p = ((res or {}).get("listing") or {}).get("price") or {}
+                        if p.get("amount") is not None:
+                            prices.append((float(p["amount"]), p.get("currency", "?")))
+    except Exception as e:
+        error = str(e)[:120]
+
+    min_price = None
+    median_price = None
+    if error:
+        price_text = error
+    elif not prices:
+        price_text = "—" if total == 0 else "?"
+    else:
+        by_cur: dict[str, list[float]] = {}
+        for a, c in prices:
+            by_cur.setdefault(c, []).append(a)
+        cur, amounts = max(by_cur.items(), key=lambda kv: len(kv[1]))
+        min_price = min(amounts)
+        median_price = statistics.median(amounts)
+        price_text = f"{min_price:g}–{median_price:g} {cur}"
+
+    return {
+        "item_title": item.title,
+        "rarity": item.rarity,
+        "league": lg_name,
+        "total": total,
+        "price_text": price_text,
+        "min_price": min_price,
+        "median_price": median_price,
+        "sample_count": len(prices),
+        "listings": [{"amount": a, "currency": c} for a, c in prices[:10]],
+        "url": url,
+        "filters_used": filters_used,
+        "error": error,
+    }

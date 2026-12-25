@@ -52,8 +52,8 @@ def sort_goals(goals: list[Goal]) -> list[Goal]:
     return sorted(goals, key=lambda g: (g.done, g.priority, 0 if g.source == "user" else 1))
 
 
-def load() -> list[Goal]:
-    p = config.goals_path()
+def load(path=None) -> list[Goal]:
+    p = path if path is not None else config.goals_path()
     if not p.exists():
         return []
     try:
@@ -74,9 +74,11 @@ def load() -> list[Goal]:
         return []
 
 
-def save(goals: list[Goal]) -> None:
+def save(goals: list[Goal], path=None) -> None:
     payload = [asdict(g) for g in sort_goals(goals)]
-    config.goals_path().write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    target = path if path is not None else config.goals_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def from_ai_spec(spec: list) -> list[Goal]:

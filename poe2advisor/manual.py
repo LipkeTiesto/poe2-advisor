@@ -176,7 +176,7 @@ def to_build(char: ManualCharacter) -> pob.Build:
     return b
 
 
-def save(char: ManualCharacter) -> None:
+def save(char: ManualCharacter, path=None) -> None:
     payload = {
         "name": char.name,
         "level": char.level,
@@ -188,11 +188,13 @@ def save(char: ManualCharacter) -> None:
         "notes": char.notes,
         "_last_ring": char._last_ring,
     }
-    config.manual_profile_path().write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    target = path if path is not None else config.manual_profile_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def load() -> ManualCharacter:
-    p = config.manual_profile_path()
+def load(path=None) -> ManualCharacter:
+    p = path if path is not None else config.manual_profile_path()
     if not p.exists():
         return ManualCharacter()
     try:

@@ -73,7 +73,8 @@ def main() -> None:
         assert ico_path.exists(), f"Missing exe icon: {ico_path}"
         state = bridge.get_init_state()
         assert "settings" in state and "manual" in state
-        print("SMOKE OK")
+        if sys.stdout is not None:
+            print("SMOKE OK")
         return
 
     try:

@@ -131,6 +131,16 @@
       shot_updated: "✓ Оновлено:",
       chars_found: "Знайдено персонажів:",
       compare_ai_thinking: "AI порівнює предмети…",
+      chat_clear: "Очистити чат",
+      price_check: "Оцінити ціну",
+      price_checking: "Шукаю ціни на PoE2 Trade…",
+      price_title: "Оцінка ринку",
+      price_listings: "лотів",
+      s_auto_price: "Авто-перевірка ціни при Ctrl+C (PoE2 Trade)",
+      profile_new: "Назва нового персонажа:",
+      profile_default: "Персонаж",
+      update_available: "Доступно",
+      profile_confirm_del: "Видалити профіль персонажа?",
     },
     en: {
       app_title: "PoE2 Advisor",
@@ -261,6 +271,16 @@
       shot_updated: "✓ Updated:",
       chars_found: "Characters found:",
       compare_ai_thinking: "AI is comparing items…",
+      chat_clear: "Clear chat",
+      price_check: "Price check",
+      price_checking: "Checking PoE2 Trade prices…",
+      price_title: "Market price check",
+      price_listings: "listings",
+      s_auto_price: "Auto price-check on Ctrl+C (PoE2 Trade)",
+      profile_new: "New character name:",
+      profile_default: "Character",
+      update_available: "Update",
+      profile_confirm_del: "Delete this character profile?",
     }
   };
 
@@ -278,7 +298,10 @@
     trade: [],
     goals: [],
     chat: [],
+    profiles: [],
+    activeProfileId: "default",
     aiThinking: false,
+    aiStreamingText: "",
     aiRetryText: "",
     aiError: null,
     detectedClientLog: "",
@@ -286,6 +309,9 @@
     compare: null,
     compareAi: "",
     compareAiThinking: false,
+    priceCheck: null,
+    priceCheckLoading: false,
+    updateInfo: null,
     highlightTradeSlot: "",
     selectedSlot: null,
     captureMode: false,
@@ -443,6 +469,47 @@
       $("badge-title").textContent = cls;
       $("badge-meta").textContent = `Lv ${a.level} · ${srcLabel}`;
     }
+  }
+
+  function stripStreamingJson(md) {
+    let s = String(md || "");
+    s = s.replace(/```json[\s\S]*?```/gi, "");
+    const openIdx = s.search(/```json\b/i);
+    if (openIdx !== -1) s = s.slice(0, openIdx);
+    return s.trim();
+  }
+
+  function renderUpdatePill() {
+    const btn = $("btn-update-pill");
+    if (!btn) return;
+    const u = state.updateInfo;
+    if (u && u.available && u.latest) {
+      btn.textContent = `↑ ${u.latest}`;
+      btn.title = `${tr("update_available")}: ${u.latest}`;
+      btn.hidden = false;
+    } else {
+      btn.hidden = true;
+    }
+  }
+
+  function renderProfiles() {
+    const sel = $("profile-select");
+    const delBtn = $("btn-profile-del");
+    if (!sel) return;
+    const list = state.profiles || [];
+    if (!list.length) {
+      sel.innerHTML = `<option value="default">${esc(tr("profile_default"))}</option>`;
+      if (delBtn) delBtn.disabled = true;
+      return;
+    }
+    sel.innerHTML = list.map((p) => {
+      const label = p.name
+        ? `${p.name} (Lv ${p.level || 1})`
+        : `${p.class_name || tr("profile_default")} (Lv ${p.level || 1})`;
+      return `<option value="${esc(p.id)}">${esc(label)}</option>`;
+    }).join("");
+    sel.value = state.activeProfileId || list[0].id;
+    if (delBtn) delBtn.disabled = list.length <= 1;
   }
 
   function renderOverview() {
@@ -757,9 +824,11 @@
     const el = $("ai-stream");
     const sendBtn = $("btn-chat-send");
     const chatIn = $("chat-input");
+    const clearBtn = $("btn-chat-clear");
     if (sendBtn) sendBtn.disabled = !!state.aiThinking;
     if (chatIn) chatIn.disabled = !!state.aiThinking;
-    if (!state.chat.length && !state.aiThinking && !state.aiError) {
+    if (clearBtn) clearBtn.disabled = !!state.aiThinking;
+    if (!state.chat.length && !state.aiThinking && !state.aiStreamingText && !state.aiError) {
       el.innerHTML = `<div class="msg"><p class="muted">${esc(tr("ai_empty"))}</p></div>`;
       return;
     }
@@ -773,17 +842,27 @@
         </div>
       </div>` : "";
     const thinkingText = state.aiRetryText || tr("ai_thinking");
+    let streamHtml = "";
+    if (state.aiThinking) {
+      const cleanStream = state.aiStreamingText ? stripStreamingJson(state.aiStreamingText) : "";
+      if (cleanStream) {
+        streamHtml = `<div class="msg md streaming">${renderMd(cleanStream)}<span class="streaming-cursor"></span></div>`;
+      } else {
+        streamHtml = `<div class="msg muted">${esc(thinkingText)}</div>`;
+      }
+    }
     el.innerHTML = state.chat.map((m) =>
       m.role === "user"
         ? `<div class="msg user">${esc(m.content)}</div>`
         : `<div class="msg md">${renderMd(m.content)}</div>`
-    ).join("") + (state.aiThinking ? `<div class="msg muted">${esc(thinkingText)}</div>` : "") + errHtml;
+    ).join("") + streamHtml + errHtml;
     wireMdLinks(el);
     const rb = $("btn-ai-retry");
     if (rb) {
       rb.onclick = async () => {
         state.aiError = null;
         state.aiRetryText = "";
+        state.aiStreamingText = "";
         state.aiThinking = true;
         renderChat();
         const res = await api().retry_last_ai();
@@ -836,16 +915,36 @@
   function renderCompare() {
     const el = $("compare-body");
     const c = state.compare;
+    const pcBtn = $("btn-cmp-price");
+    if (pcBtn) pcBtn.disabled = !c?.new || !!state.priceCheckLoading;
     $("btn-cmp-ai").disabled = !c || ["noslot", "nobuild", "blocked"].includes(c.verdict) || !!state.compareAiThinking;
     if (!c) {
       el.innerHTML = `<div class="card"><p class="muted">${esc(tr("compare_empty"))}</p></div>`;
       return;
+    }
+    let priceHtml = "";
+    if (state.priceCheckLoading) {
+      priceHtml = `<div class="card price-card muted">${esc(tr("price_checking"))}</div>`;
+    } else if (state.priceCheck) {
+      const pc = state.priceCheck;
+      priceHtml = `
+        <div class="card price-card">
+          <div class="price-head">
+            <div>
+              <div class="muted small">${esc(tr("price_title"))} · ${esc(pc.league || "")}</div>
+              <div class="price-main">${esc(pc.price_text || "—")} <span class="muted small">(${pc.total ?? 0} ${esc(tr("price_listings"))})</span></div>
+            </div>
+            <button class="btn-secondary small" ${pc.url ? `data-pc-url="${esc(pc.url)}"` : "disabled"}>${esc(tr("trade_open"))}</button>
+          </div>
+          ${pc.filters_used?.length ? `<div class="price-chips">${pc.filters_used.map((f) => `<span class="cat-tag">${esc(f)}</span>`).join("")}</div>` : ""}
+        </div>`;
     }
     el.innerHTML = `
       <div class="verdict-banner">
         <div class="muted small">${esc(c.new?.title || "")}${c.slot ? ` → ${esc(c.slot)}` : ""}</div>
         <div class="verdict-title" style="color:${esc(c.verdict_color)}">${esc(c.verdict_text)}</div>
       </div>
+      ${priceHtml}
       ${c.diff?.length ? `
       <div class="card">
         <table class="cmp-table">
@@ -871,6 +970,9 @@
         </div>
       </div>
     `;
+    el.querySelectorAll("button[data-pc-url]").forEach((b) => {
+      b.onclick = () => api().open_url(b.dataset.pcUrl);
+    });
     wireMdLinks(el);
   }
 
@@ -887,6 +989,8 @@
     if (state.settings?.version && $("app-ver")) {
       $("app-ver").textContent = "v" + state.settings.version;
     }
+    renderUpdatePill();
+    renderProfiles();
     renderBadge();
     renderGoals();
     renderOverview();
@@ -916,6 +1020,8 @@
     } else if (type === "manual_captured") {
       state.manual = data.manual;
       state.analysis = data.analysis;
+      if (data.profiles) state.profiles = data.profiles;
+      renderProfiles();
       renderBadge();
       renderManual();
       renderOverview();
@@ -924,7 +1030,20 @@
       state.compare = data;
       state.compareAi = "";
       state.compareAiThinking = false;
+      state.priceCheck = null;
+      state.priceCheckLoading = false;
       renderCompare();
+    } else if (type === "price_check_done") {
+      state.priceCheckLoading = false;
+      state.priceCheck = data || null;
+      renderCompare();
+    } else if (type === "profiles_update") {
+      if (data?.profiles) state.profiles = data.profiles;
+      if (data?.active_profile_id) state.activeProfileId = data.active_profile_id;
+      renderProfiles();
+    } else if (type === "update_available") {
+      state.updateInfo = data || null;
+      renderUpdatePill();
     } else if (type === "trade_update") {
       state.trade = data || [];
       renderTrade();
@@ -935,17 +1054,25 @@
     } else if (type === "level_up") {
       state.manual = data.manual;
       if (data.analysis) state.analysis = data.analysis;
+      if (data.profiles) state.profiles = data.profiles;
+      renderProfiles();
       renderBadge();
       renderManual();
       renderClientLog();
       renderOverview();
       toast(`↑ ${data.name}: Lv ${data.level}`, "ok");
+    } else if (type === "ai_chunk") {
+      state.aiThinking = true;
+      state.aiStreamingText = data?.text || "";
+      renderChat();
     } else if (type === "ai_retry") {
+      state.aiStreamingText = "";
       state.aiRetryText = `${tr("ai_retry_status")} ${data.attempt}/${data.total}…`;
       $("status-text").textContent = state.aiRetryText;
       renderChat();
     } else if (type === "ai_done") {
       state.aiThinking = false;
+      state.aiStreamingText = "";
       state.aiRetryText = "";
       state.aiError = null;
       state.chat = data.full_chat || [{ role: "assistant", content: data.markdown }];
@@ -955,6 +1082,7 @@
       switchView("ai");
     } else if (type === "chat_done") {
       state.aiThinking = false;
+      state.aiStreamingText = "";
       state.aiRetryText = "";
       state.aiError = null;
       state.chat = data.full_chat || [];
@@ -962,6 +1090,7 @@
       renderChat();
     } else if (type === "ai_error") {
       state.aiThinking = false;
+      state.aiStreamingText = "";
       state.aiRetryText = "";
       state.aiError = data;
       $("status-text").textContent = "";
@@ -1014,6 +1143,7 @@
     $("s-ollama").value = s.ollama_url || "http://localhost:11434";
     $("s-watch").checked = !!s.watch_clipboard;
     $("s-popup").checked = !!s.show_popup;
+    if ($("s-auto-price")) $("s-auto-price").checked = !!s.auto_price_check;
     $("s-watch-log").checked = s.watch_client_log !== false;
     $("s-log-path").value = s.client_log_path || "";
     $("s-log-path").placeholder = state.detectedClientLog || "A:\\SteamLibrary\\...\\Path of Exile 2\\logs\\Client.txt";
@@ -1059,6 +1189,7 @@
       if (res.ok) {
         state.manual = res.manual;
         state.analysis = res.analysis;
+        if (res.profiles) state.profiles = res.profiles;
         renderAll();
         $("shot-status").textContent = `${tr("shot_updated")} ${(res.updated || []).join(", ")}`;
         toast(tr("saved"), "ok");
@@ -1081,6 +1212,72 @@
     $("titlebar").ondblclick = (e) => {
       if (e.target.closest(".titlebar-controls")) return;
       $("btn-win-max").click();
+    };
+    $("btn-update-pill").onclick = () => {
+      if (state.updateInfo?.url) api().open_url(state.updateInfo.url);
+    };
+
+    // Profiles
+    $("profile-select").onchange = async (e) => {
+      const res = await api().switch_profile(e.target.value);
+      if (res.ok) {
+        state.profiles = res.profiles || [];
+        state.activeProfileId = res.active_profile_id;
+        state.manual = res.manual;
+        state.analysis = res.analysis;
+        state.goals = res.goals || [];
+        state.chat = res.chat || [];
+        state.trade = res.trade || [];
+        state.priceCheck = null;
+        state.priceCheckLoading = false;
+        state.selectedSlot = null;
+        renderAll();
+      } else {
+        renderProfiles();
+        toast(res.error, "err");
+      }
+    };
+    $("btn-profile-add").onclick = async () => {
+      const raw = window.prompt(tr("profile_new"), "");
+      if (raw === null) return;
+      const name = raw.trim();
+      const res = await api().create_profile(name);
+      if (res.ok) {
+        state.profiles = res.profiles || [];
+        state.activeProfileId = res.active_profile_id;
+        state.manual = res.manual;
+        state.analysis = res.analysis;
+        state.goals = res.goals || [];
+        state.chat = res.chat || [];
+        state.trade = res.trade || [];
+        state.priceCheck = null;
+        state.priceCheckLoading = false;
+        state.selectedSlot = null;
+        renderAll();
+        toast(tr("saved"), "ok");
+      } else {
+        toast(res.error, "err");
+      }
+    };
+    $("btn-profile-del").onclick = async () => {
+      if ((state.profiles || []).length <= 1) return;
+      if (!window.confirm(tr("profile_confirm_del"))) return;
+      const res = await api().delete_profile(state.activeProfileId);
+      if (res.ok) {
+        state.profiles = res.profiles || [];
+        state.activeProfileId = res.active_profile_id;
+        state.manual = res.manual;
+        state.analysis = res.analysis;
+        state.goals = res.goals || [];
+        state.chat = res.chat || [];
+        state.trade = res.trade || [];
+        state.priceCheck = null;
+        state.priceCheckLoading = false;
+        state.selectedSlot = null;
+        renderAll();
+      } else {
+        toast(res.error, "err");
+      }
     };
 
     document.querySelectorAll(".nav-item").forEach((b) => { b.onclick = () => switchView(b.dataset.view); });
@@ -1143,6 +1340,7 @@
         ollama_url: $("s-ollama").value,
         watch_clipboard: $("s-watch").checked,
         show_popup: $("s-popup").checked,
+        auto_price_check: $("s-auto-price") ? $("s-auto-price").checked : false,
         watch_client_log: $("s-watch-log").checked,
         client_log_path: $("s-log-path").value,
       });
@@ -1331,7 +1529,13 @@
       const name = $("oauth-chars").value;
       if (!name) return;
       const res = await api().oauth_import_character(name);
-      if (res.ok) { state.analysis = res.analysis; renderAll(); switchView("overview"); toast(name, "ok"); }
+      if (res.ok) {
+        state.analysis = res.analysis;
+        if (res.profiles) state.profiles = res.profiles;
+        renderAll();
+        switchView("overview");
+        toast(name, "ok");
+      }
       else toast(res.error, "err");
     };
     $("btn-copy-email").onclick = async () => {
@@ -1353,11 +1557,28 @@
     };
     $("btn-pob-import").onclick = async () => {
       const res = await api().import_pob($("pob-code").value);
-      if (res.ok) { state.analysis = res.analysis; renderAll(); switchView("overview"); toast("PoB2 OK", "ok"); }
+      if (res.ok) {
+        state.analysis = res.analysis;
+        if (res.profiles) state.profiles = res.profiles;
+        renderAll();
+        switchView("overview");
+        toast("PoB2 OK", "ok");
+      }
       else toast(res.error, "err");
     };
 
     // Chat
+    $("btn-chat-clear").onclick = async () => {
+      const res = await api().clear_chat();
+      if (res.ok) {
+        state.chat = [];
+        state.aiError = null;
+        state.aiStreamingText = "";
+        renderChat();
+      } else {
+        toast(res.error, "err");
+      }
+    };
     $("chat-form").onsubmit = async (e) => {
       e.preventDefault();
       if (state.aiThinking) return;
@@ -1366,6 +1587,7 @@
       $("chat-input").value = "";
       state.aiError = null;
       state.aiRetryText = "";
+      state.aiStreamingText = "";
       state.aiThinking = true;
       renderChat();
       const res = await api().send_chat(q);
@@ -1383,8 +1605,26 @@
     // Compare
     $("btn-cmp-clip").onclick = async () => {
       const res = await api().compare_clipboard();
-      if (res.ok) { state.compare = res.comparison; state.compareAi = ""; state.compareAiThinking = false; renderCompare(); }
+      if (res.ok) {
+        state.compare = res.comparison;
+        state.compareAi = "";
+        state.compareAiThinking = false;
+        state.priceCheck = null;
+        state.priceCheckLoading = false;
+        renderCompare();
+      }
       else toast(res.error, "err");
+    };
+    $("btn-cmp-price").onclick = async () => {
+      if (!state.compare?.new || state.priceCheckLoading) return;
+      state.priceCheckLoading = true;
+      renderCompare();
+      const res = await api().price_check_last();
+      if (!res.ok) {
+        state.priceCheckLoading = false;
+        renderCompare();
+        toast(res.error, "err");
+      }
     };
     $("btn-cmp-ai").onclick = async () => {
       if (state.compareAiThinking) return;
@@ -1408,6 +1648,11 @@
     state.analysis = s.analysis;
     state.trade = s.trade || [];
     state.goals = s.goals || [];
+    state.chat = s.chat || [];
+    state.profiles = s.profiles || [];
+    state.activeProfileId = s.active_profile_id || "default";
+    state.updateInfo = s.update_info || null;
+    state.priceCheck = s.price_check || null;
     state.captureMode = s.capture_mode;
     state.detectedClientLog = s.detected_client_log || "";
     state.recentClientChars = s.recent_client_chars || [];

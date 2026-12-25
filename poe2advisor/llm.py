@@ -26,7 +26,20 @@ class LLMError(Exception):
         self.retryable = retryable
 
 
+def _ensure_utf8(r: requests.Response) -> None:
+    """Override missing or RFC-2616 ISO-8859-1 fallback encoding to UTF-8.
+
+    JSON (RFC 8259) and Server-Sent Events (text/event-stream) are always UTF-8,
+    but requests defaults text/* responses without a charset parameter to
+    ISO-8859-1, turning Cyrillic and Unicode punctuation into mojibake.
+    """
+    enc = getattr(r, "encoding", None)
+    if not enc or (isinstance(enc, str) and enc.lower() in ("iso-8859-1", "latin-1", "latin1")):
+        r.encoding = "utf-8"
+
+
 def _check(r: requests.Response):
+    _ensure_utf8(r)
     if r.status_code >= 400:
         try:
             j = r.json()
@@ -162,11 +175,11 @@ def _chat_stream_once(settings, system: str, messages: list[dict], timeout: int,
     chunks: list[str] = []
     with r:
         _check(r)
-        for raw in r.iter_lines(decode_unicode=True):
+        for raw in r.iter_lines(decode_unicode=False):
             if not raw:
                 continue
             line = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
-            line = line.strip()
+            line = line.lstrip("\ufeff").strip()
             if not line:
                 continue
             delta = ""

@@ -879,7 +879,7 @@ Implicits: 0
                 self.assertNotIn("api_keys", ser)
                 self.assertTrue(ser["api_keys_configured"]["gemini"])
                 self.assertNotIn("AIzaSecret123456", ser["api_keys_masked"]["gemini"])
-                self.assertEqual(ser["version"], "0.5.0")
+                self.assertEqual(ser["version"], "0.5.1")
 
                 # Blank string preserves existing key
                 br.save_settings({"api_keys": {"gemini": ""}})
@@ -1152,6 +1152,90 @@ class TestV04Features(unittest.TestCase):
                 )
             self.assertTrue(ctx.exception.retryable)
             self.assertIn("Empty streamed response", str(ctx.exception))
+
+    def test_llm_streaming_and_http_utf8_without_charset_header(self):
+        import io
+        import json as _json
+        import requests as _req
+        from requests.structures import CaseInsensitiveDict
+
+        sample = "Привіт! Підніми Life до 1,800–2,000 💪"
+        part1 = "Привіт! Підніми Life до "
+        part2 = "1,800–2,000 💪"
+        msgs = [{"role": "user", "content": "дай пораду"}]
+
+        def _make_response(content_type: str, raw_bytes: bytes, status_code: int = 200, streamed: bool = True):
+            r = _req.Response()
+            r.status_code = status_code
+            r.headers = CaseInsensitiveDict({"Content-Type": content_type})
+            r.encoding = _req.utils.get_encoding_from_headers(r.headers)
+            if streamed:
+                r.raw = io.BytesIO(raw_bytes)
+            else:
+                r._content = raw_bytes
+            return r
+
+        # 1. Gemini SSE without charset (requests defaults text/* to ISO-8859-1)
+        g_body = (
+            "data: " + _json.dumps({"candidates": [{"content": {"parts": [{"text": part1}]}}]}, ensure_ascii=False) + "\n\n"
+            "data: " + _json.dumps({"candidates": [{"content": {"parts": [{"text": part2}]}}]}, ensure_ascii=False) + "\n\n"
+            "data: [DONE]\n\n"
+        ).encode("utf-8")
+        r_gem = _make_response("text/event-stream", g_body)
+        self.assertEqual(r_gem.encoding, "ISO-8859-1")
+        chunks = []
+        with mock.patch("requests.post", return_value=r_gem):
+            out = llm.chat(
+                config.Settings(provider="gemini", api_keys={"gemini": "k"}),
+                "sys", msgs, on_chunk=lambda d, _f: chunks.append(d),
+            )
+        self.assertEqual(out, sample)
+        self.assertEqual(chunks, [part1, part2])
+        self.assertNotIn("â\x80\x93", out)
+        self.assertNotIn("Ð", out)
+
+        # 2. OpenAI SSE without charset
+        o_body = (
+            "data: " + _json.dumps({"choices": [{"delta": {"content": sample}}]}, ensure_ascii=False) + "\n\n"
+            "data: [DONE]\n\n"
+        ).encode("utf-8")
+        r_oa = _make_response("text/event-stream", o_body)
+        self.assertEqual(r_oa.encoding, "ISO-8859-1")
+        with mock.patch("requests.post", return_value=r_oa):
+            out_oa = llm.chat(
+                config.Settings(provider="openai", api_keys={"openai": "k"}),
+                "sys", msgs, on_chunk=lambda _d, _f: None,
+            )
+        self.assertEqual(out_oa, sample)
+
+        # 3. Ollama NDJSON with text/plain without charset (with optional UTF-8 BOM)
+        ol_body = ("\ufeff" + _json.dumps({"message": {"content": sample}, "done": True}, ensure_ascii=False) + "\n").encode("utf-8")
+        r_ol = _make_response("text/plain", ol_body)
+        self.assertEqual(r_ol.encoding, "ISO-8859-1")
+        with mock.patch("requests.post", return_value=r_ol):
+            out_ol = llm.chat(
+                config.Settings(provider="ollama"),
+                "sys", msgs, on_chunk=lambda _d, _f: None,
+            )
+        self.assertEqual(out_ol, sample)
+
+        # 4. Non-streaming _chat_once with text/plain UTF-8 JSON body without charset
+        ns_body = _json.dumps({"candidates": [{"content": {"parts": [{"text": sample}]}}]}, ensure_ascii=False).encode("utf-8")
+        r_ns = _make_response("text/plain", ns_body, streamed=False)
+        self.assertEqual(r_ns.encoding, "ISO-8859-1")
+        with mock.patch("requests.post", return_value=r_ns):
+            out_ns = llm.chat(config.Settings(provider="gemini", api_keys={"gemini": "k"}), "sys", msgs)
+        self.assertEqual(out_ns, sample)
+
+        # 5. HTTP 500 error body with text/plain Ukrainian text without charset
+        err_msg = "Помилка сервера: діапазон 1,800–2,000"
+        r_err = _make_response("text/plain", err_msg.encode("utf-8"), status_code=500, streamed=False)
+        self.assertEqual(r_err.encoding, "ISO-8859-1")
+        with mock.patch("requests.post", return_value=r_err):
+            with self.assertRaises(llm.LLMError) as ctx:
+                llm.chat(config.Settings(provider="gemini", api_keys={"gemini": "k"}), "sys", msgs, retries=0)
+        self.assertIn(err_msg, str(ctx.exception))
+        self.assertNotIn("Ð", str(ctx.exception))
 
     def test_price_check_unique_rare_and_error_fallback(self):
         import json as _json

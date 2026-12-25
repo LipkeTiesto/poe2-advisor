@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field
 
 from . import tree as tree_mod
-from .items import GEAR_SLOTS, Item, extract_stats, score
+from .items import GEAR_SLOTS, Item, extract_stats, infer_item_class, score
 from .pob import Build
 
 RES_CAP = 75
@@ -62,6 +62,7 @@ class Analysis:
     blocked_slots: dict = field(default_factory=dict)  # slot -> reason
     ci: bool = False
     keystones: list = field(default_factory=list)
+    overcap: dict = field(default_factory=dict)
 
 
 def detect_blocked_slots(build: Build, keystones: set[str]) -> dict[str, str]:
@@ -93,13 +94,15 @@ def detect_blocked_slots(build: Build, keystones: set[str]) -> dict[str, str]:
                 blocked[wslot] = "Hollow Palm Technique (Unarmed)"
     else:
         w1 = build.items.get("Weapon 1")
-        if w1 and not build.items.get("Weapon 2") and w1.item_class in TWO_HANDED_BLOCKING_CLASSES:
-            if w1.item_class in ONE_HAND_2H_CLASSES and can_1h_2h:
-                pass
-            elif w1.item_class == "Talismans" and "Lord of the Wilds" in keystones:
-                pass
-            else:
-                blocked["Weapon 2"] = f"{w1.title} (Two-Handed)"
+        if w1 and not build.items.get("Weapon 2"):
+            w1_class = w1.item_class or infer_item_class(w1)
+            if w1_class in TWO_HANDED_BLOCKING_CLASSES:
+                if w1_class in ONE_HAND_2H_CLASSES and can_1h_2h:
+                    pass
+                elif w1_class == "Talismans" and "Lord of the Wilds" in keystones:
+                    pass
+                else:
+                    blocked["Weapon 2"] = f"{w1.title} (Two-Handed)"
 
     return blocked
 
@@ -110,15 +113,17 @@ def weights_for(build: Build, deficits: dict, ci: bool = False, no_crit: bool = 
         "life": 0.0 if ci else (0.4 if es_based else 1.0),
         "life_inc": 0.0 if ci else 2.0,
         "es": 1.0 if es_based else 0.3,
+        "es_inc": 2.0 if es_based else 0.3,
         "base_es": 0.8 if es_based else 0.15,
         "fire_res": 0.8,
         "cold_res": 0.8,
         "lightning_res": 0.8,
         "chaos_res": 0.0 if ci else 0.6,
-        "str": 0.25, "dex": 0.25, "int": 0.25, "move_speed": 2.0, "spirit": 0.6,
-        "skill_levels": 30.0, "damage_inc": 0.4, "flat_damage": 1.2, "speed": 1.5,
+        "max_res": 15.0,
+        "str": 0.25, "dex": 0.25, "int": 0.25, "accuracy": 0.05, "move_speed": 2.0, "spirit": 0.6,
+        "skill_levels": 30.0, "damage_inc": 0.4, "flat_damage": 1.2, "weapon_dps": 1.0, "speed": 1.5,
         "crit": 0.0 if no_crit else 0.4,
-        "base_armour": 0.03, "base_evasion": 0.03, "def_inc": 0.3,
+        "base_armour": 0.03, "base_evasion": 0.03, "def_inc": 0.3, "block_chance": 1.5,
         "mana": 0.2, "rarity": 0.1, "sustain": 5,
     }
     for k, missing in deficits.items():
@@ -208,7 +213,12 @@ def analyze(build: Build) -> Analysis:
     slots.sort(key=lambda x: x.score)
 
     issues.sort(key=lambda i: -i.severity)
+    overcap = {
+        "fire_res": max(0.0, build.stat("FireResistOverCap")),
+        "cold_res": max(0.0, build.stat("ColdResistOverCap")),
+        "lightning_res": max(0.0, build.stat("LightningResistOverCap")),
+    }
     return Analysis(
         build, es_based, issues, slots, weapons, res, deficits, tinfo, nearby,
-        blocked_slots=blocked_slots, ci=has_ci, keystones=sorted(keystones),
+        blocked_slots=blocked_slots, ci=has_ci, keystones=sorted(keystones), overcap=overcap,
     )

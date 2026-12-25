@@ -40,6 +40,7 @@ class SkillGroup:
 
 @dataclass
 class Build:
+    name: str = ""
     level: int = 1
     class_name: str = ""
     ascendancy: str = ""
@@ -82,8 +83,11 @@ def _fetch_shared(code: str) -> str:
         if not m:
             raise PobError("Unsupported link. Paste the PoB code itself or a pobb.in / pastebin link.")
         url = f"https://pastebin.com/raw/{m.group(1)}"
-    r = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=20)
-    r.raise_for_status()
+    try:
+        r = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=20)
+        r.raise_for_status()
+    except requests.RequestException as e:
+        raise PobError(f"Failed to fetch build link: {e}") from e
     return r.text.strip()
 
 
@@ -186,8 +190,6 @@ def parse(xml_text: str) -> Build:
             spec = specs[idx] if 0 <= idx < len(specs) else specs[0]
             b.tree_version = spec.get("treeVersion", "")
             b.nodes = [int(n) for n in (spec.get("nodes") or "").split(",") if n.strip().isdigit()]
-            for sock in spec.iter("Socket"):
-                pass
 
     ne = root.find("Notes")
     if ne is not None and ne.text:

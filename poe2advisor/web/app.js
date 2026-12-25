@@ -121,6 +121,16 @@
       ai_retry_btn: "↻ Повторити",
       ai_edit_btn: "У поле вводу",
       ai_retry_status: "AI сервер зайнятий — повтор",
+      clear_key: "Очистити",
+      key_saved_ph: "Збережено:",
+      key_ph: "AIza... / sk-...",
+      key_cleared: "Ключ буде видалено після збереження",
+      testing: "Перевірка…",
+      models_loaded: "Завантажено моделей:",
+      oauth_waiting: "Очікування авторизації в браузері…",
+      shot_updated: "✓ Оновлено:",
+      chars_found: "Знайдено персонажів:",
+      compare_ai_thinking: "AI порівнює предмети…",
     },
     en: {
       app_title: "PoE2 Advisor",
@@ -241,8 +251,24 @@
       ai_retry_btn: "↻ Retry",
       ai_edit_btn: "Edit in input",
       ai_retry_status: "AI server busy — retry",
+      clear_key: "Clear",
+      key_saved_ph: "Saved:",
+      key_ph: "AIza... / sk-...",
+      key_cleared: "Key will be removed on Save",
+      testing: "Testing…",
+      models_loaded: "Models loaded:",
+      oauth_waiting: "Waiting for browser authorization…",
+      shot_updated: "✓ Updated:",
+      chars_found: "Characters found:",
+      compare_ai_thinking: "AI is comparing items…",
     }
   };
+
+  const MANUAL_STAT_KEYS = [
+    "Life", "EnergyShield", "Mana", "Spirit", "CombinedDPS",
+    "Armour", "Evasion", "FireResist", "ColdResist", "LightningResist", "ChaosResist",
+    "Str", "Dex", "Int",
+  ];
 
   let state = {
     settings: null,
@@ -259,6 +285,8 @@
     recentClientChars: [],
     compare: null,
     compareAi: "",
+    compareAiThinking: false,
+    highlightTradeSlot: "",
     selectedSlot: null,
     captureMode: false,
     oauthEmailTpl: "",
@@ -291,20 +319,64 @@
     document.documentElement.lang = state.settings?.language || "uk";
   }
 
-  // Safe lightweight Markdown -> HTML renderer
+  // Safe lightweight Markdown -> HTML renderer (fenced code, tables, safe links, inline code protection)
   function renderMd(md) {
     if (!md) return "";
     const lines = String(md).replace(/\r\n/g, "\n").split("\n");
     let out = "";
     let list = null;
-    const inline = (s) => esc(s)
-      .replace(/`([^`]+)`/g, "<code>$1</code>")
-      .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
-      .replace(/\*([^*]+)\*/g, "<i>$1</i>");
+    let inFence = false;
+    let fenceBuf = [];
+    const inline = (s) => {
+      const codes = [];
+      let t = esc(s).replace(/`([^`]+)`/g, (_, c) => {
+        codes.push(`<code>${c}</code>`);
+        return `\u0000C${codes.length - 1}\u0000`;
+      });
+      t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, lbl, url) =>
+        `<a href="#" data-ext-url="${url}">${lbl}</a>`
+      );
+      t = t.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+      t = t.replace(/\*([^*]+)\*/g, "<i>$1</i>");
+      return t.replace(/\u0000C(\d+)\u0000/g, (_, idx) => codes[Number(idx)]);
+    };
+    const isTableSep = (s) => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(s);
+    const splitRow = (s) => s.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
     const closeList = () => { if (list) { out += `</${list}>`; list = null; } };
-    for (const raw of lines) {
+
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i];
       const line = raw.trimEnd();
+      if (line.trim().startsWith("```")) {
+        if (inFence) {
+          out += `<pre><code>${esc(fenceBuf.join("\n"))}</code></pre>`;
+          fenceBuf = [];
+          inFence = false;
+        } else {
+          closeList();
+          inFence = true;
+        }
+        continue;
+      }
+      if (inFence) {
+        fenceBuf.push(raw);
+        continue;
+      }
       if (!line.trim()) { closeList(); continue; }
+      if (line.includes("|") && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+        closeList();
+        const headers = splitRow(line);
+        out += `<table class="md-table"><thead><tr>${headers.map((h) => `<th>${inline(h)}</th>`).join("")}</tr></thead><tbody>`;
+        i += 2;
+        while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
+          const cells = splitRow(lines[i]);
+          out += `<tr>${cells.map((c) => `<td>${inline(c)}</td>`).join("")}</tr>`;
+          i++;
+        }
+        out += "</tbody></table>";
+        i--;
+        continue;
+      }
       let m;
       if ((m = line.match(/^#{1,3}\s+(.*)$/))) {
         closeList();
@@ -320,8 +392,21 @@
         out += `<p>${inline(line)}</p>`;
       }
     }
+    if (inFence) {
+      out += `<pre><code>${esc(fenceBuf.join("\n"))}</code></pre>`;
+    }
     closeList();
     return out;
+  }
+
+  function wireMdLinks(container) {
+    if (!container) return;
+    container.querySelectorAll("a[data-ext-url]").forEach((a) => {
+      a.onclick = (e) => {
+        e.preventDefault();
+        api().open_url(a.dataset.extUrl);
+      };
+    });
   }
 
   function switchView(name) {
@@ -350,8 +435,14 @@
     }
     badge.classList.remove("empty");
     const srcLabel = { manual: "Ctrl+C", oauth: "OAuth", pob: "PoB2" }[a.source] || a.source;
-    $("badge-title").textContent = a.ascendancy || a.class_name || "Exile";
-    $("badge-meta").textContent = `Lv ${a.level} · ${srcLabel}`;
+    const cls = a.ascendancy || a.class_name || "Exile";
+    if (a.name) {
+      $("badge-title").textContent = a.name;
+      $("badge-meta").textContent = `${cls} · Lv ${a.level} · ${srcLabel}`;
+    } else {
+      $("badge-title").textContent = cls;
+      $("badge-meta").textContent = `Lv ${a.level} · ${srcLabel}`;
+    }
   }
 
   function renderOverview() {
@@ -536,7 +627,18 @@
       };
     });
     container.querySelectorAll("[data-trade-slot]").forEach((b) => {
-      b.onclick = () => switchView("trade");
+      b.onclick = async () => {
+        const slot = b.dataset.tradeSlot;
+        state.highlightTradeSlot = slot;
+        switchView("trade");
+        const res = await api().open_goal_trade(slot);
+        if (res.ok && res.trade) {
+          state.trade = res.trade;
+        }
+        renderTrade();
+        const hi = document.querySelector(".trade-row.highlight");
+        if (hi) hi.scrollIntoView({ behavior: "smooth", block: "center" });
+      };
     });
   }
 
@@ -621,7 +723,7 @@
     $("m-name").value = m.name || "";
     $("m-class").value = m.class_name || "";
     $("m-level").value = m.level || 1;
-    ["Life", "EnergyShield", "CombinedDPS", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "Spirit", "Armour"].forEach((k) => {
+    MANUAL_STAT_KEYS.forEach((k) => {
       const inp = $(`m-${k}`);
       if (inp) inp.value = (m.stats || {})[k] ?? "";
     });
@@ -653,6 +755,10 @@
 
   function renderChat() {
     const el = $("ai-stream");
+    const sendBtn = $("btn-chat-send");
+    const chatIn = $("chat-input");
+    if (sendBtn) sendBtn.disabled = !!state.aiThinking;
+    if (chatIn) chatIn.disabled = !!state.aiThinking;
     if (!state.chat.length && !state.aiThinking && !state.aiError) {
       el.innerHTML = `<div class="msg"><p class="muted">${esc(tr("ai_empty"))}</p></div>`;
       return;
@@ -672,6 +778,7 @@
         ? `<div class="msg user">${esc(m.content)}</div>`
         : `<div class="msg md">${renderMd(m.content)}</div>`
     ).join("") + (state.aiThinking ? `<div class="msg muted">${esc(thinkingText)}</div>` : "") + errHtml;
+    wireMdLinks(el);
     const rb = $("btn-ai-retry");
     if (rb) {
       rb.onclick = async () => {
@@ -708,15 +815,19 @@
       el.innerHTML = `<div class="card"><p class="muted">${esc(tr("trade_empty"))}</p></div>`;
       return;
     }
-    el.innerHTML = state.trade.map((r) => `
-      <div class="trade-row">
+    const hiSlot = (state.highlightTradeSlot || "").toLowerCase();
+    el.innerHTML = state.trade.map((r) => {
+      const isHi = hiSlot && String(r.slot || "").toLowerCase() === hiSlot;
+      return `
+      <div class="trade-row${isHi ? " highlight" : ""}" data-slot="${esc(r.slot)}">
         <div class="trade-slot">${esc(r.slot)}</div>
         <div class="trade-what">${esc(r.what)}</div>
         <div class="muted" style="text-align:center">${r.total ?? "…"}</div>
         <div class="trade-price">${esc(r.price)}</div>
         <div class="trade-src">${esc(r.source)}</div>
         <button class="btn-secondary small" ${r.url ? `data-url="${esc(r.url)}"` : "disabled"}>${esc(tr("trade_open"))}</button>
-      </div>`).join("");
+      </div>`;
+    }).join("");
     el.querySelectorAll("button[data-url]").forEach((b) => {
       b.onclick = () => api().open_url(b.dataset.url);
     });
@@ -725,7 +836,7 @@
   function renderCompare() {
     const el = $("compare-body");
     const c = state.compare;
-    $("btn-cmp-ai").disabled = !c || c.verdict === "noslot";
+    $("btn-cmp-ai").disabled = !c || ["noslot", "nobuild", "blocked"].includes(c.verdict) || !!state.compareAiThinking;
     if (!c) {
       el.innerHTML = `<div class="card"><p class="muted">${esc(tr("compare_empty"))}</p></div>`;
       return;
@@ -747,6 +858,7 @@
           </tbody>
         </table>
       </div>` : ""}
+      ${state.compareAiThinking ? `<div class="card muted">${esc(tr("compare_ai_thinking"))}</div>` : ""}
       ${state.compareAi ? `<div class="card md"><h3>AI</h3>${renderMd(state.compareAi)}</div>` : ""}
       <div class="grid-2">
         <div class="card item-detail">
@@ -759,6 +871,7 @@
         </div>
       </div>
     `;
+    wireMdLinks(el);
   }
 
   function renderLeagues() {
@@ -771,6 +884,9 @@
 
   function renderAll() {
     applyI18n();
+    if (state.settings?.version && $("app-ver")) {
+      $("app-ver").textContent = "v" + state.settings.version;
+    }
     renderBadge();
     renderGoals();
     renderOverview();
@@ -807,6 +923,7 @@
     } else if (type === "clipboard_compare") {
       state.compare = data;
       state.compareAi = "";
+      state.compareAiThinking = false;
       renderCompare();
     } else if (type === "trade_update") {
       state.trade = data || [];
@@ -853,11 +970,12 @@
       switchView("ai");
       toast(data.error, "err");
     } else if (type === "compare_ai_done") {
+      state.compareAiThinking = false;
       state.compareAi = data.markdown;
-      $("btn-cmp-ai").disabled = false;
       renderCompare();
     } else if (type === "compare_ai_error") {
-      $("btn-cmp-ai").disabled = false;
+      state.compareAiThinking = false;
+      renderCompare();
       toast(data.error, "err");
     } else if (type === "oauth_done") {
       $("btn-oauth-login").disabled = false;
@@ -885,7 +1003,7 @@
   // Settings modal helpers
   function openSettings() {
     const s = state.settings;
-    draftKeys = { ...(s.api_keys || {}) };
+    draftKeys = {};
     draftModels = { ...(s.models || {}) };
     curModalProvider = s.provider || "gemini";
     $("s-lang").value = s.language || "uk";
@@ -903,27 +1021,53 @@
     $("settings-modal").hidden = false;
   }
   function loadProviderFields() {
-    $("s-key").value = draftKeys[curModalProvider] || "";
-    $("s-key").disabled = curModalProvider === "ollama";
+    const isOllama = curModalProvider === "ollama";
+    const draft = draftKeys[curModalProvider];
+    const configured = !!state.settings?.api_keys_configured?.[curModalProvider];
+    const masked = state.settings?.api_keys_masked?.[curModalProvider] || "";
+    const keyIn = $("s-key");
+    keyIn.value = typeof draft === "string" ? draft : "";
+    keyIn.disabled = isOllama;
+    if (isOllama) {
+      keyIn.placeholder = "";
+    } else if (draft === null) {
+      keyIn.placeholder = tr("key_cleared");
+    } else if (configured && masked) {
+      keyIn.placeholder = `${tr("key_saved_ph")} ${masked}`;
+    } else {
+      keyIn.placeholder = tr("key_ph");
+    }
+    const clearBtn = $("btn-clear-key");
+    if (clearBtn) clearBtn.disabled = isOllama || (!configured && !draft);
     $("s-model").value = draftModels[curModalProvider] || state.settings.default_models[curModalProvider] || "";
   }
   function storeProviderFields() {
-    draftKeys[curModalProvider] = $("s-key").value.trim();
+    const val = $("s-key").value.trim();
+    if (val) {
+      draftKeys[curModalProvider] = val;
+    } else if (draftKeys[curModalProvider] !== null) {
+      delete draftKeys[curModalProvider];
+    }
     draftModels[curModalProvider] = $("s-model").value.trim();
   }
 
   async function handleScreenshotDataUrl(dataUrl) {
+    $("btn-shot-clip").disabled = true;
     $("shot-status").textContent = tr("ai_thinking");
-    const res = await api().import_screenshot_data_url(dataUrl);
-    if (res.ok) {
-      state.manual = res.manual;
-      state.analysis = res.analysis;
-      renderAll();
-      $("shot-status").textContent = `✓ Updated: ${(res.updated || []).join(", ")}`;
-      toast(tr("saved"), "ok");
-    } else {
-      $("shot-status").textContent = res.error;
-      toast(res.error, "err");
+    try {
+      const res = await api().import_screenshot_data_url(dataUrl);
+      if (res.ok) {
+        state.manual = res.manual;
+        state.analysis = res.analysis;
+        renderAll();
+        $("shot-status").textContent = `${tr("shot_updated")} ${(res.updated || []).join(", ")}`;
+        toast(tr("saved"), "ok");
+      } else {
+        $("shot-status").textContent = res.error;
+        toast(res.error, "err");
+      }
+    } finally {
+      $("btn-shot-clip").disabled = false;
     }
   }
 
@@ -945,6 +1089,20 @@
     $("btn-open-settings").onclick = openSettings;
     $("btn-close-settings").onclick = () => { $("settings-modal").hidden = true; };
     $("btn-cancel-settings").onclick = () => { $("settings-modal").hidden = true; };
+    $("settings-modal").onclick = (e) => {
+      if (e.target === $("settings-modal")) $("settings-modal").hidden = true;
+    };
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !$("settings-modal").hidden) {
+        $("settings-modal").hidden = true;
+      }
+    });
+    $("btn-clear-key").onclick = () => {
+      draftKeys[curModalProvider] = null;
+      $("s-key").value = "";
+      $("s-key").placeholder = tr("key_cleared");
+      $("btn-clear-key").disabled = true;
+    };
     $("s-provider").onchange = () => {
       storeProviderFields();
       curModalProvider = $("s-provider").value;
@@ -964,14 +1122,14 @@
           $("s-model").value = pick;
           draftModels[curModalProvider] = pick;
         }
-        toast(`${res.models.length} models loaded`, "ok");
+        toast(`${tr("models_loaded")} ${res.models.length}`, "ok");
       } else {
         toast(res.error, "err");
       }
     };
     $("btn-test-llm").onclick = async () => {
       storeProviderFields();
-      $("s-test-out").textContent = "Testing…";
+      $("s-test-out").textContent = tr("testing");
       const res = await api().test_llm(curModalProvider, draftKeys[curModalProvider] || "", draftModels[curModalProvider] || "", $("s-ollama").value);
       $("s-test-out").textContent = res.ok ? `✓ ${res.reply}` : `✕ ${res.error}`;
     };
@@ -991,7 +1149,7 @@
       if (res.ok) {
         state.settings = res.settings;
         state.analysis = res.analysis;
-        state.detectedClientLog = res.detected_client_log || state.detectedClientLog;
+        state.detectedClientLog = res.detected_client_log || "";
         state.oauthEmailTpl = res.oauth_email_template;
         $("settings-modal").hidden = true;
         renderAll();
@@ -1058,7 +1216,7 @@
         state.detectedClientLog = res.path || "";
         state.recentClientChars = res.characters || [];
         renderClientLog();
-        toast(res.path ? `${res.characters.length} chars` : tr("client_log_missing"), res.path ? "ok" : "err");
+        toast(res.path ? `${tr("chars_found")} ${res.characters.length}` : tr("client_log_missing"), res.path ? "ok" : "err");
       }
     };
 
@@ -1083,8 +1241,9 @@
     };
     $("btn-save-meta").onclick = async () => {
       const stats = {};
-      ["Life", "EnergyShield", "CombinedDPS", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "Spirit", "Armour"].forEach((k) => {
-        stats[k] = $(`m-${k}`).value;
+      MANUAL_STAT_KEYS.forEach((k) => {
+        const inp = $(`m-${k}`);
+        if (inp) stats[k] = inp.value;
       });
       const res = await api().update_manual_meta({
         name: $("m-name").value,
@@ -1097,17 +1256,22 @@
 
     // Screenshot paste / clipboard / file
     $("btn-shot-clip").onclick = async () => {
+      $("btn-shot-clip").disabled = true;
       $("shot-status").textContent = tr("ai_thinking");
-      const res = await api().import_screenshot_clipboard();
-      if (res.ok) {
-        state.manual = res.manual;
-        state.analysis = res.analysis;
-        renderAll();
-        $("shot-status").textContent = `✓ Updated: ${(res.updated || []).join(", ")}`;
-        toast(tr("saved"), "ok");
-      } else {
-        $("shot-status").textContent = res.error;
-        toast(res.error, "err");
+      try {
+        const res = await api().import_screenshot_clipboard();
+        if (res.ok) {
+          state.manual = res.manual;
+          state.analysis = res.analysis;
+          renderAll();
+          $("shot-status").textContent = `${tr("shot_updated")} ${(res.updated || []).join(", ")}`;
+          toast(tr("saved"), "ok");
+        } else {
+          $("shot-status").textContent = res.error;
+          toast(res.error, "err");
+        }
+      } finally {
+        $("btn-shot-clip").disabled = false;
       }
     };
     $("shot-file").onchange = (e) => {
@@ -1151,7 +1315,7 @@
         oauth_contact_email: $("oauth-email").value,
       });
       $("btn-oauth-login").disabled = true;
-      $("oauth-status").textContent = "Waiting for browser authorization…";
+      $("oauth-status").textContent = tr("oauth_waiting");
       await api().oauth_login();
     };
     $("btn-oauth-refresh").onclick = async () => {
@@ -1177,7 +1341,15 @@
 
     // PoB2 fallback
     $("btn-pob-paste").onclick = async () => {
-      try { $("pob-code").value = await navigator.clipboard.readText(); } catch (_) {}
+      let txt = "";
+      try {
+        const res = await api().get_clipboard_text();
+        if (res?.ok && res.text) txt = res.text;
+      } catch (_) {}
+      if (!txt) {
+        try { txt = await navigator.clipboard.readText(); } catch (_) {}
+      }
+      if (txt) $("pob-code").value = txt;
     };
     $("btn-pob-import").onclick = async () => {
       const res = await api().import_pob($("pob-code").value);
@@ -1188,12 +1360,14 @@
     // Chat
     $("chat-form").onsubmit = async (e) => {
       e.preventDefault();
+      if (state.aiThinking) return;
       const q = $("chat-input").value.trim();
       if (!q) return;
       $("chat-input").value = "";
       state.aiError = null;
       state.aiRetryText = "";
       state.aiThinking = true;
+      renderChat();
       const res = await api().send_chat(q);
       if (!res.ok) {
         state.aiThinking = false;
@@ -1209,13 +1383,19 @@
     // Compare
     $("btn-cmp-clip").onclick = async () => {
       const res = await api().compare_clipboard();
-      if (res.ok) { state.compare = res.comparison; state.compareAi = ""; renderCompare(); }
+      if (res.ok) { state.compare = res.comparison; state.compareAi = ""; state.compareAiThinking = false; renderCompare(); }
       else toast(res.error, "err");
     };
     $("btn-cmp-ai").onclick = async () => {
-      $("btn-cmp-ai").disabled = true;
+      if (state.compareAiThinking) return;
+      state.compareAiThinking = true;
+      renderCompare();
       const res = await api().ask_ai_compare();
-      if (!res.ok) { $("btn-cmp-ai").disabled = false; toast(res.error, "err"); }
+      if (!res.ok) {
+        state.compareAiThinking = false;
+        renderCompare();
+        toast(res.error, "err");
+      }
     };
   }
 

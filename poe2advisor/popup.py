@@ -12,10 +12,12 @@ WS_EX_TOOLWINDOW = 0x00000080
 WS_EX_NOACTIVATE = 0x08000000
 SW_SHOWNOACTIVATE = 4
 
-_user32 = ctypes.windll.user32
+_user32 = ctypes.windll.user32 if hasattr(ctypes, "windll") else None
 
 
 def _make_no_activate(hwnd: int) -> None:
+    if _user32 is None:
+        return
     try:
         style = _user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
         _user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)

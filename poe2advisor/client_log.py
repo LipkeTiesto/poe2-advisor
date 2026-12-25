@@ -1,6 +1,7 @@
 """Auto-detect and tail PoE2 Client.txt to track character level-ups safely."""
 from __future__ import annotations
 
+import ctypes
 import os
 import re
 import threading
@@ -56,6 +57,17 @@ def _steam_roots() -> list[Path]:
     return expanded
 
 
+def _available_drives() -> str:
+    if not hasattr(ctypes, "windll"):
+        return ""
+    try:
+        bitmask = ctypes.windll.kernel32.GetLogicalDrives()
+        drives = "".join(chr(ord("A") + i) for i in range(26) if bitmask & (1 << i))
+        return drives or "CDEFGA"
+    except Exception:
+        return "CDEFGA"
+
+
 def detect_client_log() -> Path | None:
     """Locate PoE2's logs/Client.txt across Steam libraries and standalone installs."""
     candidates: list[Path] = []
@@ -66,7 +78,7 @@ def detect_client_log() -> Path | None:
         r"C:\Program Files\Grinding Gear Games\Path of Exile 2\logs\Client.txt",
     ):
         candidates.append(Path(standalone))
-    for drive in "CDEFGA":
+    for drive in _available_drives():
         candidates.append(Path(f"{drive}:\\SteamLibrary\\steamapps\\common\\Path of Exile 2\\logs\\Client.txt"))
 
     seen: set[str] = set()

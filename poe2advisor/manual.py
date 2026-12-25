@@ -124,6 +124,7 @@ def add_clipboard_item(
 def to_build(char: ManualCharacter) -> pob.Build:
     """Convert ManualCharacter to a pob.Build for analysis, trade, and AI advice."""
     b = pob.Build(
+        name=char.name or "",
         level=max(1, int(char.level or 1)),
         class_name=char.class_name or "Exile",
         ascendancy=char.ascendancy or "",

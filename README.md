@@ -1,44 +1,44 @@
-# PoE2 Порадник v0.2 (PoE2 Advisor)
+# PoE2 Advisor v0.2
 
-Десктопна програма для Windows (чистий темний інтерфейс на WebView2), яка аналізує твого персонажа **Path of Exile 2**, дає AI-поради, формує посилання на офіційний трейд-сайт і порівнює предмети прямо з гри через `Ctrl+C` без втрати фокусу.
+A Windows desktop application (clean dark UI built on WebView2) that analyzes your **Path of Exile 2** character, gives AI build advice, generates links to the official trade site, and compares items straight from the game via `Ctrl+C` without stealing focus.
 
-## Запуск
+## Getting Started
 
-Запусти готовий файл [`dist/PoE2Advisor.exe`](dist/PoE2Advisor.exe) подвійним кліком. Python чи додаткові програми не потрібні (використовується вбудований у Windows Edge WebView2).
+Double-click the prebuilt [`dist/PoE2Advisor.exe`](dist/PoE2Advisor.exe). Neither Python nor any extra software is required (it uses Windows' built-in Edge WebView2).
 
-Налаштування, API-ключі й зібраний персонаж зберігаються локально в `%APPDATA%\PoE2Advisor\`.
+Settings, API keys, and your imported character are stored locally in `%APPDATA%\PoE2Advisor\`.
 
-## Нове у v0.3
-- **Цілі (чекліст покращень):** окрема вкладка **Цілі** та блок **Головні цілі зараз** на Огляді. AI сам формує пріоритетний список (`P1/P2/P3`) із кнопками переходу на Трейд; можна відмічати виконане й додавати власні цілі.
-- **Авто-оновлення рівня з `Client.txt`:** апка сама знаходить лог-файл PoE2 (у т.ч. Steam-бібліотеки на будь-якому диску) і оновлює рівень саме твого персонажа (учасників групи ігнорує).
-- **Стійкість AI-чату:** при лагах/перевантаженні AI (429/5xx/таймаут) апка автоматично робить до 3 спроб із паузою, ніколи не втрачає твоє питання і дає кнопки **↻ Повторити** та **У поле вводу**.
+## What's New in v0.3
+- **Upgrade Goals (checklist):** dedicated **Goals** tab and a **Top priorities now** panel on **Overview**. The AI automatically builds a prioritized list (`P1/P2/P3`) with quick **Trade** links; you can check off completed items and add your own goals.
+- **Auto level-up from `Client.txt`:** the app automatically locates PoE2's log file (including Steam libraries on any drive) and updates only your character's level (ignoring party members).
+- **AI chat resilience:** on AI server lag/overload (429/5xx/timeout), the app automatically retries up to 3 times with backoff, never loses your prompt, and provides **↻ Retry** and **Edit in input** buttons.
 
-## 3 способи імпорту персонажа
+## 3 Ways to Import a Character
 
-### 1. Прямо з гри — без PoB2 (`Ctrl+C` + скриншот)
-1. Відкрий вкладку **Персонаж** → **З гри (Ctrl+C + Скриншот)**.
-2. Увімкни перемикач **Автозбір шмоту через Ctrl+C**, перейди в PoE2 і натисни `Ctrl+C` на кожній своїй речі (працює і для гемів). Апка сама розкладе предмети у відповідні слоти.
-3. Зроби скриншот вікна персонажа (`C`) або скілів (`G`) через `Win+Shift+S` і натисни `Ctrl+V` на вкладці **Персонаж** (або кнопку **Вставити скриншот з буфера**). AI автоматично заповнить Life, ES, DPS, резисти та скіли.
+### 1. Straight from the Game — No PoB2 (`Ctrl+C` + Screenshot)
+1. Open **Import** → **In-game (Ctrl+C + Screenshot)**.
+2. Enable **Auto-collect gear via Ctrl+C**, switch to PoE2, and press `Ctrl+C` on each of your equipped items (works for gems too). The app automatically places each item into the right slot.
+3. Take a screenshot of the character (`C`) or skills (`G`) panel with `Win+Shift+S` and press `Ctrl+V` on the **Import** tab (or click **Paste screenshot from clipboard**). The AI automatically fills in Life, ES, DPS, resistances, and skills.
 
-### 2. Автоматично через Path of Exile (OAuth 2.1)
-1. У вкладці **Персонаж** → **Path of Exile (OAuth)** є готовий текст листа для `oauth@grindinggear.com` — натисни **Скопіювати лист** та надішли в GGG.
-2. Коли отримаєш `client_id`, встав його туди ж, натисни **Зберегти** → **Увійти через Path of Exile**.
-3. Далі персонаж, шмот, геми та пасивки завантажуються в 1 клік без PoB2.
+### 2. Automatically via Path of Exile (OAuth 2.1)
+1. Under **Import** → **Path of Exile (OAuth)**, there is a ready-to-send email template for `oauth@grindinggear.com` — click **Copy email** and send it to GGG.
+2. Once you receive your `client_id`, paste it in the same tab and click **Save** → **Sign in with Path of Exile**.
+3. From there, your character, gear, gems, and passives load in one click without PoB2.
 
-### 3. Код Path of Building 2 (запасний варіант)
-Встав код PoB2 або посилання `pobb.in` на вкладці **Персонаж** → **PoB2 код** — отримаєш найточніші цифри DPS/EHP і повне дерево пасивок.
+### 3. Path of Building 2 Code (Fallback)
+Paste a PoB2 build code or `pobb.in` link under **Import** → **PoB2 Code** for the most accurate DPS/EHP numbers and the full passive tree.
 
-## Налаштування AI
+## AI Setup
 
-1. Натисни **Налаштування** (унизу ліворуч).
-2. Обери провайдера (**Google Gemini** має безкоштовний ліміт), встав ключ із https://aistudio.google.com/apikey.
-3. Натисни **Перевірити** → **Зберегти**.
+1. Click **Settings** (bottom-left).
+2. Choose a provider (**Google Gemini** offers a free tier) and paste your API key from https://aistudio.google.com/apikey.
+3. Click **Test** → **Save**.
 
-## Порівняння предметів (`Ctrl+C`)
+## Comparing Items (`Ctrl+C`)
 
-Під час гри наведи курсор на знайдений предмет і натисни `Ctrl+C`. Поверх гри з'явиться компактне темне вікно з вердиктом і різницею статів, яке **не забирає фокус у гри**. У вкладці **Порівняння** можна натиснути **Спитати AI** для розгорнутого вердикту.
+While playing, hover over any dropped item and press `Ctrl+C`. A compact dark toast with a verdict and stat diff appears over the game **without stealing focus**. On the **Compare** tab, you can click **Ask AI** for a detailed verdict.
 
-## Збірка `.exe` з вихідного коду
+## Building `.exe` from Source
 
 ```powershell
 python -m venv .venv
@@ -46,7 +46,7 @@ python -m venv .venv
 .\build_exe.ps1
 ```
 
-## Тести
+## Tests
 
 ```powershell
 .\.venv\Scripts\python -m unittest discover -s tests -v

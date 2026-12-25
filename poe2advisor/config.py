@@ -104,6 +104,10 @@ def goals_path() -> Path:
     return app_dir() / "goals.json"
 
 
+def chat_path() -> Path:
+    return _path().parent / "chat.json"
+
+
 DEFAULT_MODELS = {
     "gemini": "gemini-3.5-flash-lite",
     "openai": "gpt-4o-mini",
@@ -124,6 +128,7 @@ class Settings:
     budget_currency: str = "exalted"
     watch_clipboard: bool = True
     show_popup: bool = True
+    auto_price_check: bool = False
     watch_client_log: bool = True
     client_log_path: str = ""
     last_pob_code: str = ""

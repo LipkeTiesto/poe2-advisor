@@ -1,0 +1,82 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v0.4.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Resolve release tag
+        id: meta
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          if (-not $tag) { throw "Release tag is empty." }
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Create .venv and install dependencies
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install --upgrade pip
+          .\.venv\Scripts\python.exe -m pip install --no-input -r requirements.txt pyinstaller
+
+      - name: Run unit tests
+        shell: pwsh
+        run: .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+
+      - name: Build Windows executable
+        shell: pwsh
+        run: .\build_exe.ps1
+
+      - name: Smoke-test packaged executable
+        shell: pwsh
+        run: |
+          $tmp = Join-Path $env:RUNNER_TEMP "poe2-smoke"
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          $env:APPDATA = $tmp
+          $p = Start-Process -FilePath ".\dist\PoE2Advisor.exe" -ArgumentList "--smoke-test" -Wait -PassThru -NoNewWindow
+          Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) {
+            throw "PoE2Advisor.exe --smoke-test failed with exit code $($p.ExitCode)"
+          }
+
+      - name: Generate SHA256 checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash ".\dist\PoE2Advisor.exe" -Algorithm SHA256).Hash.ToLower()
+          "$hash  PoE2Advisor.exe" | Out-File -Encoding ascii ".\dist\PoE2Advisor.exe.sha256"
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $ErrorActionPreference = "Continue"
+          gh release view $tag *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = "Stop"
+          if ($exists) {
+            gh release upload $tag ".\dist\PoE2Advisor.exe" ".\dist\PoE2Advisor.exe.sha256" --clobber
+          } else {
+            gh release create $tag ".\dist\PoE2Advisor.exe" ".\dist\PoE2Advisor.exe.sha256" --target "${{ github.sha }}" --title "PoE2 Advisor $tag" --generate-notes
+          }

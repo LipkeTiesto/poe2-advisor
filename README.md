@@ -5,7 +5,7 @@ A Windows desktop application (clean dark UI built on WebView2) that analyzes yo
 ## Getting Started
 
 1. Download **`PoE2Advisor-Setup-vX.Y.Z.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
-2. Run it (**Next → Install → Finish**) — no Python or administrator rights required. It adds Start Menu and Desktop shortcuts and supports clean in-place upgrades and uninstall. *(A portable single-file `PoE2Advisor-Portable-vX.Y.Z.exe` is also available.)*
+2. Run it (**Next → Install → Finish**) — no Python or administrator rights required. It adds Start Menu and Desktop shortcuts and supports clean in-place upgrades and uninstall.
 
 Settings, API keys, and your imported characters are stored locally in `%APPDATA%\PoE2Advisor\`.
 
@@ -59,8 +59,7 @@ While playing (use **Windowed Fullscreen** so the overlay popup can render above
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\pip install -r requirements.txt
-.\build_installer.ps1   # Windows Installer (requires Inno Setup)
-.\build_exe.ps1         # Portable single-file .exe
+.\build_installer.ps1   # Builds Windows Installer (requires Inno Setup)
 ```
 
 ## Tests

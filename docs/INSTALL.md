@@ -13,7 +13,7 @@ This guide walks you through installing, configuring, updating, and troubleshoot
 
 ---
 
-## Option 1: Windows Installer (Recommended — Easiest)
+## Option 1: Windows Installer (Recommended)
 
 No Python, no manual folders, and no administrator prompt required.
 
@@ -22,23 +22,13 @@ No Python, no manual folders, and no administrator prompt required.
    - Wizard supports **English** and **Ukrainian** (auto-detected from Windows).
    - Installs for your user only (`%LOCALAPPDATA%\Programs\PoE2Advisor`) — no UAC admin rights required.
    - Adds a **Start Menu** entry and optional **Desktop** shortcut (checked by default).
-   - Launches faster than the single-file portable build because PyInstaller files are already unpacked.
+   - Launches quickly because files are unpacked once during installation.
    - Because the installer is currently unsigned, **Windows SmartScreen** may show *"Windows protected your PC"* on first run. Click **More info → Run anyway**.
 3. *(Optional)* Verify integrity against `SHA256SUMS.txt` from the same release in PowerShell:
    ```powershell
    Get-FileHash .\PoE2Advisor-Setup-vX.Y.Z.exe -Algorithm SHA256
    Get-Content .\SHA256SUMS.txt
    ```
-
----
-
-## Option 2: Portable Single-File `.exe`
-
-If you prefer not to install anything:
-
-1. Download **`PoE2Advisor-Portable-vX.Y.Z.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
-2. Put it in any folder (e.g. `C:\Tools\PoE2Advisor\`) and double-click it.
-3. *(Optional)* Verify its hash against `SHA256SUMS.txt` in PowerShell.
 
 ---
 
@@ -87,7 +77,7 @@ Open the **Import** tab and choose one of three methods:
 
 ---
 
-## Option 3: Run or Build from Source (Python 3.12+)
+## Option 2: Run or Build from Source (Python 3.12+)
 
 Requires **Python 3.12+** and **Git** on Windows (plus [Inno Setup](https://jrsoftware.org/isinfo.php) via `winget install JRSoftware.InnoSetup` if building the installer).
 
@@ -111,12 +101,6 @@ Build the Windows Installer (`dist\installer\PoE2Advisor-Setup-v<version>.exe`):
 .\build_installer.ps1
 ```
 
-Build the portable single-file `.exe` (`dist\PoE2Advisor.exe`):
-
-```powershell
-.\build_exe.ps1
-```
-
 Verify with automated tests and smoke test:
 
 ```powershell
@@ -134,11 +118,8 @@ Verify with automated tests and smoke test:
   - `manual_character.json`, `goals.json`, `chat.json` — default profile data
   - `profiles\<id>\` — additional character profiles
   - `cache\` — cached PoE2 Trade stats and passive tree data
-- **Updating:** when a newer GitHub Release is published, a clickable green badge (`↑ vX.Y.Z`) appears in the titlebar. Run the new **`PoE2Advisor-Setup-vX.Y.Z.exe`** right over the existing installation (or replace the portable `.exe`) — all settings, profiles, goals, and chat history in `%APPDATA%\PoE2Advisor\` are preserved.
-- **Uninstalling:**
-  - *Installer:* open **Windows Settings → Apps → Installed apps → PoE2 Advisor → Uninstall**.
-  - *Portable:* delete `PoE2Advisor-Portable-vX.Y.Z.exe`.
-  - To also remove all saved data and encrypted keys, delete `%APPDATA%\PoE2Advisor\`.
+- **Updating:** when a newer GitHub Release is published, a clickable green badge (`↑ vX.Y.Z`) appears in the titlebar. Run the new **`PoE2Advisor-Setup-vX.Y.Z.exe`** right over the existing installation — all settings, profiles, goals, and chat history in `%APPDATA%\PoE2Advisor\` are preserved.
+- **Uninstalling:** open **Windows Settings → Apps → Installed apps → PoE2 Advisor → Uninstall**. To also remove all saved data and encrypted keys, delete `%APPDATA%\PoE2Advisor\`.
 
 ---
 

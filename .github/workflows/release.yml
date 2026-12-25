@@ -91,38 +91,13 @@ jobs:
           New-Item -ItemType Directory -Force -Path ".\dist\release" | Out-Null
           Copy-Item $setup ".\dist\release\PoE2Advisor-Setup-$tag.exe" -Force
 
-      - name: Build and smoke-test Portable executable
-        shell: pwsh
-        run: |
-          $tag = "${{ steps.meta.outputs.tag }}"
-          .\build_exe.ps1 -Mode onefile
-          $tmp = Join-Path $env:RUNNER_TEMP "poe2-smoke-port"
-          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-          $prevAppData = $env:APPDATA
-          try {
-            $env:APPDATA = $tmp
-            $p = Start-Process -FilePath ".\dist\PoE2Advisor.exe" -ArgumentList "--smoke-test" -Wait -PassThru -NoNewWindow
-            if ($p.ExitCode -ne 0) { throw "Portable smoke test failed with exit code $($p.ExitCode)" }
-          } finally {
-            $env:APPDATA = $prevAppData
-            Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
-          }
-          New-Item -ItemType Directory -Force -Path ".\dist\release" | Out-Null
-          Copy-Item ".\dist\PoE2Advisor.exe" ".\dist\release\PoE2Advisor-Portable-$tag.exe" -Force
-
       - name: Generate SHA256SUMS.txt
         shell: pwsh
         run: |
           $tag = "${{ steps.meta.outputs.tag }}"
-          $files = @(
-            "PoE2Advisor-Setup-$tag.exe",
-            "PoE2Advisor-Portable-$tag.exe"
-          )
-          $lines = foreach ($f in $files) {
-            $hash = (Get-FileHash ".\dist\release\$f" -Algorithm SHA256).Hash.ToLower()
-            "$hash  $f"
-          }
-          $lines | Out-File -Encoding ascii ".\dist\release\SHA256SUMS.txt"
+          $f = "PoE2Advisor-Setup-$tag.exe"
+          $hash = (Get-FileHash ".\dist\release\$f" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $f" | Out-File -Encoding ascii ".\dist\release\SHA256SUMS.txt"
 
       - name: Publish GitHub Release
         shell: pwsh
@@ -132,7 +107,6 @@ jobs:
           $tag = "${{ steps.meta.outputs.tag }}"
           $assets = @(
             ".\dist\release\PoE2Advisor-Setup-$tag.exe",
-            ".\dist\release\PoE2Advisor-Portable-$tag.exe",
             ".\dist\release\SHA256SUMS.txt"
           )
           $ErrorActionPreference = "Continue"

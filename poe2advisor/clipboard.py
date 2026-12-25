@@ -11,30 +11,34 @@ from ctypes import wintypes
 CF_UNICODETEXT = 13
 GMEM_MOVEABLE = 0x0002
 
-user32 = ctypes.windll.user32
-kernel32 = ctypes.windll.kernel32
+if hasattr(ctypes, "windll"):
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
 
-user32.OpenClipboard.argtypes = [wintypes.HWND]
-user32.OpenClipboard.restype = wintypes.BOOL
-user32.CloseClipboard.argtypes = []
-user32.CloseClipboard.restype = wintypes.BOOL
-user32.EmptyClipboard.argtypes = []
-user32.EmptyClipboard.restype = wintypes.BOOL
-user32.GetClipboardData.argtypes = [wintypes.UINT]
-user32.GetClipboardData.restype = wintypes.HANDLE
-user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
-user32.SetClipboardData.restype = wintypes.HANDLE
-user32.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
-user32.IsClipboardFormatAvailable.restype = wintypes.BOOL
-user32.GetClipboardSequenceNumber.argtypes = []
-user32.GetClipboardSequenceNumber.restype = wintypes.DWORD
+    user32.OpenClipboard.argtypes = [wintypes.HWND]
+    user32.OpenClipboard.restype = wintypes.BOOL
+    user32.CloseClipboard.argtypes = []
+    user32.CloseClipboard.restype = wintypes.BOOL
+    user32.EmptyClipboard.argtypes = []
+    user32.EmptyClipboard.restype = wintypes.BOOL
+    user32.GetClipboardData.argtypes = [wintypes.UINT]
+    user32.GetClipboardData.restype = wintypes.HANDLE
+    user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    user32.SetClipboardData.restype = wintypes.HANDLE
+    user32.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
+    user32.IsClipboardFormatAvailable.restype = wintypes.BOOL
+    user32.GetClipboardSequenceNumber.argtypes = []
+    user32.GetClipboardSequenceNumber.restype = wintypes.DWORD
 
-kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
-kernel32.GlobalLock.restype = ctypes.c_void_p
-kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
-kernel32.GlobalUnlock.restype = wintypes.BOOL
-kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
-kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+    kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalUnlock.restype = wintypes.BOOL
+    kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+else:
+    user32 = None
+    kernel32 = None
 
 
 class _POINT(ctypes.Structure):
@@ -42,6 +46,8 @@ class _POINT(ctypes.Structure):
 
 
 def get_cursor_pos() -> tuple[int, int]:
+    if user32 is None:
+        return 100, 100
     pt = _POINT()
     if user32.GetCursorPos(ctypes.byref(pt)):
         return int(pt.x), int(pt.y)
@@ -49,6 +55,8 @@ def get_cursor_pos() -> tuple[int, int]:
 
 
 def _open_clipboard_retry(attempts: int = 5, delay: float = 0.02) -> bool:
+    if user32 is None:
+        return False
     for _ in range(attempts):
         if user32.OpenClipboard(None):
             return True
@@ -57,6 +65,8 @@ def _open_clipboard_retry(attempts: int = 5, delay: float = 0.02) -> bool:
 
 
 def get_clipboard_text() -> str:
+    if user32 is None or kernel32 is None:
+        return ""
     if not user32.IsClipboardFormatAvailable(CF_UNICODETEXT):
         return ""
     if not _open_clipboard_retry():
@@ -79,6 +89,8 @@ def get_clipboard_text() -> str:
 
 
 def set_clipboard_text(text: str) -> bool:
+    if user32 is None or kernel32 is None:
+        return False
     data = (text + "\0").encode("utf-16-le")
     if not _open_clipboard_retry():
         return False
@@ -132,10 +144,12 @@ class ClipboardWatcher:
         self._interval = interval
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
-        self._last_seq = user32.GetClipboardSequenceNumber()
+        self._last_seq = user32.GetClipboardSequenceNumber() if user32 is not None else 0
         self._last_text = ""
 
     def start(self):
+        if user32 is None:
+            return
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()

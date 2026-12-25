@@ -125,7 +125,10 @@ def _load_stats() -> list:
     path = cache_dir() / "trade_stats.json"
     data = None
     if path.exists() and time.time() - path.stat().st_mtime < 3 * 86400:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            data = None
     if data is None:
         r = requests.get(f"{BASE}/api/trade2/data/stats", headers=HEADERS, timeout=30)
         data = r.json()
@@ -190,6 +193,8 @@ def build_query(ts: TradeSearch, level: int, budget: float, currency: str) -> di
 
 def run_search(ts: TradeSearch, league: str, level: int, budget: float, currency: str,
                fetch_prices: bool = True) -> TradeSearch:
+    ts.prices.clear()
+    ts.error = ""
     q = build_query(ts, level, budget, currency)
     lg = urllib.parse.quote(league)
     fallback = f"{BASE}/trade2/search/poe2/{lg}?q=" + urllib.parse.quote(json.dumps(q, separators=(",", ":")))
@@ -219,27 +224,42 @@ def run_search(ts: TradeSearch, league: str, level: int, budget: float, currency
     return ts
 
 
-def rule_searches(analysis, count: int = 3) -> list[TradeSearch]:
-    """Searches for the weakest gear slots based on build deficits."""
+def _build_slot_search(analysis, slot: str) -> TradeSearch | None:
     from .items import SLOT_CATEGORY
+    blocked = getattr(analysis, "blocked_slots", {}) or {}
+    cat = SLOT_CATEGORY.get(slot)
+    if not cat or slot in blocked:
+        return None
     b = analysis.build
-    out = []
     pool_key = "es" if analysis.es_based else "life"
     pool_min = max(20, min(140, int(b.level * (1.6 if analysis.es_based else 1.1))))
     res_min = max(10, min(40, int(b.level * 0.5)))
+    stats = [(STAT_IDS[pool_key], pool_key, pool_min)]
+    for k in ("fire_res", "cold_res", "lightning_res"):
+        if analysis.deficits.get(k, 0) > 0:
+            stats.append((STAT_IDS[k], k, res_min))
+    if len(stats) == 1:
+        stats.append((STAT_IDS["ele_res"], "ele_res", res_min * 2))
+    if slot == "Boots":
+        ms_min = 30 if b.level >= 80 else 25 if b.level >= 60 else 15 if b.level >= 30 else 10
+        stats.append((STAT_IDS["move_speed"], "move_speed", ms_min))
+    return TradeSearch(slot, cat, stats)
+
+
+def slot_search(analysis, slot: str) -> TradeSearch | None:
+    """Build a targeted rule-based trade search for a specific valid, unblocked slot."""
+    from .items import SLOT_CATEGORY
+    norm_slot = slot if slot in SLOT_CATEGORY else str(slot or "").strip().title()
+    return _build_slot_search(analysis, norm_slot)
+
+
+def rule_searches(analysis, count: int = 3) -> list[TradeSearch]:
+    """Searches for the weakest gear slots based on build deficits."""
+    out = []
     for ss in analysis.slots[:count]:
-        cat = SLOT_CATEGORY.get(ss.slot)
-        if not cat:
-            continue
-        stats = [(STAT_IDS[pool_key], pool_key, pool_min)]
-        for k in ("fire_res", "cold_res", "lightning_res"):
-            if analysis.deficits.get(k, 0) > 0:
-                stats.append((STAT_IDS[k], k, res_min))
-        if len(stats) == 1:
-            stats.append((STAT_IDS["ele_res"], "ele_res", res_min * 2))
-        if ss.slot == "Boots":
-            stats.append((STAT_IDS["move_speed"], "move_speed", 10))
-        out.append(TradeSearch(ss.slot, cat, stats))
+        ts = _build_slot_search(analysis, ss.slot)
+        if ts:
+            out.append(ts)
     return out
 
 

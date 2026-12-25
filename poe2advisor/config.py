@@ -1,13 +1,86 @@
 """Settings storage (in %APPDATA%/PoE2Advisor)."""
 from __future__ import annotations
 
+import base64
+import ctypes
 import json
 import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from . import __version__
+
 APP_NAME = "PoE2Advisor"
-USER_AGENT = "PoE2Advisor/0.2 (personal build helper)"
+USER_AGENT = f"PoE2Advisor/{__version__} (personal build helper)"
+
+_DPAPI_PREFIX = "dpapi:"
+_CRYPTPROTECT_UI_FORBIDDEN = 0x01
+
+
+class _DATA_BLOB(ctypes.Structure):
+    _fields_ = [("cbData", ctypes.c_uint32), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+
+def protect_secret(plain: str) -> str:
+    """Encrypt a secret using Windows DPAPI when available; return plaintext if unsupported or empty."""
+    if not plain or plain.startswith(_DPAPI_PREFIX):
+        return plain
+    if not hasattr(ctypes, "windll"):
+        return plain
+    try:
+        raw = plain.encode("utf-8")
+        buf = ctypes.create_string_buffer(raw, len(raw))
+        blob_in = _DATA_BLOB(len(raw), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+        blob_out = _DATA_BLOB()
+        ok = ctypes.windll.crypt32.CryptProtectData(
+            ctypes.byref(blob_in),
+            None,
+            None,
+            None,
+            None,
+            _CRYPTPROTECT_UI_FORBIDDEN,
+            ctypes.byref(blob_out),
+        )
+        if not ok:
+            return plain
+        try:
+            enc = ctypes.string_at(blob_out.pbData, blob_out.cbData)
+        finally:
+            ctypes.windll.kernel32.LocalFree(blob_out.pbData)
+        return _DPAPI_PREFIX + base64.b64encode(enc).decode("ascii")
+    except Exception:
+        return plain
+
+
+def unprotect_secret(stored: str) -> str:
+    """Decrypt a DPAPI-protected secret, passing through legacy plaintext values unchanged."""
+    if not stored or not stored.startswith(_DPAPI_PREFIX):
+        return stored or ""
+    if not hasattr(ctypes, "windll"):
+        return ""
+    try:
+        enc = base64.b64decode(stored[len(_DPAPI_PREFIX):].encode("ascii"))
+        buf = ctypes.create_string_buffer(enc, len(enc))
+        blob_in = _DATA_BLOB(len(enc), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+        blob_out = _DATA_BLOB()
+        ok = ctypes.windll.crypt32.CryptUnprotectData(
+            ctypes.byref(blob_in),
+            None,
+            None,
+            None,
+            None,
+            _CRYPTPROTECT_UI_FORBIDDEN,
+            ctypes.byref(blob_out),
+        )
+        if not ok:
+            return ""
+        try:
+            dec = ctypes.string_at(blob_out.pbData, blob_out.cbData)
+        finally:
+            ctypes.windll.kernel32.LocalFree(blob_out.pbData)
+        return dec.decode("utf-8")
+    except Exception:
+        return ""
 
 
 def app_dir() -> Path:
@@ -85,10 +158,25 @@ def load() -> Settings:
         merged = dict(DEFAULT_MODELS)
         merged.update(s.models or {})
         s.models = merged
+        s.api_keys = {k: unprotect_secret(str(v)) for k, v in (s.api_keys or {}).items() if v}
+        s.oauth_access_token = unprotect_secret(str(s.oauth_access_token or ""))
+        s.oauth_refresh_token = unprotect_secret(str(s.oauth_refresh_token or ""))
     except Exception:
         pass
     return s
 
 
 def save(s: Settings) -> None:
-    _path().write_text(json.dumps(asdict(s), ensure_ascii=False, indent=2), encoding="utf-8")
+    payload = asdict(s)
+    payload["api_keys"] = {k: protect_secret(str(v)) for k, v in (payload.get("api_keys") or {}).items() if v}
+    if payload.get("oauth_access_token"):
+        payload["oauth_access_token"] = protect_secret(str(payload["oauth_access_token"]))
+    if payload.get("oauth_refresh_token"):
+        payload["oauth_refresh_token"] = protect_secret(str(payload["oauth_refresh_token"]))
+    p = _path()
+    p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    if os.name != "nt":
+        try:
+            os.chmod(p, 0o600)
+        except OSError:
+            pass

@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .analysis import Analysis, weights_for
-from .items import ITEM_CLASS_MAP, Item, extract_stats, score
+from .analysis import TWO_HANDED_BLOCKING_CLASSES, Analysis, weights_for
+from .items import ITEM_CLASS_MAP, Item, extract_stats, infer_item_class, score
 
 
 @dataclass
@@ -27,6 +27,19 @@ def compare(item: Item, analysis: Analysis | None) -> Comparison:
         c.slot = slots[0]
         c.verdict = "nobuild"
         return c
+
+    if (
+        slots == ["Weapon 1"]
+        and item.item_class not in TWO_HANDED_BLOCKING_CLASSES
+        and item.item_class != "Bows"
+        and "Weapon 2" not in analysis.blocked_slots
+    ):
+        w2 = analysis.build.items.get("Weapon 2")
+        if w2:
+            w2_cls = w2.item_class or infer_item_class(w2)
+            w2_slots, _ = ITEM_CLASS_MAP.get(w2_cls, ([], ""))
+            if w2_slots == ["Weapon 1"]:
+                slots = ["Weapon 1", "Weapon 2"]
 
     usable_slots = [s for s in slots if s not in analysis.blocked_slots]
     if not usable_slots:
@@ -61,9 +74,18 @@ def compare(item: Item, analysis: Analysis | None) -> Comparison:
         c.diff.append((k, n, o, n - o))
     c.delta_score = new_score - cur_score
     rel = c.delta_score / max(cur_score, 30)
-    # never call it an upgrade if it opens a resist hole
-    res_loss = any(analysis.res.get(k, 75) - (cur_stats.get(k, 0) - new_stats.get(k, 0)) < 75 <= analysis.res.get(k, 75)
-                   for k in ("fire_res", "cold_res", "lightning_res"))
+    # Account for PoB2 overcap and penalize big drops on already-uncapped resistances
+    overcap = getattr(analysis, "overcap", None) or {}
+    res_loss = False
+    for k in ("fire_res", "cold_res", "lightning_res"):
+        cur_r = analysis.res.get(k, 75)
+        eff_r = cur_r + overcap.get(k, 0.0)
+        loss = cur_stats.get(k, 0) - new_stats.get(k, 0)
+        if loss > 0:
+            if eff_r >= 75 and eff_r - loss < 75:
+                res_loss = True
+            elif cur_r < 75 and loss >= 10:
+                res_loss = True
     if rel > 0.12 and not res_loss:
         c.verdict = "up"
     elif rel < -0.12 or res_loss:

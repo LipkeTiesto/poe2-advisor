@@ -1,15 +1,25 @@
-"""Silent GitHub Release update checker."""
+"""GitHub Release update checker, verified downloader, and detached installer launcher."""
 from __future__ import annotations
 
+import hashlib
+import os
 import re
+import subprocess
+import urllib.parse
+from pathlib import Path
 
 import requests
 
-from . import __version__
+from . import __version__, config
 from .config import USER_AGENT
 
 REPO = "LipkeTiesto/poe2-advisor"
 RELEASES_API = f"https://api.github.com/repos/{REPO}/releases/latest"
+_CHUNK_SIZE = 65536
+
+
+class UpdateError(Exception):
+    """Raised when downloading, verifying, or launching an update fails."""
 
 
 def parse_version(v: str) -> tuple[int, ...]:
@@ -30,6 +40,20 @@ def is_newer(latest: str, current: str) -> bool:
     return a > b
 
 
+def is_allowed_download_url(url: str, allowed_suffixes: tuple[str, ...] = (".exe",)) -> bool:
+    """Allow only HTTPS downloads from github.com or *.githubusercontent.com matching suffixes."""
+    try:
+        parsed = urllib.parse.urlparse(str(url or ""))
+    except Exception:
+        return False
+    if parsed.scheme.lower() != "https":
+        return False
+    host = (parsed.hostname or "").lower()
+    if host != "github.com" and not host.endswith(".githubusercontent.com"):
+        return False
+    return parsed.path.lower().endswith(tuple(s.lower() for s in allowed_suffixes))
+
+
 def check_latest_release(current_version: str | None = None, timeout: int = 8) -> dict | None:
     """Query GitHub latest release API; return metadata dict or None on any failure."""
     cur = current_version or __version__
@@ -47,25 +71,142 @@ def check_latest_release(current_version: str | None = None, timeout: int = 8) -
             return None
         html_url = str(data.get("html_url") or f"https://github.com/{REPO}/releases/latest")
         exe_url = html_url
-        first_exe = ""
+        asset_name = ""
+        asset_size = 0
+        sha256_url = ""
+        first_exe = ("", "", 0)
         for asset in data.get("assets") or []:
-            name = str(asset.get("name") or "").lower()
+            raw_name = str(asset.get("name") or "")
+            name = raw_name.lower()
             url = str(asset.get("browser_download_url") or "")
+            size = int(asset.get("size") or 0)
+            if name == "sha256sums.txt" and url:
+                sha256_url = url
+                continue
             if name.endswith(".exe") and url:
-                if "setup" in name:
+                if "setup" in name and not asset_name:
                     exe_url = url
-                    break
-                if not first_exe:
-                    first_exe = url
-        else:
-            if first_exe:
-                exe_url = first_exe
+                    asset_name = raw_name
+                    asset_size = size
+                elif not first_exe[0]:
+                    first_exe = (url, raw_name, size)
+        if not asset_name and first_exe[0]:
+            exe_url, asset_name, asset_size = first_exe
         return {
             "available": is_newer(tag, cur),
             "latest": tag,
             "current": cur,
             "url": html_url,
             "download_url": exe_url,
+            "asset_name": asset_name,
+            "asset_size": asset_size,
+            "sha256_url": sha256_url,
+            "notes": str(data.get("body") or "").strip()[:1500],
+            "is_installer": bool(asset_name.lower().endswith(".exe")),
         }
     except Exception:
         return None
+
+
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while True:
+            chunk = f.read(_CHUNK_SIZE)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+
+def parse_sha256sums(text: str, asset_name: str) -> str:
+    target = Path(asset_name or "").name.lower()
+    if not target:
+        return ""
+    for line in str(text or "").splitlines():
+        m = re.match(r"^\s*([0-9a-fA-F]{64})\s+\*?(.+?)\s*$", line)
+        if not m:
+            continue
+        digest, fname = m.group(1), m.group(2)
+        if Path(fname).name.lower() == target:
+            return digest.lower()
+    return ""
+
+
+def fetch_expected_sha256(sha256_url: str, asset_name: str, timeout: int = 10) -> str:
+    if not sha256_url or not asset_name or not is_allowed_download_url(sha256_url, (".txt",)):
+        return ""
+    try:
+        r = requests.get(sha256_url, headers={"User-Agent": USER_AGENT}, timeout=timeout)
+        if r.status_code != 200:
+            return ""
+        return parse_sha256sums(r.text, asset_name)
+    except Exception:
+        return ""
+
+
+def download_installer(
+    info: dict,
+    dest_dir: Path | None = None,
+    on_progress=None,
+    timeout: int = 120,
+) -> Path:
+    url = str((info or {}).get("download_url") or "")
+    if not is_allowed_download_url(url, (".exe",)):
+        raise UpdateError("Invalid or unsupported installer download URL.")
+    raw_name = str(info.get("asset_name") or "") or Path(urllib.parse.urlparse(url).path).name
+    safe_name = Path(raw_name).name
+    if not safe_name.lower().endswith(".exe"):
+        tag = re.sub(r"[^A-Za-z0-9._-]", "", str(info.get("latest") or "latest")) or "latest"
+        safe_name = f"PoE2Advisor-Setup-{tag}.exe"
+    target_dir = Path(dest_dir) if dest_dir is not None else (config.cache_dir() / "updates")
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / safe_name
+    part = target.with_name(target.name + ".part")
+
+    expected_sha = fetch_expected_sha256(str(info.get("sha256_url") or ""), safe_name)
+    if target.is_file() and expected_sha and file_sha256(target) == expected_sha:
+        sz = target.stat().st_size
+        if on_progress:
+            on_progress(sz, sz)
+        return target
+
+    downloaded = 0
+    h = hashlib.sha256()
+    try:
+        with requests.get(url, headers={"User-Agent": USER_AGENT}, stream=True, timeout=timeout) as r:
+            if r.status_code != 200:
+                raise UpdateError(f"Download failed (HTTP {r.status_code})")
+            total = int(r.headers.get("Content-Length") or info.get("asset_size") or 0)
+            with part.open("wb") as f:
+                for chunk in r.iter_content(chunk_size=_CHUNK_SIZE):
+                    if not chunk:
+                        continue
+                    f.write(chunk)
+                    h.update(chunk)
+                    downloaded += len(chunk)
+                    if on_progress:
+                        on_progress(downloaded, total)
+        if downloaded == 0:
+            raise UpdateError("Downloaded file is empty.")
+        if expected_sha and h.hexdigest().lower() != expected_sha:
+            raise UpdateError("SHA256 verification failed for downloaded installer.")
+        os.replace(part, target)
+        return target
+    except Exception:
+        part.unlink(missing_ok=True)
+        raise
+
+
+def launch_installer(installer_path: Path) -> None:
+    path = installer_path if isinstance(installer_path, Path) else Path(installer_path)
+    if not path.is_file():
+        raise UpdateError("Installer file not found.")
+    if os.name != "nt":
+        raise UpdateError("Automatic installer launch is only supported on Windows.")
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    subprocess.Popen(
+        [str(path), "/CLOSEAPPLICATIONS", "/NORESTART"],
+        creationflags=flags,
+        close_fds=True,
+    )

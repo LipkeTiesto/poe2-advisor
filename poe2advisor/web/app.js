@@ -144,6 +144,16 @@
       profile_new: "Назва нового персонажа:",
       profile_default: "Персонаж",
       update_available: "Доступно",
+      s_updates: "Оновлення",
+      s_check_updates: "Перевірити оновлення",
+      s_checking_updates: "Перевіряю оновлення…",
+      s_install_update: "Оновити зараз",
+      s_open_release: "Сторінка релізу ↗",
+      s_up_to_date: "Встановлено останню версію",
+      s_update_found: "Доступне оновлення",
+      s_update_downloading: "Завантаження інсталятора…",
+      s_update_launching: "Запуск інсталятора… Застосунок зараз закриється.",
+      s_update_opened_browser: "Відкрито сторінку релізу у браузері.",
       profile_confirm_del: "Видалити профіль персонажа?",
       ggg_notice: "Неофіційний фанатський проєкт; не пов'язаний із Grinding Gear Games.",
     },
@@ -289,6 +299,16 @@
       profile_new: "New character name:",
       profile_default: "Character",
       update_available: "Update",
+      s_updates: "Updates",
+      s_check_updates: "Check for updates",
+      s_checking_updates: "Checking for updates…",
+      s_install_update: "Install update",
+      s_open_release: "Release page ↗",
+      s_up_to_date: "You're up to date",
+      s_update_found: "Update available",
+      s_update_downloading: "Downloading installer…",
+      s_update_launching: "Launching installer… The app will now close.",
+      s_update_opened_browser: "Opened release page in your browser.",
       profile_confirm_del: "Delete this character profile?",
       ggg_notice: "This product isn't affiliated with or endorsed by Grinding Gear Games in any way.",
     }
@@ -322,6 +342,9 @@
     priceCheck: null,
     priceCheckLoading: false,
     updateInfo: null,
+    updateChecking: false,
+    updateProgress: null,
+    updateError: "",
     highlightTradeSlot: "",
     selectedSlot: null,
     captureMode: false,
@@ -499,6 +522,63 @@
       btn.hidden = false;
     } else {
       btn.hidden = true;
+    }
+    renderUpdateBox();
+  }
+
+  function renderUpdateBox() {
+    const verEl = $("s-cur-ver");
+    if (verEl && state.settings?.version) {
+      verEl.textContent = "v" + state.settings.version;
+    }
+    const statusEl = $("s-update-status");
+    const notesEl = $("s-update-notes");
+    const progEl = $("s-update-progress");
+    const fillEl = $("s-update-progress-fill");
+    const chkBtn = $("btn-check-updates");
+    const instBtn = $("btn-install-update");
+    const openBtn = $("btn-open-release");
+    if (!statusEl || !chkBtn || !instBtn || !openBtn) return;
+
+    const u = state.updateInfo;
+    const p = state.updateProgress;
+    const hasUpdate = !!(u && u.available && u.latest);
+    const busy = !!p;
+
+    chkBtn.disabled = !!state.updateChecking || busy;
+    instBtn.hidden = !hasUpdate;
+    instBtn.disabled = busy;
+    openBtn.hidden = !(u && u.url);
+
+    if (p) {
+      if (p.stage === "launching") {
+        statusEl.textContent = tr("s_update_launching");
+      } else {
+        const pct = Math.max(0, Math.min(100, Number(p.percent || 0)));
+        statusEl.textContent = `${tr("s_update_downloading")} ${pct}%`;
+      }
+      if (progEl) progEl.hidden = false;
+      if (fillEl) fillEl.style.width = `${Math.max(0, Math.min(100, Number(p.percent || 0)))}%`;
+    } else {
+      if (progEl) progEl.hidden = true;
+      if (fillEl) fillEl.style.width = "0%";
+      if (state.updateChecking) {
+        statusEl.textContent = tr("s_checking_updates");
+      } else if (state.updateError) {
+        statusEl.textContent = `✕ ${state.updateError}`;
+      } else if (hasUpdate) {
+        statusEl.textContent = `${tr("s_update_found")}: ${u.latest}`;
+      } else if (u && u.latest) {
+        statusEl.textContent = `✓ ${tr("s_up_to_date")} (${u.latest})`;
+      } else {
+        statusEl.textContent = "";
+      }
+    }
+
+    if (notesEl) {
+      const notes = hasUpdate && u.notes ? String(u.notes).trim() : "";
+      notesEl.textContent = notes;
+      notesEl.hidden = !notes;
     }
   }
 
@@ -1075,7 +1155,22 @@
       renderProfiles();
     } else if (type === "update_available") {
       state.updateInfo = data || null;
+      state.updateError = "";
       renderUpdatePill();
+    } else if (type === "update_progress") {
+      state.updateProgress = data || null;
+      state.updateError = "";
+      renderUpdateBox();
+    } else if (type === "update_ready") {
+      state.updateProgress = { stage: "launching", percent: 100 };
+      state.updateError = "";
+      renderUpdateBox();
+      toast(tr("s_update_launching"), "ok");
+    } else if (type === "update_error") {
+      state.updateProgress = null;
+      state.updateError = data?.error || "Update failed";
+      renderUpdateBox();
+      toast(state.updateError, "err");
     } else if (type === "trade_update") {
       state.trade = data || [];
       renderTrade();
@@ -1180,6 +1275,7 @@
     $("s-log-path").value = s.client_log_path || "";
     $("s-log-path").placeholder = state.detectedClientLog || "A:\\SteamLibrary\\...\\Path of Exile 2\\logs\\Client.txt";
     $("s-test-out").textContent = "";
+    renderUpdateBox();
     $("settings-modal").hidden = false;
   }
   function loadProviderFields() {
@@ -1246,6 +1342,63 @@
       $("btn-win-max").click();
     };
     $("btn-update-pill").onclick = () => {
+      openSettings();
+      const box = $("update-box");
+      if (box) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    };
+    $("btn-check-updates").onclick = async () => {
+      if (state.updateChecking || state.updateProgress) return;
+      state.updateChecking = true;
+      state.updateError = "";
+      renderUpdateBox();
+      try {
+        const res = await api().check_updates();
+        if (res?.ok) {
+          state.updateInfo = res.update_info || null;
+          renderUpdatePill();
+          const u = state.updateInfo;
+          if (u?.available) {
+            toast(`${tr("s_update_found")}: ${u.latest}`, "ok");
+          } else {
+            toast(tr("s_up_to_date"), "ok");
+          }
+        } else {
+          state.updateError = res?.error || "Update check failed";
+          toast(state.updateError, "err");
+        }
+      } catch (e) {
+        state.updateError = String(e || "Update check failed");
+        toast(state.updateError, "err");
+      } finally {
+        state.updateChecking = false;
+        renderUpdateBox();
+      }
+    };
+    $("btn-install-update").onclick = async () => {
+      if (state.updateProgress) return;
+      state.updateError = "";
+      state.updateProgress = { stage: "downloading", percent: 0 };
+      renderUpdateBox();
+      try {
+        const res = await api().install_update();
+        if (!res?.ok) {
+          state.updateProgress = null;
+          state.updateError = res?.error || "Update failed";
+          toast(state.updateError, "err");
+          renderUpdateBox();
+        } else if (res.opened_browser) {
+          state.updateProgress = null;
+          toast(tr("s_update_opened_browser"), "ok");
+          renderUpdateBox();
+        }
+      } catch (e) {
+        state.updateProgress = null;
+        state.updateError = String(e || "Update failed");
+        toast(state.updateError, "err");
+        renderUpdateBox();
+      }
+    };
+    $("btn-open-release").onclick = () => {
       if (state.updateInfo?.url) api().open_url(state.updateInfo.url);
     };
 

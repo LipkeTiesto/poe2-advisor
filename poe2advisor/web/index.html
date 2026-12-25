@@ -393,6 +393,22 @@
           </label>
         </div>
         <div id="s-test-out" class="muted small" style="margin-top:8px"></div>
+        <div class="update-box" id="update-box">
+          <div class="update-head">
+            <span class="update-title" data-i18n="s_updates">Оновлення</span>
+            <span class="titlebar-ver" id="s-cur-ver">v0.4.0</span>
+          </div>
+          <div id="s-update-status" class="muted small"></div>
+          <pre id="s-update-notes" class="update-notes" hidden></pre>
+          <div id="s-update-progress" class="update-progress" hidden>
+            <div id="s-update-progress-fill" class="update-progress-fill" style="width:0%"></div>
+          </div>
+          <div class="btn-row" style="margin-top:8px">
+            <button type="button" class="btn-secondary small" id="btn-check-updates" data-i18n="s_check_updates">Перевірити оновлення</button>
+            <button type="button" class="btn-primary small" id="btn-install-update" hidden data-i18n="s_install_update">Оновити зараз</button>
+            <button type="button" class="btn-ghost small" id="btn-open-release" hidden data-i18n="s_open_release">Сторінка релізу ↗</button>
+          </div>
+        </div>
         <p class="ggg-notice" data-i18n="ggg_notice">Неофіційний фанатський проєкт; не пов'язаний із Grinding Gear Games.</p>
       </div>
       <div class="modal-foot">

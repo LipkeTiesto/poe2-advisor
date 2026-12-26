@@ -106,10 +106,13 @@ def from_rules(analysis, lang: str = "uk") -> list[Goal]:
 
     res_issues = [i for i in analysis.issues if i.key == "res_uncapped"]
     if res_issues:
+        caps = [int(i.params.get("cap", 75)) for i in res_issues]
+        max_cap = max(caps)
+        cap_txt = f"{max_cap}%" if len(set(caps)) == 1 else f"75–{max_cap}%"
         parts = [f"{STAT_LABELS.get(i.params['res'], i.params['res'])} (−{i.params['missing']:g}%)" for i in res_issues]
         slot = analysis.slots[0].slot if analysis.slots else ""
         out.append(new_goal(
-            title="Підтягнути резисти до капу 75%" if uk else "Cap elemental resistances at 75%",
+            title=f"Підтягнути резисти до капу {cap_txt}" if uk else f"Cap elemental resistances at {cap_txt}",
             details=("Бракує: " if uk else "Missing: ") + ", ".join(parts),
             category="defences",
             priority=1,
@@ -164,6 +167,35 @@ def from_rules(analysis, lang: str = "uk") -> list[Goal]:
                 details=("Скіл без жодного сапорта втрачає багато шкоди/користі" if uk else "Skill currently has no supports"),
                 category="skills",
                 priority=2,
+                source="rules",
+            ))
+            break
+
+    for i in analysis.issues:
+        if i.key == "few_supports":
+            sk = i.params["skill"]
+            out.append(new_goal(
+                title=(f"Розширити лінки {sk} до {i.params['target']} сапортів" if uk else f"Expand {sk} to {i.params['target']} supports"),
+                details=(
+                    f"Зараз {i.params['have']} — використай {i.params['orb']}"
+                    if uk else f"Currently {i.params['have']} — use a {i.params['orb']}"
+                ),
+                category="skills",
+                priority=2,
+                source="rules",
+            ))
+            break
+
+    for i in analysis.issues:
+        if i.key == "empty_sockets":
+            s = i.params["slot"]
+            cnt = i.params["count"]
+            out.append(new_goal(
+                title=(f"Вставити руни у {s}" if uk else f"Socket runes in {s}"),
+                details=(f"Порожніх сокетів: {cnt}" if uk else f"{cnt} empty rune socket(s)"),
+                category="gear",
+                priority=3,
+                slot=s,
                 source="rules",
             ))
             break

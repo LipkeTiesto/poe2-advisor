@@ -234,35 +234,49 @@ def update_profile_meta(
 
 def load_chat(path: Path) -> dict:
     if not path.exists():
-        return {"history": [], "started_direct": False, "first_direct_q": ""}
+        return {"history": [], "started_direct": False, "first_direct_q": "", "char_snap": None}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
-            return {"history": [], "started_direct": False, "first_direct_q": ""}
+            return {"history": [], "started_direct": False, "first_direct_q": "", "char_snap": None}
         hist = data.get("history") or []
-        clean_hist = [
-            {"role": str(m["role"]), "content": str(m["content"])}
-            for m in hist
-            if isinstance(m, dict) and m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
-        ]
+        clean_hist = []
+        for m in hist:
+            if isinstance(m, dict) and m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str):
+                entry = {"role": str(m["role"]), "content": str(m["content"])}
+                if isinstance(m.get("display"), str):
+                    entry["display"] = m["display"]
+                clean_hist.append(entry)
+        char_snap = data.get("char_snap") if isinstance(data.get("char_snap"), dict) else None
         return {
             "history": clean_hist[-MAX_CHAT_MESSAGES:],
             "started_direct": bool(data.get("started_direct")),
             "first_direct_q": str(data.get("first_direct_q") or ""),
+            "char_snap": char_snap,
         }
     except Exception:
-        return {"history": [], "started_direct": False, "first_direct_q": ""}
+        return {"history": [], "started_direct": False, "first_direct_q": "", "char_snap": None}
 
 
-def save_chat(path: Path, history: list, started_direct: bool, first_direct_q: str) -> None:
+def save_chat(
+    path: Path,
+    history: list,
+    started_direct: bool,
+    first_direct_q: str,
+    char_snap: dict | None = None,
+) -> None:
     try:
+        clean_hist = []
+        for m in (history or [])[-MAX_CHAT_MESSAGES:]:
+            entry = {"role": m.get("role", "user"), "content": str(m.get("content", ""))}
+            if isinstance(m.get("display"), str):
+                entry["display"] = m["display"]
+            clean_hist.append(entry)
         payload = {
-            "history": [
-                {"role": m.get("role", "user"), "content": str(m.get("content", ""))}
-                for m in (history or [])[-MAX_CHAT_MESSAGES:]
-            ],
+            "history": clean_hist,
             "started_direct": bool(started_direct),
             "first_direct_q": str(first_direct_q or ""),
+            "char_snap": char_snap if isinstance(char_snap, dict) else None,
         }
         config.atomic_write_text(Path(path), json.dumps(payload, ensure_ascii=False, indent=2))
     except Exception:

@@ -6,10 +6,10 @@ import re
 from dataclasses import asdict, dataclass, field
 
 from . import config, llm, pob
-from .items import ITEM_CLASS_MAP, Item, extract_stats, parse_game_item
+from .items import ITEM_CLASS_MAP, WEAPON_SWAP_SLOTS, Item, extract_stats, parse_game_item
 
 STAT_KEYS = (
-    "Life", "EnergyShield", "Mana", "Spirit", "CombinedDPS",
+    "Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "CombinedDPS",
     "Armour", "Evasion", "FireResist", "ColdResist", "LightningResist", "ChaosResist",
     "Str", "Dex", "Int",
 )
@@ -24,6 +24,8 @@ class ManualCharacter:
     stats: dict = field(default_factory=dict)
     items: dict = field(default_factory=dict)  # slot -> Item
     skills: list = field(default_factory=list)  # [{"active": str, "level": int, "supports": [str]}]
+    nodes: list = field(default_factory=list)  # allocated passive node IDs
+    tree_version: str = ""
     notes: str = ""
     _last_ring: str = "Ring 2"
 
@@ -52,7 +54,11 @@ def equip_item(
     blocks_other_rings = _has_mod(item, r"(?:can't|cannot)\s+use\s+other\s+rings")
     blocks_body = _has_mod(item, r"(?:can't|cannot)\s+(?:use|equip|wear)\s+body\s+armour")
 
-    if preferred_slot and preferred_slot in slots:
+    if preferred_slot and (
+        preferred_slot in slots
+        or (preferred_slot == "Weapon 1 Swap" and "Weapon 1" in slots)
+        or (preferred_slot == "Weapon 2 Swap" and ("Weapon 2" in slots or "Weapon 1" in slots))
+    ):
         slot = preferred_slot
     elif len(slots) == 1:
         slot = slots[0]
@@ -140,18 +146,22 @@ def to_build(char: ManualCharacter) -> pob.Build:
         stats={},
         items=dict(char.items),
         main_group_index=1,
+        tree_version=char.tree_version or "1_0",
+        nodes=[int(n) for n in (char.nodes or []) if str(n).isdigit()],
         notes=char.notes or "",
     )
     for k, v in (char.stats or {}).items():
         if v is not None and v != "":
             b.stats[k] = str(v)
 
+    primary_items = [it for slot, it in b.items.items() if slot not in WEAPON_SWAP_SLOTS]
+
     # Estimate missing resistances from equipped gear as a helpful fallback
     has_res = any(k in b.stats for k in ("FireResist", "ColdResist", "LightningResist", "ChaosResist"))
     est_notes = []
-    if not has_res and b.items:
+    if not has_res and primary_items:
         sums = {"fire_res": 0, "cold_res": 0, "lightning_res": 0, "chaos_res": 0}
-        for it in b.items.values():
+        for it in primary_items:
             st = extract_stats(it)
             for k in sums:
                 sums[k] += st.get(k, 0)
@@ -162,7 +172,7 @@ def to_build(char: ManualCharacter) -> pob.Build:
         est_notes.append("Resistances are estimated from equipped items only (no PoE2 campaign penalty or passives applied).")
 
     if not b.stats.get("Life"):
-        item_life = sum(extract_stats(it).get("life", 0) for it in b.items.values())
+        item_life = sum(extract_stats(it).get("life", 0) for it in primary_items)
         if item_life:
             b.stats["Life"] = str(50 + b.level * 12 + item_life)
             est_notes.append("Life is roughly estimated (no screenshot stats provided).")
@@ -194,6 +204,8 @@ def save(char: ManualCharacter, path=None) -> None:
         "stats": char.stats,
         "items": {slot: asdict(it) for slot, it in char.items.items()},
         "skills": char.skills,
+        "nodes": [int(n) for n in (char.nodes or []) if str(n).isdigit()],
+        "tree_version": char.tree_version,
         "notes": char.notes,
         "_last_ring": char._last_ring,
     }
@@ -220,6 +232,8 @@ def load(path=None) -> ManualCharacter:
             stats=dict(data.get("stats") or {}),
             items=loaded_items,
             skills=list(data.get("skills") or []),
+            nodes=[int(n) for n in (data.get("nodes") or []) if str(n).isdigit()],
+            tree_version=str(data.get("tree_version") or ""),
             notes=str(data.get("notes") or ""),
             _last_ring=str(data.get("_last_ring") or "Ring 2"),
         )
@@ -245,6 +259,7 @@ Return strictly this JSON structure:
     "EnergyShield": null,
     "Mana": null,
     "Spirit": null,
+    "SpiritUnreserved": null,
     "CombinedDPS": null,
     "Armour": null,
     "Evasion": null,

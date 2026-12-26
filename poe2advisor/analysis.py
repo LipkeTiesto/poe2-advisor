@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 
 from . import tree as tree_mod
 from .items import (
-    CASTER_WEAPON_CLASSES, GEAR_SLOTS, MARTIAL_WEAPON_CLASSES,
-    Item, extract_stats, infer_item_class, score,
+    CASTER_WEAPON_CLASSES, GEAR_SLOTS, MARTIAL_WEAPON_CLASSES, WEAPON_SWAP_SLOTS,
+    Item, empty_sockets, extract_stats, infer_item_class, score,
 )
 from .pob import Build
 
@@ -71,6 +71,8 @@ class Analysis:
     mom: bool = False
     pool: float = 0.0  # Life + ES (+ Mana with MoM)
     pool_target: float = 0.0  # rough target for the level
+    res_caps: dict = field(default_factory=lambda: {"fire_res": 75.0, "cold_res": 75.0, "lightning_res": 75.0, "chaos_res": 75.0})
+    weapon_swap: list = field(default_factory=list)
 
 
 _MINION_KEYWORDS = (
@@ -243,6 +245,34 @@ def weights_for(
     return w
 
 
+def expected_pool(level: int) -> int:
+    """Rough expected Life+ES pool scaling for campaign and endgame levels."""
+    lvl = max(1, int(level))
+    return 30 + lvl * 13 + max(0, lvl - 65) * 70
+
+
+def _res_caps(build: Build) -> dict[str, float]:
+    """Compute effective maximum resistance caps per element (respects PoB2 *ResistMax and gear +Max Res)."""
+    caps: dict[str, float] = {}
+    spec = (
+        ("fire_res", "FireResist", "FireResistMax", "max_fire_res"),
+        ("cold_res", "ColdResist", "ColdResistMax", "max_cold_res"),
+        ("lightning_res", "LightningResist", "LightningResistMax", "max_lightning_res"),
+        ("chaos_res", "ChaosResist", "ChaosResistMax", "max_chaos_res"),
+    )
+    for res_key, stat_name, pob_max_key, item_max_key in spec:
+        if pob_max_key in build.stats and build.stat(pob_max_key) > 0:
+            caps[res_key] = min(90.0, max(75.0, build.stat(pob_max_key)))
+        else:
+            bonus = sum(
+                extract_stats(it).get(item_max_key, 0)
+                for slot, it in build.items.items()
+                if it and slot not in WEAPON_SWAP_SLOTS
+            )
+            caps[res_key] = min(90.0, max(float(RES_CAP), float(RES_CAP) + bonus, build.stat(stat_name)))
+    return caps
+
+
 def analyze(build: Build) -> Analysis:
     issues: list[Issue] = []
 
@@ -272,20 +302,21 @@ def analyze(build: Build) -> Analysis:
         "lightning_res": build.stat("LightningResist"),
         "chaos_res": build.stat("ChaosResist"),
     }
-    deficits = {k: max(0.0, RES_CAP - v) for k, v in res.items()}
+    res_caps = _res_caps(build)
+    deficits = {k: max(0.0, res_caps[k] - v) for k, v in res.items()}
     if has_ci:
         deficits["chaos_res"] = 0.0
 
     for k in ("fire_res", "cold_res", "lightning_res"):
         if deficits[k] > 0:
             issues.append(Issue(3 if deficits[k] >= 20 else 2, "res_uncapped",
-                                {"res": k, "value": res[k], "missing": deficits[k]}))
+                                {"res": k, "value": res[k], "missing": deficits[k], "cap": res_caps[k]}))
     if not has_ci and res["chaos_res"] < 0:
         issues.append(Issue(1, "chaos_negative", {"value": res["chaos_res"]}))
 
     es_based = has_ci or (es > life * 1.2)
     pool = life + es + (build.stat("Mana") if has_mom else 0)
-    expected = 30 + build.level * 13
+    expected = expected_pool(build.level)
     if pool < expected * 0.75:
         issues.append(Issue(3, "low_pool", {"pool": pool, "expected": expected}))
     elif pool < expected:
@@ -306,7 +337,42 @@ def analyze(build: Build) -> Analysis:
         if g.enabled and g.active and len(g.supports) == 0 and g.slot == "":
             issues.append(Issue(1, "no_supports", {"skill": g.active[0].name}))
 
+    main = build.main_skill
+    if main and main.enabled and main.active and main.slot == "":
+        sup_cnt = sum(1 for gm in main.supports if gm.enabled)
+        if sup_cnt > 0:
+            if build.level >= 75 and sup_cnt < 4:
+                issues.append(Issue(2, "few_supports", {
+                    "skill": main.active[0].name,
+                    "have": sup_cnt,
+                    "target": 4,
+                    "orb": "Greater Jeweller's Orb",
+                }))
+            elif build.level >= 40 and sup_cnt < 3:
+                issues.append(Issue(1, "few_supports", {
+                    "skill": main.active[0].name,
+                    "have": sup_cnt,
+                    "target": 3,
+                    "orb": "Lesser Jeweller's Orb",
+                }))
+
     blocked_slots = detect_blocked_slots(build, keystones)
+    can_1h_2h = "Giant's Blood" in keystones or any(
+        _WIELD_2H_1H_RE.search(m)
+        for eq in build.items.values() if eq
+        for m in eq.mods
+    )
+    sw1 = build.items.get("Weapon 1 Swap")
+    if sw1 and not build.items.get("Weapon 2 Swap"):
+        sw1_cls = sw1.item_class or infer_item_class(sw1)
+        if sw1_cls in TWO_HANDED_BLOCKING_CLASSES:
+            if sw1_cls in ONE_HAND_2H_CLASSES and can_1h_2h:
+                pass
+            elif sw1_cls == "Talismans" and "Lord of the Wilds" in keystones:
+                pass
+            else:
+                blocked_slots["Weapon 2 Swap"] = f"{sw1.title} (Two-Handed)"
+
     w = weights_for(
         build, deficits, ci=has_ci, no_crit=has_rt,
         archetype=archetype, blood_magic=has_bm, mom=has_mom,
@@ -318,6 +384,10 @@ def analyze(build: Build) -> Analysis:
         it = build.items.get(s)
         st = extract_stats(it, player_level=build.level, attrs=attrs)
         ss = SlotScore(s, it, score(st, w) if it else 0.0, st)
+        if it is not None:
+            empty_cnt = empty_sockets(it)
+            if empty_cnt > 0:
+                issues.append(Issue(1, "empty_sockets", {"slot": s, "count": empty_cnt}))
         if s.startswith("Weapon"):
             weapons.append(ss)
         else:
@@ -327,6 +397,19 @@ def analyze(build: Build) -> Analysis:
             elif it.rarity in ("Normal", "Magic") and build.level >= 15:
                 issues.append(Issue(2, "low_rarity", {"slot": s, "rarity": it.rarity}))
     slots.sort(key=lambda x: x.score)
+
+    weapon_swap: list[SlotScore] = []
+    if any(build.items.get(s) for s in WEAPON_SWAP_SLOTS):
+        for s in WEAPON_SWAP_SLOTS:
+            it = build.items.get(s)
+            if s in blocked_slots and it is None:
+                continue
+            st = extract_stats(it, player_level=build.level, attrs=attrs)
+            weapon_swap.append(SlotScore(s, it, score(st, w) if it else 0.0, st))
+            if it is not None:
+                empty_cnt = empty_sockets(it)
+                if empty_cnt > 0:
+                    issues.append(Issue(1, "empty_sockets", {"slot": s, "count": empty_cnt}))
 
     issues.sort(key=lambda i: -i.severity)
     overcap = {
@@ -338,5 +421,5 @@ def analyze(build: Build) -> Analysis:
         build, es_based, issues, slots, weapons, res, deficits, tinfo, nearby,
         blocked_slots=blocked_slots, ci=has_ci, keystones=sorted(keystones), overcap=overcap,
         archetype=archetype, blood_magic=has_bm, mom=has_mom,
-        pool=pool, pool_target=expected,
+        pool=pool, pool_target=expected, res_caps=res_caps, weapon_swap=weapon_swap,
     )

@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from poe2advisor import app_api, config
+from poe2advisor import app_api, config, tree as tree_mod
 
 try:
     from playwright.sync_api import sync_playwright
@@ -122,18 +122,18 @@ class TestWebUIE2E(unittest.TestCase):
                             page.evaluate(f"window.onAppEvent && window.onAppEvent({payload});")
 
                         # 1. Version badge + update pill opens Settings update box + check/progress UI
-                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.5.3")
+                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.6.0")
                         self.assertTrue(page.locator("#btn-update-pill").is_hidden())
                         emit("update_available", {
                             "available": True,
-                            "latest": "v0.6.0",
-                            "current": "0.5.3",
-                            "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.6.0",
+                            "latest": "v0.7.0",
+                            "current": "0.6.0",
+                            "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.7.0",
                             "notes": "Updater release notes",
                             "is_installer": True,
                         })
                         self.assertTrue(page.locator("#btn-update-pill").is_visible())
-                        self.assertIn("v0.6.0", page.locator("#btn-update-pill").inner_text())
+                        self.assertIn("v0.7.0", page.locator("#btn-update-pill").inner_text())
                         page.click("#btn-update-pill")
                         page.wait_for_selector("#settings-modal:not([hidden])")
                         self.assertTrue(page.locator("#update-box").is_visible())
@@ -143,14 +143,14 @@ class TestWebUIE2E(unittest.TestCase):
                             "ok": True,
                             "update_info": {
                                 "available": True,
-                                "latest": "v0.6.1",
-                                "current": "0.5.3",
-                                "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.6.1",
+                                "latest": "v0.7.1",
+                                "current": "0.6.0",
+                                "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.7.1",
                                 "is_installer": True,
                             },
                         }):
                             page.click("#btn-check-updates")
-                            page.wait_for_function("document.querySelector('#s-update-status').textContent.includes('v0.6.1')")
+                            page.wait_for_function("document.querySelector('#s-update-status').textContent.includes('v0.7.1')")
                         emit("update_progress", {"stage": "downloading", "downloaded": 50, "total": 100, "percent": 50})
                         self.assertTrue(page.locator("#s-update-progress").is_visible())
                         self.assertIn("50%", page.locator("#s-update-status").inner_text())
@@ -200,16 +200,18 @@ class TestWebUIE2E(unittest.TestCase):
                         self.assertNotEqual(alt_id, "default")
                         self.assertEqual(len(page.locator("#goals-list .goal-item").all()), 0)
 
-                        # 4. All 14 Core Stats inputs + saving name updates #badge-title
+                        # 4. All 15 Core Stats inputs + ascendancy + saving name updates #badge-title
                         page.click(".nav-item[data-view='import']")
+                        self.assertEqual(page.locator("#m-ascendancy").count(), 1)
                         for sid in (
-                            "Life", "EnergyShield", "Mana", "Spirit", "CombinedDPS",
+                            "Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "CombinedDPS",
                             "Armour", "Evasion", "FireResist", "ColdResist",
                             "LightningResist", "ChaosResist", "Str", "Dex", "Int",
                         ):
                             self.assertEqual(page.locator(f"#m-{sid}").count(), 1)
                         page.fill("#m-name", "AltHero")
                         page.fill("#m-level", "33")
+                        page.fill("#m-SpiritUnreserved", "45")
                         page.fill("#m-Evasion", "450")
                         page.fill("#m-Mana", "300")
                         page.fill("#m-Str", "40")
@@ -367,7 +369,7 @@ class TestWebUIE2E(unittest.TestCase):
                         })
                         self.assertNotIn("999 divine", page.locator(".price-card").inner_text())
 
-                        # Matching compare_seq updates price card
+                        # Matching compare_seq updates price card + interactive Price Check controls
                         emit("price_check_done", {
                             "compare_seq": 7,
                             "item_title": "Huge Sword",
@@ -376,10 +378,28 @@ class TestWebUIE2E(unittest.TestCase):
                             "total": 4,
                             "price_text": "10–15 exalted",
                             "url": "https://www.pathofexile.com/trade2/search/poe2/Standard/fresh",
-                            "filters_used": [],
+                            "filters_used": ["Physical DPS ≥200"],
+                            "filter_options": [
+                                {"id": "eq.pdps", "label": "Physical DPS ≥200", "enabled": True},
+                                {"id": "stat.explicit.stat_3981240776", "label": "Spirit ≥30", "enabled": False},
+                            ],
+                            "floor": 0.8,
+                            "source": "trade",
+                            "trimmed_count": 2,
+                            "listing_age": "5m",
                             "error": "",
                         })
                         self.assertIn("10–15 exalted", page.locator(".price-card").inner_text())
+                        self.assertIn("5m", page.locator(".price-card .pc-meta").inner_text())
+                        self.assertTrue(page.locator("#btn-pc-rerun").is_visible())
+                        page.locator(".pc-floor-btn[data-pc-floor='0.9']").click()
+                        page.locator("input[data-pc-fid='stat.explicit.stat_3981240776']").check()
+                        with mock.patch.object(br, "price_check_custom", return_value={"ok": True, "started": True}) as mp_pc:
+                            page.click("#btn-pc-rerun")
+                            page.wait_for_timeout(120)
+                        mp_pc.assert_called_once()
+                        self.assertEqual(mp_pc.call_args.args[0], 0.9)
+                        self.assertIn("stat.explicit.stat_3981240776", mp_pc.call_args.args[1])
 
                         # Compare AI streaming cursor + Stop button
                         emit("compare_ai_chunk", {"text": "Comparing **Agnar** vs rare…"})
@@ -422,18 +442,45 @@ class TestWebUIE2E(unittest.TestCase):
                         emit("ai_cancelled", {"full_chat": []})
                         self.assertTrue(page.locator("#btn-ai-stop").is_hidden())
 
-                        # 9. Layout at 960x640 has zero horizontal overflow
+                        # 9. Passive Skill Tree tab: render canvas, search, allocate node with auto-path, verify persistence
+                        synth_tree = tree_mod.Tree({
+                            "constants": {"orbitRadii": [0, 80], "orbitAnglesByOrbit": [[0.0], [0.0, 1.57]]},
+                            "classes": [{"name": "Warrior", "ascendancies": [{"name": "Titan"}]}],
+                            "groups": [{"x": 0.0, "y": 0.0, "nodes": ["1", "2", "3"]}],
+                            "nodes": {
+                                "1": {"name": "Warrior Start", "classesStart": ["Warrior"], "group": 1, "orbit": 0, "orbitIndex": 0, "out": ["2"]},
+                                "2": {"name": "Brute Strength", "stats": ["+10 to Strength"], "group": 1, "orbit": 1, "orbitIndex": 0, "out": ["3"]},
+                                "3": {"name": "Giant's Blood", "isKeystone": True, "stats": ["Wield Two-Handed Weapons in one hand"], "group": 1, "orbit": 1, "orbitIndex": 1, "out": []},
+                            },
+                        })
+                        synth_tree.version = "1_0"
+                        with mock.patch.object(tree_mod, "load", return_value=synth_tree):
+                            page.click(".nav-item[data-view='passives']")
+                            page.wait_for_selector("#view-passives.active #tree-canvas")
+                            page.wait_for_function("document.querySelector('#tree-search-results').textContent.includes(\"Giant's Blood\")")
+                            page.select_option("#tree-class", "Warrior")
+                            page.wait_for_function("document.querySelector('#tree-hud-stats').textContent.includes('Warrior')")
+                            page.fill("#tree-search", "Giant")
+                            page.wait_for_function("document.querySelectorAll('#tree-search-results .tree-node-row').length === 1")
+                            page.locator("#tree-search-results .tree-toggle-btn").first.click()
+                            page.wait_for_function("document.querySelector('#nav-tree-pill').textContent.includes('(2)')")
+                            self.assertIn("Giant's Blood", page.locator("#tree-allocated-body").inner_text())
+                            self.assertIn("+10 to Strength", page.locator("#tree-stats-body").inner_text())
+                            self.assertEqual(br._manual.nodes, [2, 3])
+
+                        # 10. Layout at 960x640 has zero horizontal overflow across all tabs including passives
                         emit("leagues", {"leagues": ["Conquerors of Wraeclast"], "selected": "Conquerors of Wraeclast"})
                         for width, height in ((1240, 840), (960, 640)):
                             page.set_viewport_size({"width": width, "height": height})
                             box = page.locator("#btn-analyze").bounding_box()
                             self.assertLessEqual(box["x"] + box["width"], width, "Analyze button is cut off")
-                        for view in ("overview", "goals", "import", "ai", "trade", "compare"):
-                            page.click(f".nav-item[data-view='{view}']")
-                            overflow = page.evaluate(
-                                "document.documentElement.scrollWidth - document.documentElement.clientWidth"
-                            )
-                            self.assertLessEqual(overflow, 1, f"Horizontal overflow on {view}: {overflow}px")
+                        with mock.patch.object(tree_mod, "load", return_value=synth_tree):
+                            for view in ("overview", "goals", "import", "passives", "ai", "trade", "compare"):
+                                page.click(f".nav-item[data-view='{view}']")
+                                overflow = page.evaluate(
+                                    "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+                                )
+                                self.assertLessEqual(overflow, 1, f"Horizontal overflow on {view}: {overflow}px")
 
                         browser.close()
         finally:

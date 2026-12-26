@@ -41,10 +41,10 @@ Exact shape:
 ```json
 {{"goals": [{{"priority": 1, "category": "gear", "title": "...", "details": "...", "slot": "Boots"}}], "trade": [{{"slot": "Helmet", "reason": "...", "stats": [{{"text": "+# total maximum Life", "min": 60}}]}}]}}
 ```
-Valid slots: Helmet, Body Armour, Gloves, Boots, Amulet, Ring 1, Ring 2, Belt. Never suggest blocked slots."""
+Valid slots: Weapon 1, Weapon 2, Helmet, Body Armour, Gloves, Boots, Amulet, Ring 1, Ring 2, Belt. Never suggest blocked slots."""
 
 ISSUE_TEXT = {
-    "res_uncapped": "{res} is {value:g}% (cap 75%, missing {missing:g}%)",
+    "res_uncapped": "{res} is {value:g}% (cap {cap:g}%, missing {missing:g}%)",
     "chaos_negative": "Chaos resistance is negative ({value:g}%)",
     "low_pool": "Life+ES pool {pool:g} looks low for this level (rough expectation ~{expected:g})",
     "spirit_free": "{value:g} unreserved Spirit — room for another aura/persistent buff",
@@ -52,6 +52,8 @@ ISSUE_TEXT = {
     "low_accuracy": "Hit chance only {value:g}%",
     "attr_missing": "{attr} {have:g} < required {need:g}",
     "no_supports": "{skill} has no support gems",
+    "few_supports": "{skill} has only {have} support gem(s) (target {target}+ via {orb})",
+    "empty_sockets": "{slot} has {count} empty rune socket(s)",
     "empty_slot": "{slot} slot is empty",
     "low_rarity": "{slot} is only a {rarity} item",
 }
@@ -70,10 +72,89 @@ def issue_line(issue) -> str:
     p = dict(issue.params)
     if "res" in p:
         p["res"] = STAT_LABELS.get(p["res"], p["res"])
+        p.setdefault("cap", 75)
     try:
         return ISSUE_TEXT[issue.key].format(**p)
     except Exception:
         return f"{issue.key} {p}"
+
+
+_DELTA_STATS = (
+    "Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "CombinedDPS",
+    "FireResist", "ColdResist", "LightningResist", "ChaosResist",
+    "Armour", "Evasion", "Str", "Dex", "Int",
+)
+
+
+def character_snapshot(a: Analysis | None) -> dict | None:
+    """Compact serializable snapshot used to detect mid-conversation character changes."""
+    if a is None:
+        return None
+    b = a.build
+    stats: dict[str, float] = {}
+    for k in _DELTA_STATS:
+        if k in b.stats:
+            try:
+                stats[k] = round(float(b.stats[k]), 1)
+            except (TypeError, ValueError):
+                pass
+    items_map = {
+        slot: it.title
+        for slot, it in (b.items or {}).items()
+        if it is not None
+    }
+    skills_list = []
+    for g in b.skills or []:
+        if g.enabled and g.active:
+            skills_list.append([g.active[0].name, int(g.active[0].level or 0), len(g.supports)])
+    return {
+        "level": int(b.level or 1),
+        "stats": stats,
+        "items": items_map,
+        "nodes_count": len(b.nodes or []),
+        "keystones": sorted(a.keystones or []),
+        "skills": skills_list,
+    }
+
+
+def character_delta(prev: dict | None, curr: dict | None) -> str:
+    """Return a compact diff summary when character state changed since last AI turn."""
+    if not prev or not curr:
+        return ""
+    changes: list[str] = []
+    if curr.get("level") != prev.get("level"):
+        changes.append(f"- Level: {prev.get('level')} → {curr.get('level')}")
+    p_stats = prev.get("stats") or {}
+    c_stats = curr.get("stats") or {}
+    stat_diffs = []
+    for k in _DELTA_STATS:
+        pv, cv = p_stats.get(k), c_stats.get(k)
+        if pv != cv and (pv is not None or cv is not None):
+            stat_diffs.append(f"{k}: {pv if pv is not None else '—'} → {cv if cv is not None else '—'}")
+    if stat_diffs:
+        changes.append("- Stats: " + ", ".join(stat_diffs))
+
+    p_items = prev.get("items") or {}
+    c_items = curr.get("items") or {}
+    for slot in sorted(set(p_items) | set(c_items)):
+        pv, cv = p_items.get(slot), c_items.get(slot)
+        if pv != cv:
+            changes.append(f"- {slot}: {pv or '(empty)'} → {cv or '(empty)'}")
+
+    if curr.get("nodes_count") != prev.get("nodes_count"):
+        changes.append(f"- Passives allocated: {prev.get('nodes_count', 0)} → {curr.get('nodes_count', 0)}")
+    if (curr.get("keystones") or []) != (prev.get("keystones") or []):
+        old_k = ", ".join(prev.get("keystones") or []) or "none"
+        new_k = ", ".join(curr.get("keystones") or []) or "none"
+        changes.append(f"- Keystones: {old_k} → {new_k}")
+
+    if (curr.get("skills") or []) != (prev.get("skills") or []):
+        sk_txt = ", ".join(f"{n} L{lv} ({sc} sup)" for n, lv, sc in (curr.get("skills") or [])[:6]) or "none"
+        changes.append(f"- Skills updated: {sk_txt}")
+
+    if not changes:
+        return ""
+    return "[Character updated since last message]\n" + "\n".join(changes)
 
 
 def build_context(a: Analysis, budget: float, currency: str, league: str) -> str:

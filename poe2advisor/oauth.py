@@ -15,7 +15,7 @@ import webbrowser
 import requests
 
 from . import __version__, config, pob
-from .items import Item, extract_stats, infer_item_class
+from .items import WEAPON_SWAP_SLOTS, Item, extract_stats, infer_item_class
 
 AUTH_URL = "https://www.pathofexile.com/oauth/authorize"
 TOKEN_URL = "https://www.pathofexile.com/oauth/token"
@@ -34,6 +34,8 @@ INVENTORY_SLOT_MAP = {
     "Belt": "Belt",
     "Weapon": "Weapon 1",
     "Offhand": "Weapon 2",
+    "Weapon2": "Weapon 1 Swap",
+    "Offhand2": "Weapon 2 Swap",
 }
 
 FRAME_RARITY = {
@@ -232,6 +234,9 @@ def _parse_ggg_item(raw: dict) -> Item:
         for key in ("explicitMods", "fracturedMods", "desecratedMods", "craftedMods")
         for m in (raw.get(key) or [])
     ]
+    runes = [_clean_ggg_markup(m) for m in (raw.get("runeMods") or [])]
+    sockets_raw = raw.get("sockets") or []
+    sockets_str = " ".join("S" for _ in sockets_raw) if isinstance(sockets_raw, list) else str(sockets_raw or "")
     it = Item(
         rarity=rarity,
         name=name,
@@ -242,6 +247,8 @@ def _parse_ggg_item(raw: dict) -> Item:
         implicits=implicits,
         explicits=explicits,
         corrupted=bool(raw.get("corrupted")),
+        sockets=sockets_str,
+        runes=runes,
     )
     it.item_class = infer_item_class(it) or _clean_ggg_markup(raw.get("inventoryId") or "")
     return it
@@ -303,7 +310,9 @@ def parse_ggg_character(data: dict) -> pob.Build:
 
     # Compute rough fallback stats from gear (GGG API does not return PoB-computed totals)
     sums = {"fire_res": 0, "cold_res": 0, "lightning_res": 0, "chaos_res": 0, "life": 0, "es": 0}
-    for it in b.items.values():
+    for slot, it in b.items.items():
+        if slot in WEAPON_SWAP_SLOTS:
+            continue
         st = extract_stats(it)
         for k in sums:
             sums[k] += st.get(k, 0)

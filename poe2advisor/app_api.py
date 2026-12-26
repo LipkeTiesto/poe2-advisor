@@ -14,12 +14,13 @@ from pathlib import Path
 
 from . import __version__
 from . import analysis as analysis_mod
-from . import client_log, clipboard, config, goals as goals_mod, i18n, llm, manual, oauth, pob, profiles as profiles_mod, prompts, trade, updater
+from . import client_log, clipboard, config, goals as goals_mod, i18n, llm, manual, oauth, pob, profiles as profiles_mod, prompts, trade, tree as tree_mod, updater
 from .compare import Comparison, compare, res_after
-from .items import GEAR_SLOTS, STAT_LABELS, extract_stats, parse_game_item
+from .items import GEAR_SLOTS, STAT_LABELS, empty_sockets, extract_stats, parse_game_item
 
 VERDICT_COLOR = {
     "up": "#5b9a62",
+    "up_unmet": "#d4a72c",
     "side": "#d4a72c",
     "down": "#e06a6c",
     "check_unique": "#d9813a",
@@ -52,6 +53,7 @@ class Bridge:
         self._chat_history: list[dict] = list(chat_data["history"])
         self._chat_started_direct: bool = bool(chat_data["started_direct"])
         self._first_direct_q: str = str(chat_data["first_direct_q"])
+        self._chat_char_snap: dict | None = chat_data.get("char_snap")
         self._last_failed_ai: dict | None = None
         self._trade_rows: list[trade.TradeSearch] = []
         self._last_compare: Comparison | None = None
@@ -60,6 +62,7 @@ class Bridge:
         self._update_info: dict | None = None
         self._capture_mode: bool = False
         self._leagues: list[str] = [self._s.league] if self._s.league else ["Standard"]
+        self._tree_payload_cache: dict[str, dict] = {}
         self._win = None
         self._toast = None
         self._watcher: clipboard.ClipboardWatcher | None = None
@@ -69,7 +72,7 @@ class Bridge:
         self._busy_ai: bool = False
         self._ai_gen: int = 0
         self._ai_cancel: threading.Event | None = None
-        self._pending_chat_rollback: tuple[int, bool, str] | None = None
+        self._pending_chat_rollback: tuple | None = None
         self._cmp_ai_gen: int = 0
         self._cmp_ai_cancel: threading.Event | None = None
         self._updating: bool = False
@@ -88,7 +91,7 @@ class Bridge:
             self._source = snap["source"]
             self._active_pob_code = snap.get("pob_code", "")
             self._analysis = analysis_mod.analyze(self._build)
-        elif self._manual.items or self._manual.stats or self._manual.skills:
+        elif self._manual.items or self._manual.stats or self._manual.skills or self._manual.nodes:
             self._build = manual.to_build(self._manual)
             self._analysis = analysis_mod.analyze(self._build)
             self._source = "manual"
@@ -109,7 +112,13 @@ class Bridge:
 
     def _save_chat_locked(self) -> None:
         _, _, c_path = self._active_paths()
-        profiles_mod.save_chat(c_path, self._chat_history, self._chat_started_direct, self._first_direct_q)
+        profiles_mod.save_chat(
+            c_path,
+            self._chat_history,
+            self._chat_started_direct,
+            self._first_direct_q,
+            char_snap=self._chat_char_snap,
+        )
 
     def _serialize_profiles(self) -> list[dict]:
         return [dict(p) for p in self._profiles_index.get("profiles", [])]
@@ -288,6 +297,9 @@ class Bridge:
             "properties": dict(it.properties),
             "implicits": list(it.implicits),
             "explicits": list(it.explicits),
+            "sockets": it.sockets,
+            "runes": list(it.runes or []),
+            "empty_sockets": empty_sockets(it),
             "corrupted": it.corrupted,
             "stats": extract_stats(it),
             "text": it.to_text(),
@@ -302,6 +314,8 @@ class Bridge:
             "stats": dict(self._manual.stats),
             "items": {slot: self._serialize_item(it) for slot, it in self._manual.items.items()},
             "skills": list(self._manual.skills),
+            "nodes": [int(n) for n in (self._manual.nodes or []) if str(n).isdigit()],
+            "tree_version": self._manual.tree_version,
             "notes": self._manual.notes,
             "gear_count": sum(1 for s in GEAR_SLOTS if s in self._manual.items),
             "gear_total": len(GEAR_SLOTS),
@@ -313,6 +327,7 @@ class Bridge:
             p = dict(i.params)
             if "res" in p:
                 p["res"] = STAT_LABELS.get(p["res"], p["res"])
+                p.setdefault("cap", 75)
             out.append({
                 "severity": i.severity,
                 "key": i.key,
@@ -320,6 +335,22 @@ class Bridge:
                 "params": dict(i.params),
             })
         return out
+
+    def _serialize_tree_summary(self, t, nodes: list[int]) -> dict:
+        clean_nodes = [int(n) for n in (nodes or []) if str(n).isdigit()]
+        ti = t.describe(clean_nodes)
+        nearby = t.nearby_unallocated(clean_nodes)
+        stats_summary = t.summarize_stats(clean_nodes)[:40]
+        return {
+            "allocated": len(clean_nodes),
+            "small": ti["small"],
+            "jewels": ti["jewel"],
+            "keystones": [{"id": n.id, "name": n.name, "stats": n.stats} for n in ti["keystone"]],
+            "ascendancy": [{"id": n.id, "name": n.name, "stats": n.stats} for n in ti["ascendancy"]],
+            "notables": [{"id": n.id, "name": n.name, "stats": n.stats} for n in ti["notable"]],
+            "nearby": [{"id": n.id, "dist": d, "name": n.name, "stats": n.stats} for d, n in nearby[:24]],
+            "stats_summary": stats_summary,
+        }
 
     def _serialize_analysis(self, a: analysis_mod.Analysis | None) -> dict | None:
         if not a:
@@ -337,11 +368,32 @@ class Bridge:
                 "stats": {k: v for k, v in ss.stats.items() if v and k != "total_ele_res"},
             })
         for bslot, reason in a.blocked_slots.items():
+            if bslot.endswith(" Swap"):
+                continue
             slots_out.append({
                 "slot": bslot,
                 "score": None,
                 "weakest": False,
                 "blocked_by": reason,
+                "item": None,
+                "stats": {},
+            })
+        weapon_swap_out = []
+        for ss in getattr(a, "weapon_swap", []) or []:
+            weapon_swap_out.append({
+                "slot": ss.slot,
+                "score": None,
+                "weakest": False,
+                "blocked_by": a.blocked_slots.get(ss.slot, "") if ss.item is None else "",
+                "item": self._serialize_item(ss.item),
+                "stats": {k: v for k, v in ss.stats.items() if v and k != "total_ele_res"},
+            })
+        if weapon_swap_out and "Weapon 2 Swap" in a.blocked_slots and not any(x["slot"] == "Weapon 2 Swap" for x in weapon_swap_out):
+            weapon_swap_out.append({
+                "slot": "Weapon 2 Swap",
+                "score": None,
+                "weakest": False,
+                "blocked_by": a.blocked_slots["Weapon 2 Swap"],
                 "item": None,
                 "stats": {},
             })
@@ -364,10 +416,10 @@ class Bridge:
                 "allocated": len(b.nodes),
                 "small": ti["small"],
                 "jewels": ti["jewel"],
-                "keystones": [{"name": n.name, "stats": n.stats} for n in ti["keystone"]],
-                "ascendancy": [{"name": n.name, "stats": n.stats} for n in ti["ascendancy"]],
-                "notables": [{"name": n.name, "stats": n.stats} for n in ti["notable"]],
-                "nearby": [{"dist": d, "name": n.name, "stats": n.stats} for d, n in a.nearby[:24]],
+                "keystones": [{"id": n.id, "name": n.name, "stats": n.stats} for n in ti["keystone"]],
+                "ascendancy": [{"id": n.id, "name": n.name, "stats": n.stats} for n in ti["ascendancy"]],
+                "notables": [{"id": n.id, "name": n.name, "stats": n.stats} for n in ti["notable"]],
+                "nearby": [{"id": n.id, "dist": d, "name": n.name, "stats": n.stats} for d, n in a.nearby[:24]],
             }
         stats_map = {}
         for k in (
@@ -392,12 +444,16 @@ class Bridge:
             "blocked_slots": dict(a.blocked_slots),
             "keystones": list(a.keystones),
             "res": dict(a.res),
+            "res_caps": dict(getattr(a, "res_caps", None) or {"fire_res": 75.0, "cold_res": 75.0, "lightning_res": 75.0, "chaos_res": 75.0}),
             "pool": a.pool,
             "pool_target": a.pool_target,
             "stats": stats_map,
             "issues": self._serialize_issues(a),
             "slots": slots_out,
+            "weapon_swap": weapon_swap_out,
             "skills": skills_out,
+            "nodes": [int(n) for n in (b.nodes or []) if str(n).isdigit()],
+            "tree_version": b.tree_version,
             "tree": tree_out,
             "notes": b.notes,
         }
@@ -441,8 +497,13 @@ class Bridge:
 
     def _serialize_trade(self) -> list[dict]:
         rows = []
+        eq_labels = {"dps": "DPS", "pdps": "pDPS", "edps": "eDPS", "spirit": "Spirit"}
         for s in self._trade_rows:
-            what = ", ".join(f"{STAT_LABELS.get(lbl, lbl)}{f' ≥{mn:g}' if mn else ''}" for _sid, lbl, mn in s.stats)
+            parts = [f"{STAT_LABELS.get(lbl, lbl)}{f' ≥{mn:g}' if mn else ''}" for _sid, lbl, mn in s.stats]
+            for ek, ev in (getattr(s, "equipment_filters", None) or {}).items():
+                if isinstance(ev, dict) and ev.get("min") is not None:
+                    parts.append(f"{eq_labels.get(ek, ek)} ≥{ev['min']:g}")
+            what = ", ".join(parts)
             rows.append({
                 "slot": s.slot,
                 "what": what,
@@ -498,6 +559,7 @@ class Bridge:
                 self._chat_history = []
                 self._chat_started_direct = False
                 self._first_direct_q = ""
+                self._chat_char_snap = None
                 self._save_chat_locked()
         profiles_mod.save_build_snapshot(
             profiles_mod.build_snapshot_path(self._active_profile_id),
@@ -509,13 +571,30 @@ class Bridge:
         config.save(self._s)
         return self._serialize_analysis(self._analysis)
 
-    def _run_price_check_bg(self, item, seq: int | None = None, update_toast: bool = False) -> None:
+    def _run_price_check_bg(
+        self,
+        item,
+        seq: int | None = None,
+        update_toast: bool = False,
+        floor: float = 0.8,
+        selected_filters: list[str] | None = None,
+        use_economy: bool = True,
+    ) -> None:
         lg = self._s.league or "Standard"
         with self._lock:
             target_seq = self._compare_seq if seq is None else int(seq)
 
         def worker():
-            res = trade.price_check_item(item, lg)
+            if selected_filters is None and floor == 0.8 and use_economy:
+                res = trade.price_check_item(item, lg)
+            else:
+                res = trade.price_check_item(
+                    item,
+                    lg,
+                    floor=floor,
+                    selected_filters=selected_filters,
+                    use_economy=use_economy,
+                )
             with self._lock:
                 if target_seq != self._compare_seq:
                     return
@@ -951,7 +1030,7 @@ class Bridge:
         config.save(self._s)
 
         if not self._build:
-            if self._manual.items or self._manual.stats or self._manual.skills:
+            if self._manual.items or self._manual.stats or self._manual.skills or self._manual.nodes:
                 self._set_active_build(manual.to_build(self._manual), "manual")
             else:
                 msg = "Спершу додай персонажа (Ctrl+C, OAuth або PoB2)." if self._s.language == "uk" else "Import a character first (Ctrl+C, OAuth, or PoB2)."
@@ -996,6 +1075,7 @@ class Bridge:
                 self._chat_history = list(msgs)
                 self._chat_started_direct = False
                 self._first_direct_q = ""
+                self._chat_char_snap = prompts.character_snapshot(a)
                 self._last_failed_ai = None
             sysmsg = prompts.system_prompt(self._s.language)
 
@@ -1088,7 +1168,7 @@ class Bridge:
                 md, _, _ = prompts.extract_structured_json(m["content"])
                 out.append({"role": "assistant", "content": md})
             else:
-                out.append({"role": "user", "content": m["content"]})
+                out.append({"role": "user", "content": m.get("display", m["content"])})
         return out
 
     def send_chat(self, question: str) -> dict:
@@ -1103,6 +1183,7 @@ class Bridge:
             prev_len = len(self._chat_history)
             prev_direct = self._chat_started_direct
             prev_first_q = self._first_direct_q
+            prev_snap = self._chat_char_snap
             if not self._chat_history:
                 if not self._analysis:
                     msg = "Спершу імпортуй персонажа." if self._s.language == "uk" else "Import a character first."
@@ -1112,8 +1193,15 @@ class Bridge:
                 self._chat_history = [{"role": "user", "content": f"{ctx}\n\n# Question\n{q}"}]
                 self._chat_started_direct = True
                 self._first_direct_q = q
+                self._chat_char_snap = prompts.character_snapshot(self._analysis)
             else:
-                self._chat_history.append({"role": "user", "content": q})
+                curr_snap = prompts.character_snapshot(self._analysis)
+                delta = prompts.character_delta(self._chat_char_snap, curr_snap)
+                if delta:
+                    self._chat_history.append({"role": "user", "content": f"{delta}\n\n{q}", "display": q})
+                    self._chat_char_snap = curr_snap
+                else:
+                    self._chat_history.append({"role": "user", "content": q})
 
             history_copy = list(self._chat_history)
             chat_view_initial = self._build_chat_view()
@@ -1122,7 +1210,7 @@ class Bridge:
             gen = self._ai_gen
             cancel_ev = threading.Event()
             self._ai_cancel = cancel_ev
-            self._pending_chat_rollback = (prev_len, prev_direct, prev_first_q)
+            self._pending_chat_rollback = (prev_len, prev_direct, prev_first_q, prev_snap)
             self._last_failed_ai = None
 
         sysmsg = prompts.system_prompt(self._s.language)
@@ -1173,6 +1261,7 @@ class Bridge:
                     self._chat_history = self._chat_history[:prev_len]
                     self._chat_started_direct = prev_direct
                     self._first_direct_q = prev_first_q
+                    self._chat_char_snap = prev_snap
                     self._busy_ai = False
                     self._ai_cancel = None
                     self._pending_chat_rollback = None
@@ -1195,10 +1284,11 @@ class Bridge:
                     self._ai_cancel = None
                 self._busy_ai = False
                 if self._pending_chat_rollback is not None:
-                    prev_len, prev_direct, prev_first_q = self._pending_chat_rollback
+                    prev_len, prev_direct, prev_first_q, prev_snap = self._pending_chat_rollback
                     self._chat_history = self._chat_history[:prev_len]
                     self._chat_started_direct = prev_direct
                     self._first_direct_q = prev_first_q
+                    self._chat_char_snap = prev_snap
                     self._pending_chat_rollback = None
                     self._save_chat_locked()
                 emit_main = {"full_chat": self._build_chat_view()}
@@ -1220,6 +1310,7 @@ class Bridge:
             self._chat_history = []
             self._chat_started_direct = False
             self._first_direct_q = ""
+            self._chat_char_snap = None
             self._last_failed_ai = None
             self._save_chat_locked()
         return {"ok": True, "full_chat": []}
@@ -1264,6 +1355,7 @@ class Bridge:
             self._chat_history = []
             self._chat_started_direct = False
             self._first_direct_q = ""
+            self._chat_char_snap = None
             self._last_failed_ai = None
         self._save_manual()
         self._save_goals()
@@ -1314,6 +1406,7 @@ class Bridge:
             self._chat_history = list(chat_data["history"])
             self._chat_started_direct = bool(chat_data["started_direct"])
             self._first_direct_q = str(chat_data["first_direct_q"])
+            self._chat_char_snap = chat_data.get("char_snap")
             self._last_failed_ai = None
             chat_view = self._build_chat_view()
         self._trade_rows = []
@@ -1349,6 +1442,7 @@ class Bridge:
                 self._chat_history = list(chat_data["history"])
                 self._chat_started_direct = bool(chat_data["started_direct"])
                 self._first_direct_q = str(chat_data["first_direct_q"])
+                self._chat_char_snap = chat_data.get("char_snap")
                 self._last_failed_ai = None
             self._trade_rows = []
             self._load_active_build()
@@ -1410,6 +1504,176 @@ class Bridge:
         res = trade.price_check_item(it, self._s.league or "Standard")
         self._last_price_check = res
         return {"ok": True, "price_check": res}
+
+    def price_check_custom(self, floor: float = 0.8, enabled_filters: list | None = None) -> dict:
+        c = self._last_compare
+        if not c or not c.new:
+            return {"ok": False, "error": "Nothing to price check"}
+        try:
+            eff_floor = max(0.5, min(1.0, float(floor)))
+        except (TypeError, ValueError):
+            eff_floor = 0.8
+        sel = [str(x) for x in enabled_filters] if isinstance(enabled_filters, list) else None
+        self._run_price_check_bg(
+            c.new,
+            seq=self._compare_seq,
+            update_toast=False,
+            floor=eff_floor,
+            selected_filters=sel,
+            use_economy=False,
+        )
+        return {"ok": True, "started": True}
+
+    # ------------------------------------------------------------ passive tree API
+    def _active_tree_version(self, version: str = "") -> str:
+        if version:
+            return str(version)
+        if self._build and self._build.tree_version:
+            return self._build.tree_version
+        if self._manual.tree_version:
+            return self._manual.tree_version
+        return "1_0"
+
+    def get_passive_tree(self, version: str = "") -> dict:
+        ver = self._active_tree_version(version)
+        t = tree_mod.load(ver)
+        if t is None:
+            msg = (
+                "Не вдалося завантажити дані пасивного дерева."
+                if self._s.language == "uk"
+                else "Failed to load passive skill tree data."
+            )
+            return {"ok": False, "error": msg}
+        t_ver = t.version or ver
+        payload = self._tree_payload_cache.get(t_ver)
+        if payload is None:
+            payload = t.to_canvas_payload()
+            self._tree_payload_cache[t_ver] = payload
+        nodes = (
+            list(self._build.nodes or [])
+            if self._source in ("pob", "oauth") and self._build is not None
+            else list(self._manual.nodes or [])
+        )
+        class_name = (
+            self._build.class_name
+            if self._source in ("pob", "oauth") and self._build is not None
+            else self._manual.class_name
+        )
+        ascendancy = (
+            self._build.ascendancy
+            if self._source in ("pob", "oauth") and self._build is not None
+            else self._manual.ascendancy
+        )
+        summary = self._serialize_tree_summary(t, nodes)
+        return {
+            "ok": True,
+            "tree": payload,
+            "allocated": [int(n) for n in nodes if str(n).isdigit()],
+            "source": self._source,
+            "class_name": class_name,
+            "ascendancy": ascendancy,
+            "summary": summary,
+        }
+
+    def toggle_passive_node(self, node_id: int, auto_path: bool = False) -> dict:
+        try:
+            nid = int(node_id)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "Invalid node ID"}
+        ver = self._active_tree_version()
+        t = tree_mod.load(ver)
+        if t is None:
+            return {"ok": False, "error": "Passive tree data unavailable"}
+        if nid not in t.nodes:
+            return {"ok": False, "error": "Node not found"}
+
+        if self._source in ("pob", "oauth") and self._build is not None:
+            cur = [int(x) for x in (self._build.nodes or []) if str(x).isdigit()]
+            cls_name = self._build.class_name
+        else:
+            cur = [int(x) for x in (self._manual.nodes or []) if str(x).isdigit()]
+            cls_name = self._manual.class_name
+
+        cur_set = set(cur)
+        if nid in cur_set:
+            updated = [x for x in cur if x != nid]
+        else:
+            if auto_path:
+                path = t.shortest_path(cur, nid, class_name=cls_name)
+                add_ids = path or [nid]
+            else:
+                add_ids = [nid]
+            updated = list(cur)
+            for aid in add_ids:
+                if aid not in cur_set:
+                    updated.append(aid)
+                    cur_set.add(aid)
+
+        if self._source in ("pob", "oauth") and self._build is not None:
+            self._build.nodes = updated
+            if not self._build.tree_version:
+                self._build.tree_version = t.version or ver
+            a_dict = self._set_active_build(self._build, self._source, pob_code=self._active_pob_code)
+        else:
+            self._manual.nodes = updated
+            self._manual.tree_version = t.version or ver
+            self._save_manual()
+            a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
+
+        return {
+            "ok": True,
+            "allocated": updated,
+            "summary": self._serialize_tree_summary(t, updated),
+            "analysis": a_dict,
+            "manual": self._serialize_manual(),
+            "profiles": self._serialize_profiles(),
+        }
+
+    def set_passive_nodes(
+        self,
+        node_ids: list,
+        class_name: str | None = None,
+        ascendancy: str | None = None,
+    ) -> dict:
+        seen: set[int] = set()
+        clean: list[int] = []
+        for raw in node_ids or []:
+            if str(raw).isdigit():
+                nid = int(raw)
+                if nid not in seen:
+                    seen.add(nid)
+                    clean.append(nid)
+        ver = self._active_tree_version()
+        t = tree_mod.load(ver)
+
+        if self._source in ("pob", "oauth") and self._build is not None:
+            self._build.nodes = clean
+            if class_name is not None:
+                self._build.class_name = str(class_name).strip()
+            if ascendancy is not None:
+                self._build.ascendancy = str(ascendancy).strip()
+            if t is not None and not self._build.tree_version:
+                self._build.tree_version = t.version or ver
+            a_dict = self._set_active_build(self._build, self._source, pob_code=self._active_pob_code)
+        else:
+            self._manual.nodes = clean
+            if class_name is not None:
+                self._manual.class_name = str(class_name).strip()
+            if ascendancy is not None:
+                self._manual.ascendancy = str(ascendancy).strip()
+            if t is not None:
+                self._manual.tree_version = t.version or ver
+            self._save_manual()
+            a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
+
+        return {
+            "ok": True,
+            "allocated": clean,
+            "summary": self._serialize_tree_summary(t, clean) if t else None,
+            "analysis": a_dict,
+            "manual": self._serialize_manual(),
+            "profiles": self._serialize_profiles(),
+        }
 
     def check_updates(self) -> dict:
         info = updater.check_latest_release()

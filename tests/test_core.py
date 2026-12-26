@@ -8,7 +8,7 @@ import zlib
 from pathlib import Path
 from unittest import mock
 
-from poe2advisor import analysis, app_api, client_log, compare, config, explain, goals, i18n, items, llm, manual, oauth, pob, profiles, prompts, trade, updater
+from poe2advisor import analysis, app_api, client_log, compare, config, economy, explain, goals, i18n, items, llm, manual, oauth, pob, profiles, prompts, trade, tree, updater
 
 SAMPLE_XML = """<PathOfBuilding2>
 <Build level="42" className="Warrior" ascendClassName="Titan" mainSocketGroup="1">
@@ -879,7 +879,7 @@ Implicits: 0
                 self.assertNotIn("api_keys", ser)
                 self.assertTrue(ser["api_keys_configured"]["gemini"])
                 self.assertNotIn("AIzaSecret123456", ser["api_keys_masked"]["gemini"])
-                self.assertEqual(ser["version"], "0.5.3")
+                self.assertEqual(ser["version"], "0.6.0")
 
                 # Blank string preserves existing key
                 br.save_settings({"api_keys": {"gemini": ""}})
@@ -1256,7 +1256,8 @@ class TestV04Features(unittest.TestCase):
             return resp
 
         unique_item = items.parse_game_item(THIEFS_TORMENT_TEXT)
-        with mock.patch.object(trade, "_request", side_effect=_fake_req_unique):
+        with mock.patch.object(economy, "lookup_item", return_value=None), \
+             mock.patch.object(trade, "_request", side_effect=_fake_req_unique):
             res = trade.price_check_item(unique_item, "Standard")
         uq = captured["unique_q"]["query"]
         self.assertEqual(uq["name"], "Thief's Torment")
@@ -1869,13 +1870,15 @@ Monsters deal 25% of Damage as Extra Chaos Damage
             return resp
 
         div_orb = items.parse_game_item("Item Class: Stackable Currency\nRarity: Currency\nDivine Orb\n--------\nStack Size: 1/10\n")
-        with mock.patch.object(trade, "_request", side_effect=_fake_req):
+        with mock.patch.object(economy, "lookup_item", return_value=None), \
+             mock.patch.object(trade, "_request", side_effect=_fake_req):
             pc = trade.price_check_item(div_orb, "Standard")
         self.assertEqual(req_seen["q"]["query"]["type"], "Divine Orb")
         self.assertEqual(pc["price_text"], "3–3 exalted")
 
         gem = items.parse_game_item(SKILL_GEM_TEXT)
-        with mock.patch.object(trade, "_request", side_effect=_fake_req):
+        with mock.patch.object(economy, "lookup_item", return_value=None), \
+             mock.patch.object(trade, "_request", side_effect=_fake_req):
             trade.price_check_item(gem, "Standard")
         self.assertEqual(req_seen["q"]["query"]["type"], "Rolling Slam")
 
@@ -2374,8 +2377,10 @@ class TestResAfterAndPool(unittest.TestCase):
 
     def test_pool_target_matches_low_pool_issue(self):
         a = self._analysis()
-        self.assertEqual((a.pool, a.pool_target), (650, 914))
+        self.assertEqual((a.pool, a.pool_target), (650, 1124))
         self.assertIn("low_pool", [i.key for i in a.issues])
+        self.assertEqual(analysis.expected_pool(42), 576)
+        self.assertGreater(analysis.expected_pool(85), 2400)
 
     def test_popup_shows_localized_slot(self):
         text = "Item Class: Helmets\nRarity: Rare\nGrim Crown\nIron Greathelm\n--------\nItem Level: 70\n--------\n+48 to maximum Life"
@@ -2388,6 +2393,469 @@ class TestResAfterAndPool(unittest.TestCase):
                 br._toast = mock.Mock()
                 br._on_clipboard_change(text)
                 self.assertEqual(br._toast.show_comparison.call_args.args[1], slot)
+
+
+class TestV06Features(unittest.TestCase):
+    def test_expanded_price_check_filters_and_spirit(self):
+        import json as _json
+
+        self.assertIn("spirit", trade.STAT_IDS)
+        amulet_txt = (
+            "Item Class: Amulets\nRarity: Rare\nSolar Collar\nSolar Amulet\n"
+            "--------\nItem Level: 81\n--------\n"
+            "+42 to Spirit\n"
+            "18% increased Cast Speed\n"
+            "25% increased Critical Hit Chance\n"
+            "16% increased Rarity of Items found\n"
+            "--------\nCorrupted\n"
+        )
+        am = items.parse_game_item(amulet_txt)
+        cands = trade.build_price_check_candidates(am, floor=0.8)
+        ids = {c["id"] for c in cands}
+        self.assertIn(f"stat.{trade.STAT_IDS['spirit']}", ids)
+        self.assertIn(f"stat.{trade.STAT_IDS['cast_speed']}", ids)
+        self.assertIn(f"stat.{trade.STAT_IDS['rarity']}", ids)
+        self.assertIn("type.ilvl", ids)
+        self.assertIn("misc.corrupted", ids)
+
+        captured = {}
+
+        def _fake_req(method, _url, data=None, **_kw):
+            resp = mock.MagicMock(status_code=200)
+            if method == "POST":
+                captured["q"] = _json.loads(data)
+                resp.json.return_value = {"id": "p1", "total": 3, "result": ["a"]}
+            else:
+                resp.json.return_value = {"result": [{"listing": {"price": {"amount": 2, "currency": "divine"}}}]}
+            return resp
+
+        sceptre_txt = (
+            "Item Class: Sceptres\nRarity: Rare\nBone Sceptre\nOmen Sceptre\n"
+            "--------\nSpirit: 110 (augmented)\n--------\nItem Level: 78\n--------\n"
+            "+2 to Level of all Minion Skills\n"
+            "40% increased Minion Damage\n"
+        )
+        sc = items.parse_game_item(sceptre_txt)
+        sc_cands = trade.build_price_check_candidates(sc, floor=0.9)
+        sc_ids = {c["id"] for c in sc_cands}
+        self.assertIn("eq.spirit", sc_ids)
+        self.assertIn(f"stat.{trade.STAT_IDS['minion_skill_levels']}", sc_ids)
+
+        selected = ["eq.spirit", f"stat.{trade.STAT_IDS['minion_skill_levels']}", "type.ilvl"]
+        with mock.patch.object(trade, "_request", side_effect=_fake_req):
+            pc = trade.price_check_item(sc, "Standard", floor=0.9, selected_filters=selected, use_economy=False)
+        q = captured["q"]["query"]
+        self.assertEqual(q["filters"]["equipment_filters"]["filters"]["spirit"]["min"], 99)
+        self.assertEqual(q["filters"]["type_filters"]["filters"]["ilvl"]["min"], 78)
+        self.assertEqual(pc["floor"], 0.9)
+        self.assertEqual(len(pc["filter_options"]), len(sc_cands))
+
+        mace_txt = (
+            "Item Class: Two Hand Maces\nRarity: Rare\nEarth Maul\nFelled Greatmaul\n"
+            "--------\nPhysical Damage: 200-300\nCritical Hit Chance: 5.00%\nAttacks per Second: 1.20\n"
+            "--------\nItem Level: 79\n"
+        )
+        mace = items.parse_game_item(mace_txt)
+        m_cands = {c["id"]: c for c in trade.build_price_check_candidates(mace, floor=0.7)}
+        self.assertIn("eq.pdps", m_cands)
+        self.assertEqual(m_cands["eq.pdps"]["value"]["min"], 210)
+
+    def test_economy_cache_fallback_and_trade_trimmed_median(self):
+        import datetime as dt
+
+        economy.clear_cache()
+        div_item = items.parse_game_item(
+            "Item Class: Stackable Currency\nRarity: Currency\nDivine Orb\n--------\nStack Size: 1/10\n"
+        )
+        rare_item = items.parse_game_item(HELM_TEXT)
+        self.assertTrue(economy.is_eligible(div_item))
+        self.assertFalse(economy.is_eligible(rare_item))
+
+        with tempfile.TemporaryDirectory() as td, \
+             mock.patch.object(config, "cache_dir", return_value=Path(td)):
+            scout_resp = mock.MagicMock(status_code=200)
+            scout_resp.json.return_value = [
+                {"Name": "Divine Orb", "CurrentPrice": 50.0, "CategoryApiId": "currency"},
+                {"Name": "Thief's Torment", "CurrentPrice": 125.0, "CategoryApiId": "unique"},
+            ]
+            with mock.patch("requests.get", return_value=scout_resp) as m_get:
+                hit = economy.lookup_item(div_item, "TestLeague")
+                self.assertIsNotNone(hit)
+                self.assertEqual(hit["source"], "poe2scout")
+                self.assertEqual(hit["price_ex"], 50.0)
+                # Second call uses memory/disk cache without HTTP request
+                hit2 = economy.lookup_item(items.parse_game_item(THIEFS_TORMENT_TEXT), "TestLeague")
+                self.assertIsNotNone(hit2)
+                self.assertIn("divine", hit2["price_text"])
+                self.assertEqual(m_get.call_count, 1)
+
+            # Fallback to poe.ninja when poe2scout fails
+            economy.clear_cache()
+            fail_resp = mock.MagicMock(status_code=503)
+            ninja_resp = mock.MagicMock(status_code=200)
+            ninja_resp.json.return_value = {
+                "lines": [{"currencyTypeName": "Divine Orb", "primaryValue": 40.0}]
+            }
+
+            def _side_get(url, **_kw):
+                return fail_resp if "poe2scout" in url else ninja_resp
+
+            with mock.patch("requests.get", side_effect=_side_get):
+                ninja_hit = economy.lookup_item(div_item, "FallbackLeague")
+                self.assertIsNotNone(ninja_hit)
+                self.assertEqual(ninja_hit["source"], "poe.ninja")
+                self.assertEqual(ninja_hit["price_ex"], 40.0)
+
+        # Trimmed median + account deduplication + listing age
+        now_iso = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=15)).isoformat().replace("+00:00", "Z")
+        listings = [
+            {"listing": {"account": {"name": "fixer1"}, "indexed": now_iso, "price": {"amount": 1, "currency": "exalted"}}},
+            {"listing": {"account": {"name": "fixer1"}, "indexed": now_iso, "price": {"amount": 1, "currency": "exalted"}}},
+            {"listing": {"account": {"name": "fixer2"}, "indexed": now_iso, "price": {"amount": 2, "currency": "exalted"}}},
+            {"listing": {"account": {"name": "u3"}, "indexed": now_iso, "price": {"amount": 10, "currency": "exalted"}}},
+            {"listing": {"account": {"name": "u4"}, "indexed": now_iso, "price": {"amount": 12, "currency": "exalted"}}},
+            {"listing": {"account": {"name": "u5"}, "indexed": now_iso, "price": {"amount": 14, "currency": "exalted"}}},
+            {"listing": {"account": {"name": "u6"}, "indexed": now_iso, "price": {"amount": 16, "currency": "exalted"}}},
+        ]
+
+        def _fake_trade(method, _url, data=None, **_kw):
+            resp = mock.MagicMock(status_code=200)
+            if method == "POST":
+                resp.json.return_value = {"id": "t1", "total": 7, "result": ["x"]}
+            else:
+                resp.json.return_value = {"result": listings}
+            return resp
+
+        with mock.patch.object(trade, "_request", side_effect=_fake_trade):
+            pc = trade.price_check_item(rare_item, "Standard", use_economy=False)
+        self.assertEqual(pc["sample_count"], 6)
+        self.assertEqual(pc["trimmed_count"], 2)
+        self.assertEqual(pc["min_price"], 10.0)
+        self.assertEqual(pc["median_price"], 13.0)
+        self.assertTrue(pc["listing_age"].endswith("m"))
+
+    def test_runes_empty_sockets_and_rune_separated_compare(self):
+        helm_with_rune = items.parse_game_item(
+            "Item Class: Helmets\nRarity: Rare\nRuned Crown\nIron Greathelm\n"
+            "--------\nSockets: S S\n--------\nItem Level: 70\n--------\n"
+            "+30% to Fire Resistance (rune)\n--------\n"
+            "+60 to maximum Life\n+20% to Cold Resistance\n"
+        )
+        self.assertEqual(items.socket_count(helm_with_rune), 2)
+        self.assertEqual(len(helm_with_rune.runes), 1)
+        self.assertEqual(items.empty_sockets(helm_with_rune), 1)
+
+        pob_it = items.parse_pob_item(
+            "Rarity: RARE\nStorm Plate\nSteel Plate\nSockets: S S\nImplicits: 1\n"
+            "{rune}+12% to Cold Resistance\n+80 to maximum Life\n"
+        )
+        self.assertEqual(pob_it.sockets, "S S")
+        self.assertEqual(len(pob_it.runes), 1)
+        self.assertEqual(items.empty_sockets(pob_it), 1)
+
+        ggg_it = oauth._parse_ggg_item({
+            "frameType": 2,
+            "name": "Gilded Helm",
+            "baseType": "Greathelm",
+            "inventoryId": "Helm",
+            "sockets": [{}, {}],
+            "runeMods": ["+12% to Lightning Resistance"],
+            "explicitMods": ["+70 to maximum Life"],
+        })
+        self.assertEqual(items.socket_count(ggg_it), 2)
+        self.assertEqual(len(ggg_it.runes), 1)
+        self.assertEqual(items.empty_sockets(ggg_it), 1)
+
+        b = pob.Build(level=70, items={"Helmet": helm_with_rune}, stats={"Life": 1600, "FireResist": 75, "ColdResist": 75, "LightningResist": 75})
+        a = analysis.analyze(b)
+        self.assertIn("empty_sockets", [i.key for i in a.issues])
+
+        # Unsocketed candidate compared against runed helm compares rune-free base stats
+        cand = items.parse_game_item(
+            "Item Class: Helmets\nRarity: Rare\nPlain Crown\nIron Greathelm\n"
+            "--------\nSockets: S\n--------\nItem Level: 70\n--------\n"
+            "+60 to maximum Life\n+20% to Cold Resistance\n+25% to Fire Resistance\n"
+        )
+        c = compare.compare(cand, a, lang="en")
+        self.assertEqual(c.verdict, "up")
+        self.assertTrue(any("rune" in n.lower() or "socket" in n.lower() for n in c.notes))
+
+    def test_weapon_swap_support_and_compare_fallback(self):
+        xml = SAMPLE_XML.replace(
+            '  <ItemSet id="1">',
+            '  <Item id="5">Rarity: RARE\nMain Maul\nIron Greatmaul\n--------\nPhysical Damage: 80-120\nAttacks per Second: 1.10\n</Item>\n'
+            '  <Item id="6">Rarity: RARE\nEagle Bow\nShortbow\n--------\nPhysical Damage: 50-90\nAttacks per Second: 1.50\nImplicits: 0\n+20% to Fire Resistance\n</Item>\n'
+            '  <ItemSet id="1">',
+        ).replace(
+            '<Slot name="Ring 2" itemId="4"/>',
+            '<Slot name="Ring 2" itemId="4"/>\n    <Slot name="Weapon 1" itemId="5"/>\n    <Slot name="Weapon 1 Swap" itemId="6"/>',
+        )
+        b = pob.parse(xml)
+        self.assertIn("Weapon 1 Swap", b.items)
+        a = analysis.analyze(b)
+        self.assertTrue(any(ss.slot == "Weapon 1 Swap" for ss in a.weapon_swap))
+
+        # OAuth maps Weapon2/Offhand2 and excludes swap resistances from fallback totals
+        ggg_data = {
+            "character": {
+                "name": "Swapper",
+                "class": "Warrior",
+                "level": 60,
+                "equipment": [
+                    {"frameType": 2, "name": "Main Mace", "baseType": "Greatmaul", "inventoryId": "Weapon", "explicitMods": ["+20% to Fire Resistance"]},
+                    {"frameType": 2, "name": "Swap Bow", "baseType": "Shortbow", "inventoryId": "Weapon2", "explicitMods": ["+40% to Cold Resistance"]},
+                    {"frameType": 2, "name": "Swap Quiver", "baseType": "Broadhead Quiver", "inventoryId": "Offhand2", "explicitMods": ["+30% to Lightning Resistance"]},
+                ],
+                "skills": [],
+                "passives": {},
+            },
+        }
+        gb = oauth.parse_ggg_character(ggg_data)
+        self.assertIn("Weapon 1 Swap", gb.items)
+        self.assertIn("Weapon 2 Swap", gb.items)
+        self.assertEqual(gb.stats["FireResist"], "20")
+        self.assertEqual(gb.stats["ColdResist"], "0")
+        self.assertEqual(gb.stats["LightningResist"], "0")
+
+        # Comparing a Bow matches Weapon Set II instead of mismatching Set I Mace
+        bow_cand = items.parse_game_item(
+            "Item Class: Bows\nRarity: Rare\nStrong Bow\nShortbow\n"
+            "--------\nPhysical Damage: 90-140\nAttacks per Second: 1.60\n--------\nItem Level: 60\n"
+        )
+        c = compare.compare(bow_cand, a, lang="en")
+        self.assertEqual(c.slot, "Weapon 1 Swap")
+        self.assertNotEqual(c.verdict, "mismatch")
+
+    def test_dynamic_max_res_spirit_unreserved_and_few_supports(self):
+        helm_max = items.parse_game_item(
+            "Item Class: Helmets\nRarity: Rare\nRuby Helm\nIron Greathelm\n"
+            "--------\n+5% to maximum Fire Resistance\n"
+        )
+        main_grp = pob.SkillGroup(
+            gems=[
+                pob.Gem("Rolling Slam", 18, 0, enabled=True, support=False),
+                pob.Gem("Brutality", 1, 0, enabled=True, support=True),
+                pob.Gem("Martial Tempo", 1, 0, enabled=True, support=True),
+            ],
+            enabled=True,
+        )
+        b = pob.Build(
+            level=80,
+            items={"Helmet": helm_max},
+            skills=[main_grp],
+            main_group_index=1,
+            stats={"Life": 3000, "FireResist": 76, "ColdResist": 75, "LightningResist": 75, "ChaosResist": 40},
+        )
+        a = analysis.analyze(b)
+        self.assertEqual(a.res_caps["fire_res"], 80.0)
+        self.assertEqual(a.res_caps["cold_res"], 75.0)
+        fire_issue = next((i for i in a.issues if i.key == "res_uncapped" and i.params.get("res") == "fire_res"), None)
+        self.assertIsNotNone(fire_issue)
+        self.assertEqual(fire_issue.params["cap"], 80.0)
+        self.assertIn("few_supports", [i.key for i in a.issues])
+
+        # With 4 supports, few_supports is gone
+        main_grp.gems += [
+            pob.Gem("Heavy Swing", 1, 0, enabled=True, support=True),
+            pob.Gem("Close Combat", 1, 0, enabled=True, support=True),
+        ]
+        a2 = analysis.analyze(b)
+        self.assertNotIn("few_supports", [i.key for i in a2.issues])
+
+        # ManualCharacter persists SpiritUnreserved
+        with tempfile.TemporaryDirectory() as td, \
+             mock.patch.object(config, "_path", return_value=Path(td) / "c.json"), \
+             mock.patch.object(config, "manual_profile_path", return_value=Path(td) / "m.json"):
+            br = app_api.Bridge(config.Settings())
+            res = br.update_manual_meta({"stats": {"Spirit": "100", "SpiritUnreserved": "35"}, "ascendancy": "Titan"})
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["manual"]["stats"]["SpiritUnreserved"], 35)
+            self.assertEqual(res["manual"]["ascendancy"], "Titan")
+
+    def test_archetype_aware_weapon_and_offhand_trade_searches(self):
+        # Martial weapon -> dps equipment filter
+        w_build = pob.Build(
+            level=70,
+            items={"Weapon 1": items.parse_game_item("Item Class: Two Hand Maces\nRarity: Rare\nOld Maul\nGreatmaul\n--------\nPhysical Damage: 100-150\nAttacks per Second: 1.0\n")},
+            skills=[pob.SkillGroup([pob.Gem("Rolling Slam", 16, 0, False)])],
+        )
+        ts_m = trade.slot_search(analysis.analyze(w_build), "Weapon 1")
+        self.assertIsNotNone(ts_m)
+        self.assertEqual(ts_m.category, "weapon.twomace")
+        self.assertIn("dps", ts_m.equipment_filters)
+
+        # Spell wand -> spell damage / cast speed
+        s_build = pob.Build(
+            level=70,
+            items={"Weapon 1": items.parse_game_item("Item Class: Wands\nRarity: Rare\nOld Wand\nSiphoning Wand\n--------\n40% increased Spell Damage\n")},
+            skills=[pob.SkillGroup([pob.Gem("Spark", 16, 0, False)])],
+        )
+        ts_w = trade.slot_search(analysis.analyze(s_build), "Weapon 1")
+        self.assertIsNotNone(ts_w)
+        self.assertEqual(ts_w.category, "weapon.wand")
+        self.assertTrue(any(lbl in ("spell_damage_inc", "cast_speed", "spell_skill_levels") for _id, lbl, _mn in ts_w.stats))
+
+        # Sceptre -> spirit & minion damage
+        min_build = pob.Build(
+            level=70,
+            items={"Weapon 2": items.parse_game_item("Item Class: Sceptres\nRarity: Rare\nOld Sceptre\nOmen Sceptre\n--------\nSpirit: 100\n")},
+            skills=[pob.SkillGroup([pob.Gem("Skeletal Arsonist", 16, 0, False)])],
+        )
+        ts_sc = trade.slot_search(analysis.analyze(min_build), "Weapon 2")
+        self.assertIsNotNone(ts_sc)
+        self.assertEqual(ts_sc.category, "weapon.sceptre")
+        self.assertIn("spirit", ts_sc.equipment_filters)
+
+        # Focus & Quiver offhands
+        f_build = pob.Build(level=65, items={"Weapon 2": items.parse_game_item("Item Class: Foci\nRarity: Rare\nOld Focus\nTwig Focus\n--------\n+20 to maximum Energy Shield\n")})
+        self.assertEqual(trade.slot_search(analysis.analyze(f_build), "Weapon 2").category, "armour.focus")
+        q_build = pob.Build(level=65, items={"Weapon 2": items.parse_game_item("Item Class: Quivers\nRarity: Rare\nOld Quiver\nBroadhead Quiver\n--------\n+10% to Fire Resistance\n")})
+        self.assertEqual(trade.slot_search(analysis.analyze(q_build), "Weapon 2").category, "armour.quiver")
+
+    def test_fresh_ai_chat_delta_and_rollback(self):
+        import time
+
+        b1 = pob.Build(level=50, stats={"Life": 1200, "FireResist": 50, "ColdResist": 75, "LightningResist": 75})
+        a1 = analysis.analyze(b1)
+        snap1 = prompts.character_snapshot(a1)
+        b2 = pob.Build(level=55, stats={"Life": 1500, "FireResist": 75, "ColdResist": 75, "LightningResist": 75})
+        a2 = analysis.analyze(b2)
+        snap2 = prompts.character_snapshot(a2)
+        delta = prompts.character_delta(snap1, snap2)
+        self.assertIn("50", delta)
+        self.assertIn("55", delta)
+
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            with mock.patch.object(config, "_path", return_value=tdp / "c.json"), \
+                 mock.patch.object(config, "manual_profile_path", return_value=tdp / "m.json"), \
+                 mock.patch.object(config, "goals_path", return_value=tdp / "g.json"), \
+                 mock.patch.object(config, "chat_path", return_value=tdp / "ch.json"):
+                br = app_api.Bridge(config.Settings(language="en", provider="gemini", api_keys={"gemini": "k"}))
+                br._set_active_build(b1, "manual")
+                br._chat_history = [{"role": "assistant", "content": "Initial advice."}]
+                br._chat_char_snap = snap1
+                br._build = b2
+                br._analysis = a2
+                seen = {}
+                events = []
+                br._emit = lambda kind, data=None: events.append((kind, data))
+
+                def _ok_chat(_s, _sys, msgs, **_kw):
+                    seen["msgs"] = msgs
+                    return "Looks good now!"
+
+                with mock.patch.object(llm, "chat", side_effect=_ok_chat):
+                    res = br.send_chat("Am I ready for maps?")
+                    self.assertTrue(res["ok"])
+                    for _ in range(40):
+                        if any(k == "chat_done" for k, _ in events):
+                            break
+                        time.sleep(0.03)
+                self.assertIn("Character update", seen["msgs"][-1]["content"])
+                # UI chat display stays clean without internal delta header
+                user_msg = [m for m in res["full_chat"] if m["role"] == "user"][-1]
+                self.assertEqual(user_msg["content"], "Am I ready for maps?")
+                self.assertEqual(br._chat_char_snap["level"], 55)
+
+                # Rollback _chat_char_snap on error
+                b3 = pob.Build(level=60, stats={"Life": 1800, "FireResist": 75, "ColdResist": 75, "LightningResist": 75})
+                br._build = b3
+                br._analysis = analysis.analyze(b3)
+                events.clear()
+                with mock.patch.object(llm, "chat", side_effect=RuntimeError("boom")):
+                    br.send_chat("Next question")
+                    for _ in range(40):
+                        if any(k == "ai_error" for k, _ in events):
+                            break
+                        time.sleep(0.03)
+                self.assertEqual(br._chat_char_snap["level"], 55)
+
+    def test_unmet_requirements_yields_up_unmet_verdict(self):
+        b = pob.Build(
+            level=40,
+            items={"Helmet": items.parse_game_item(
+                "Item Class: Helmets\nRarity: Rare\nWeak Helm\nIron Greathelm\n--------\n+10 to maximum Life\n"
+            )},
+            stats={"Life": 800, "Str": 60, "Dex": 20, "Int": 20, "FireResist": 50, "ColdResist": 50, "LightningResist": 50},
+        )
+        a = analysis.analyze(b)
+        big_helm = items.parse_game_item(
+            "Item Class: Helmets\nRarity: Rare\nGod Helm\nIron Greathelm\n"
+            "--------\nRequires: Level 75, 180 Str\n--------\n"
+            "+120 to maximum Life\n+40% to Fire Resistance\n+40% to Cold Resistance\n"
+        )
+        c = compare.compare(big_helm, a, lang="en")
+        self.assertEqual(c.verdict, "up_unmet")
+        self.assertTrue(c.unmet_requirements)
+        self.assertIn("level", c.where_to_use.lower())
+
+    def test_passive_tree_schema_coords_path_stats_and_bridge(self):
+        raw_tree = {
+            "constants": {
+                "orbitRadii": [0, 80, 160],
+                "orbitAnglesByOrbit": [[0.0], [0.0, 1.57079632679, 3.14159265359], [0.0]],
+            },
+            "classes": [
+                {"name": "Warrior", "ascendancies": [{"name": "Titan"}]},
+            ],
+            # 1-indexed JSON array (groups[gid - 1])
+            "groups": [
+                {"x": 100.0, "y": 200.0, "nodes": ["1", "2", "3", "4"]},
+            ],
+            "nodes": {
+                "1": {"name": "Warrior Start", "classesStart": ["Warrior"], "group": 1, "orbit": 0, "orbitIndex": 0, "out": ["2"]},
+                "2": {"name": "Strength Node", "stats": ["+10 to Strength"], "group": 1, "orbit": 1, "orbitIndex": 0, "out": ["3"]},
+                "3": {"name": "Strength Two", "stats": ["+10 to Strength"], "group": 1, "orbit": 1, "orbitIndex": 1, "out": ["4"]},
+                "4": {"name": "Titan's Might", "isNotable": True, "stats": ["20% increased Melee Damage"], "group": 1, "orbit": 1, "orbitIndex": 2, "out": []},
+            },
+        }
+        t = tree.Tree(raw_tree)
+        t.version = "1_0"
+        self.assertEqual(t.class_start_node("Warrior"), 1)
+        self.assertAlmostEqual(t.nodes[1].x, 100.0, places=1)
+        self.assertAlmostEqual(t.nodes[1].y, 200.0, places=1)
+        # orbit 1, angle pi/2 -> x = 100 + 80 = 180, y = 200
+        self.assertAlmostEqual(t.nodes[3].x, 180.0, places=1)
+        self.assertAlmostEqual(t.nodes[3].y, 200.0, places=1)
+
+        path = t.shortest_path([], 4, class_name="Warrior")
+        self.assertEqual(path, [2, 3, 4])
+        hits = t.search("titan")
+        self.assertEqual([n.id for n in hits], [4])
+        stat_sum = t.summarize_stats([2, 3, 4])
+        texts = [s["text"] for s in stat_sum]
+        self.assertIn("+20 to Strength", texts)
+        self.assertIn("20% increased Melee Damage", texts)
+        payload = t.to_canvas_payload()
+        self.assertEqual(len(payload["nodes"]), 4)
+        self.assertTrue(payload["edges"])
+
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            with mock.patch.object(config, "_path", return_value=tdp / "c.json"), \
+                 mock.patch.object(config, "manual_profile_path", return_value=tdp / "m.json"), \
+                 mock.patch.object(config, "goals_path", return_value=tdp / "g.json"), \
+                 mock.patch.object(config, "chat_path", return_value=tdp / "ch.json"), \
+                 mock.patch.object(tree, "load", return_value=t):
+                br = app_api.Bridge(config.Settings())
+                br.update_manual_meta({"class_name": "Warrior"})
+                got = br.get_passive_tree()
+                self.assertTrue(got["ok"])
+                self.assertEqual(got["allocated"], [])
+                toggled = br.toggle_passive_node(4, True)
+                self.assertTrue(toggled["ok"])
+                self.assertEqual(toggled["allocated"], [2, 3, 4])
+                self.assertEqual(br._manual.nodes, [2, 3, 4])
+                self.assertIn("Titan's Might", [n["name"] for n in toggled["analysis"]["tree"]["notables"]])
+                p_txt = prompts.build_context(br._analysis, 10, "exalted", "Standard")
+                self.assertIn("Titan's Might", p_txt)
+                # Direct toggle off removes just node 4
+                off = br.toggle_passive_node(4, False)
+                self.assertEqual(off["allocated"], [2, 3])
+                cleared = br.set_passive_nodes([], "Warrior", "Titan")
+                self.assertEqual(cleared["allocated"], [])
+                self.assertEqual(br._manual.ascendancy, "Titan")
 
 
 if __name__ == "__main__":

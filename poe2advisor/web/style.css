@@ -71,7 +71,7 @@ small { font-size: 11px; line-height: 15px; }
 
 /* Navigation */
 .nav { flex: none; height: 50px; display: flex; gap: 4px; padding: 0 var(--pad); background: var(--nav); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
-.nav button { position: relative; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--r-field) var(--r-field) 0 0; background: transparent; color: var(--text-2); font-size: 12px; line-height: 16px; white-space: nowrap; }
+.nav button { position: relative; display: flex; align-items: center; gap: 6px; padding: 0 11px; border: 0; border-radius: var(--r-field) var(--r-field) 0 0; background: transparent; color: var(--text-2); font-size: 12px; line-height: 16px; white-space: nowrap; }
 .nav button:hover { color: #ddd; background: rgba(255, 255, 255, 0.02); }
 .nav button:focus-visible { outline-offset: -2px; }
 .nav button.active { background: var(--control); color: #ddd; font-weight: 600; }
@@ -397,10 +397,98 @@ button.chip:hover { border-color: var(--hover); }
 ::-webkit-scrollbar-thumb { border-radius: 4px; background: #2c2c31; }
 ::-webkit-scrollbar-thumb:hover { background: #3d3d44; }
 
+.vt-up_unmet { color: var(--warn); }
+
+/* Weapon Set I / II toggle */
+.set-tabs { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-btn); background: var(--control); }
+.set-tab { height: 22px; padding: 0 8px; border: 0; border-radius: 3px; background: transparent; color: var(--text-2); font-size: 11px; line-height: 1; }
+.set-tab:hover { color: var(--text); }
+.set-tab.active { background: var(--analyze); color: var(--text); font-weight: 600; }
+
+/* Interactive Price Check */
+.pc-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.pc-badge { padding: 2px 7px; border: 1px solid var(--line); border-radius: var(--r-btn); background: var(--tile); color: var(--text-2); font-size: 11px; line-height: 15px; }
+.pc-badge.eco { border-color: rgba(91, 154, 98, 0.55); color: var(--ok); }
+.pc-controls { width: 100%; display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.pc-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.pc-floor-seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-btn); background: var(--control); }
+.pc-floor-btn { height: 24px; padding: 0 8px; border: 0; border-radius: 3px; background: transparent; color: var(--text-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.pc-floor-btn:hover { color: var(--text); }
+.pc-floor-btn.active { background: var(--analyze); color: var(--text); font-weight: 600; }
+.pc-filter-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.pc-filter-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--field); border-radius: var(--r-btn); background: var(--control); font-size: 11px; line-height: 15px; cursor: pointer; user-select: none; }
+.pc-filter-chip:hover { border-color: var(--hover); }
+.pc-filter-chip input[type="checkbox"] { width: 14px; height: 14px; border-radius: 3px; }
+.pc-filter-chip.on { border-color: rgba(47, 127, 214, 0.65); background: rgba(47, 127, 214, 0.12); color: var(--text); }
+
+/* Passive Skill Tree */
+.tree-bar { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
+.tree-bar-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tree-search-wrap { position: relative; flex: 1; min-width: 190px; }
+.tree-search-wrap input { width: 100%; height: 34px; padding-left: 32px; font-size: 12px; }
+.tree-search-wrap .ico { position: absolute; left: 10px; top: 9px; width: 15px; height: 15px; color: var(--muted); pointer-events: none; }
+.tree-bar-bottom { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.tree-filters { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.tree-fbtn { height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: var(--r-btn); background: var(--control); color: var(--text-2); font-size: 11px; white-space: nowrap; }
+.tree-fbtn:hover { border-color: var(--hover); color: var(--text); }
+.tree-fbtn.active { border-color: var(--accent); background: rgba(47, 127, 214, 0.16); color: var(--text); font-weight: 600; }
+.tree-selects { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tree-selects select { height: 32px; font-size: 12px; min-width: 120px; max-width: 165px; }
+.tree-autopath { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
+.tree-autopath input[type="checkbox"] { width: 16px; height: 16px; border-radius: 3px; }
+.tree-layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(275px, 360px); gap: var(--gap); align-items: start; }
+.tree-canvas-card { position: relative; padding: 0; height: clamp(410px, calc(100vh - 280px), 700px); background: #121215; overflow: hidden; }
+#tree-canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+#tree-canvas.dragging { cursor: grabbing; }
+.tree-hud { position: absolute; left: 12px; top: 12px; display: flex; gap: 6px; flex-wrap: wrap; pointer-events: none; max-width: calc(100% - 24px); }
+.tree-hud-pill { padding: 4px 9px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: var(--r-btn); background: rgba(20, 20, 24, 0.86); color: var(--text); font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; }
+.tree-legend { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 10px; flex-wrap: wrap; padding: 5px 10px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: var(--r-btn); background: rgba(20, 20, 24, 0.86); font-size: 11px; color: var(--text-2); pointer-events: none; }
+.tree-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.tree-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.tree-dot.alloc { background: #e6c656; }
+.tree-dot.key { background: #d9813a; }
+.tree-dot.not { background: #5b9a62; }
+.tree-dot.near { background: transparent; border: 1.5px solid #5b9a62; }
+.tree-dot.asc { background: #8f93f0; }
+.tree-dot.hit { background: #2f7fd6; }
+.tree-tooltip { position: absolute; z-index: 10; max-width: 260px; padding: 9px 11px; border: 1px solid var(--hover); border-radius: var(--r-field); background: rgba(24, 24, 28, 0.96); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55); pointer-events: none; font-size: 12px; line-height: 16px; }
+.tree-tooltip-title { font-weight: 600; margin-bottom: 3px; }
+.tree-tooltip-meta { font-size: 11px; color: var(--text-2); margin-bottom: 4px; }
+.tree-tooltip-stats { margin: 0; padding-left: 14px; color: var(--text-2); font-size: 11px; }
+.tree-overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; background: rgba(18, 18, 21, 0.88); color: var(--text-2); font-size: 13px; }
+.tree-side { min-width: 0; display: flex; flex-direction: column; gap: 12px; max-height: clamp(410px, calc(100vh - 280px), 700px); overflow-y: auto; padding-right: 2px; }
+.tree-side .card { padding: 14px; }
+.tree-side h3 { font-size: 13px; line-height: 18px; }
+.tree-node-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.tree-node-row { display: flex; align-items: flex-start; gap: 8px; padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--r-field); background: var(--gear); }
+.tree-node-row:hover { border-color: var(--hover); }
+.tree-node-row.is-alloc { border-color: rgba(230, 198, 86, 0.45); background: rgba(230, 198, 86, 0.06); }
+.tree-node-info { flex: 1; min-width: 0; cursor: pointer; }
+.tree-node-name { font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tree-node-desc { margin-top: 2px; font-size: 11px; line-height: 15px; color: var(--text-2); overflow-wrap: anywhere; }
+.kind-badge { padding: 1px 5px; border-radius: 3px; font-size: 10px; line-height: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; background: var(--control); color: var(--text-2); }
+.kind-badge.keystone { background: rgba(217, 129, 58, 0.18); color: var(--unique); }
+.kind-badge.notable { background: rgba(230, 198, 86, 0.15); color: var(--rare); }
+.kind-badge.ascendancy { background: rgba(143, 147, 240, 0.18); color: var(--magic); }
+.kind-badge.jewel { background: rgba(77, 182, 172, 0.16); color: var(--gem); }
+.tree-toggle-btn { flex: none; width: 26px; height: 26px; padding: 0; border: 1px solid var(--field); border-radius: var(--r-btn); background: var(--btn); color: var(--text); font-size: 14px; line-height: 1; }
+.tree-toggle-btn:hover { border-color: var(--hover); background: #2c2c33; }
+.tree-toggle-btn.on { border-color: var(--ok); color: var(--ok); background: rgba(91, 154, 98, 0.14); }
+.tree-chip { cursor: pointer; }
+.tree-chip.keystone { border-color: rgba(217, 129, 58, 0.45); color: var(--unique); }
+.tree-chip.ascendancy { border-color: rgba(143, 147, 240, 0.45); color: var(--magic); }
+.tree-chip.notable { border-color: rgba(230, 198, 86, 0.35); color: var(--rare); }
+.tree-stat-list { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.tree-stat-list li { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; line-height: 15px; color: var(--text-2); border-bottom: 1px solid rgba(44, 44, 49, 0.5); padding-bottom: 4px; }
+.tree-stat-list li:last-child { border: 0; padding-bottom: 0; }
+.tree-stat-list b { color: var(--text); font-weight: 500; }
+
 /* Small window (minimum is 960x640) */
 @media (max-width: 1020px) {
   :root { --pad: 16px; --gap: 12px; }
   .dashboard { grid-template-columns: minmax(0, 1.25fr) minmax(260px, 1fr); }
+  .tree-layout { grid-template-columns: minmax(0, 1.25fr) minmax(240px, 1fr); }
+  .tree-canvas-card, .tree-side { height: clamp(360px, calc(100vh - 290px), 540px); max-height: clamp(360px, calc(100vh - 290px), 540px); }
   .card { padding: 14px; }
   .headline { font-size: 17px; line-height: 23px; }
   #league-select { max-width: 90px; }

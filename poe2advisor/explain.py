@@ -903,12 +903,22 @@ def _explain_gear_or_weapon(item: Item, analysis, comp, lang: str) -> tuple[str,
     elif verdict == "check_unique":
         where = _t(lang, "Унік має особливі ефекти, які не видно в простих цифрах — натисни «Спитати AI» перед заміною!",
                    "This Unique has special mechanics beyond raw numbers — click Ask AI before swapping!")
+    elif verdict == "up_unmet":
+        req_txt = "; ".join(getattr(comp, "unmet_requirements", None) or [])
+        where = _t(
+            lang,
+            f"Предмет сильніший за річ у слоті «{slot_uk}», але зараз вдягнути не можна — не виконано вимоги ({req_txt}). Збережи на виріст.",
+            f"Stronger than your {slot}, but you can't equip it right now — requirements not met ({req_txt}). Save it for later.",
+        )
     elif verdict == "up":
         where = _t(lang, f"Можна вдягати в слот «{slot_uk}» прямо зараз — виглядає краще за поточне!",
                    f"Equip in {slot} — looks like a real upgrade over your current item!")
     elif verdict == "side":
         where = _t(lang, f"Схоже по силі на річ у слоті «{slot_uk}». Порівняй резисти, шкоду і вимоги або натисни «Спитати AI».",
                    f"Roughly equal to your {slot}. Check resists, DPS, and requirements or Ask AI.")
+        if getattr(comp, "unmet_requirements", None):
+            tips.append(_t(lang, "Увага: вимоги ще не виконано — зараз вдягнути не можна.",
+                           "Note: requirements are not met yet — cannot be equipped right now."))
     elif verdict == "down":
         if item.rarity == "Normal" and item.item_level >= 50:
             where = _t(lang, "Порожня біла база високого ilvl — годиться під крафт (Transmute/Alchemy/Essence) або продаж.",
@@ -918,6 +928,9 @@ def _explain_gear_or_weapon(item: Item, analysis, comp, lang: str) -> tuple[str,
                        f"Worse than your {slot} — vendor, salvage, or disenchant it.")
     else:
         where = _t(lang, "Натисни «Спитати AI» або оціни ціну на трейді.", "Click Ask AI or check its trade price.")
+    if verdict == "check_unique" and getattr(comp, "unmet_requirements", None):
+        tips.append(_t(lang, "Увага: вимоги ще не виконано — зараз вдягнути не можна.",
+                       "Note: requirements are not met yet — cannot be equipped right now."))
     return what, where, tips
 
 

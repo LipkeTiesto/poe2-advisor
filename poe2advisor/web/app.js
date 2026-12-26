@@ -4,7 +4,7 @@
   const I18N = {
     uk: {
       hl_weakest: "Найслабший слот: {slot}",
-      hl_missing: ", до капу 75% бракує {n}%.",
+      hl_missing: ", до капу {cap}% бракує {n}%.",
       hl_pool: ", орієнтир для рівня {lv}: {n}.",
       hl_next: "Що ще підсилити: {slot}",
       hl_replace: "{a} замість {b}",
@@ -21,6 +21,7 @@
       full_text: "Повний текст предмета",
       price_filters: "Фільтри пошуку",
       vt_up: "Апгрейд",
+      vt_up_unmet: "Апгрейд (вимоги!)",
       vt_side: "Нарівні",
       vt_down: "Гірше",
       vt_check_unique: "Перевір унік",
@@ -28,13 +29,14 @@
       vt_unid: "Неопізнаний",
       vt_nobuild: "Немає білда",
       vt_blocked: "Заблоковано",
-      slots: { "Weapon 1": "Зброя 1", "Weapon 2": "Зброя 2", "Helmet": "Шолом", "Body Armour": "Обладунок", "Gloves": "Рукавиці", "Boots": "Черевики", "Amulet": "Амулет", "Ring 1": "Перстень 1", "Ring 2": "Перстень 2", "Belt": "Пояс" },
+      slots: { "Weapon 1": "Зброя 1", "Weapon 2": "Зброя 2", "Weapon 1 Swap": "Зброя 1 (Набір II)", "Weapon 2 Swap": "Зброя 2 (Набір II)", "Helmet": "Шолом", "Body Armour": "Обладунок", "Gloves": "Рукавиці", "Boots": "Черевики", "Amulet": "Амулет", "Ring 1": "Перстень 1", "Ring 2": "Перстень 2", "Belt": "Пояс" },
       app_title: "PoE2 Порадник",
       no_char: "Персонаж не доданий",
       no_char_hint: "Перейди у «Персонаж»",
       nav_overview: "Огляд",
       nav_goals: "Цілі",
       nav_import: "Персонаж",
+      nav_passives: "Пасивки",
       nav_ai: "Поради AI",
       nav_trade: "Трейд",
       nav_compare: "Порівняння",
@@ -184,10 +186,45 @@
       equip_slot: "Вдягти в слот",
       equipped_ok: "Вдягнуто",
       ggg_notice: "Неофіційний фанатський проєкт; не пов'язаний із Grinding Gear Games.",
+      lbl_asc: "Асендансі",
+      lbl_spirit_free: "Spirit (вільний)",
+      tree_open_btn: "Відкрити дерево →",
+      tree_empty_hint: "Обери клас і додавай ноди вручну через пошук або клік на дереві (поки немає OAuth).",
+      tree_search_ph: "Пошук пасивок (назва або стат: life, fire, giant's blood)…",
+      tree_fit: "Фокус",
+      tree_f_all: "Усі",
+      tree_f_alloc: "Прокачані",
+      tree_autopath: "Авто-шлях при кліку",
+      tree_leg_alloc: "Взято",
+      tree_leg_near: "Поруч",
+      tree_leg_hit: "Пошук",
+      tree_results: "Пошук / вибір пасивок",
+      tree_allocated: "Прокачані ноди",
+      tree_stats_sum: "Бонуси з дерева",
+      tree_loading: "Завантаження дерева пасивок…",
+      tree_err_load: "Не вдалося завантажити дерево пасивок.",
+      tree_none_alloc: "Ще не обрано жодної пасивки. Клікни на ноду або скористайся пошуком праворуч.",
+      tree_confirm_clear: "Очистити всі прокачані пасивки?",
+      tree_points: "очок",
+      tree_class_any: "Клас…",
+      tree_asc_any: "Ascendancy…",
+      tree_src_manual: "Вручну",
+      tree_src_pob: "PoB2",
+      tree_src_oauth: "OAuth",
+      tree_no_results: "Нічого не знайдено",
+      pc_floor: "Поріг",
+      pc_recheck: "Оновити ціну",
+      pc_source_eco: "Кеш ринку",
+      pc_source_trade: "PoE2 Trade",
+      pc_trimmed: "відсіяно найдешевших:",
+      pc_age: "вік:",
+      set_1: "Набір I",
+      set_2: "Набір II",
+      cap_dyn: "кап {cap}",
     },
     en: {
       hl_weakest: "Weakest slot: {slot}",
-      hl_missing: ", {n}% short of the 75% cap.",
+      hl_missing: ", {n}% short of the {cap}% cap.",
       hl_pool: ", rough target for level {lv}: {n}.",
       hl_next: "Next upgrade: {slot}",
       hl_replace: "{a} instead of {b}",
@@ -204,6 +241,7 @@
       full_text: "Full item text",
       price_filters: "Search filters",
       vt_up: "Upgrade",
+      vt_up_unmet: "Upgrade (req!)",
       vt_side: "Sidegrade",
       vt_down: "Worse",
       vt_check_unique: "Check the unique",
@@ -211,13 +249,14 @@
       vt_unid: "Unidentified",
       vt_nobuild: "No build",
       vt_blocked: "Blocked",
-      slots: {},
+      slots: { "Weapon 1 Swap": "Weapon 1 (Set II)", "Weapon 2 Swap": "Weapon 2 (Set II)" },
       app_title: "PoE2 Advisor",
       no_char: "No character loaded",
       no_char_hint: "Go to Import",
       nav_overview: "Overview",
       nav_goals: "Goals",
       nav_import: "Import",
+      nav_passives: "Passives",
       nav_ai: "AI Advice",
       nav_trade: "Trade",
       nav_compare: "Compare",
@@ -367,11 +406,46 @@
       equip_slot: "Equip to slot",
       equipped_ok: "Equipped",
       ggg_notice: "This product isn't affiliated with or endorsed by Grinding Gear Games in any way.",
+      lbl_asc: "Ascendancy",
+      lbl_spirit_free: "Spirit (free)",
+      tree_open_btn: "Open tree →",
+      tree_empty_hint: "Pick a class and add nodes manually via search or clicking the tree (while waiting for OAuth).",
+      tree_search_ph: "Search passives (name or stat: life, fire, giant's blood)…",
+      tree_fit: "Fit",
+      tree_f_all: "All",
+      tree_f_alloc: "Allocated",
+      tree_autopath: "Auto-path on click",
+      tree_leg_alloc: "Allocated",
+      tree_leg_near: "Nearby",
+      tree_leg_hit: "Search",
+      tree_results: "Search / add passives",
+      tree_allocated: "Allocated nodes",
+      tree_stats_sum: "Tree stat bonuses",
+      tree_loading: "Loading passive skill tree…",
+      tree_err_load: "Failed to load passive skill tree.",
+      tree_none_alloc: "No passives allocated yet. Click a node or use search on the right.",
+      tree_confirm_clear: "Clear all allocated passive nodes?",
+      tree_points: "pts",
+      tree_class_any: "Class…",
+      tree_asc_any: "Ascendancy…",
+      tree_src_manual: "Manual",
+      tree_src_pob: "PoB2",
+      tree_src_oauth: "OAuth",
+      tree_no_results: "No matching nodes",
+      pc_floor: "Floor",
+      pc_recheck: "Re-check",
+      pc_source_eco: "Market cache",
+      pc_source_trade: "PoE2 Trade",
+      pc_trimmed: "trimmed low:",
+      pc_age: "age:",
+      set_1: "Set I",
+      set_2: "Set II",
+      cap_dyn: "{cap} cap",
     }
   };
 
   const MANUAL_STAT_KEYS = [
-    "Life", "EnergyShield", "Mana", "Spirit", "CombinedDPS",
+    "Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "CombinedDPS",
     "Armour", "Evasion", "FireResist", "ColdResist", "LightningResist", "ChaosResist",
     "Str", "Dex", "Int",
   ];
@@ -399,6 +473,16 @@
     compareAiRetryText: "",
     priceCheck: null,
     priceCheckLoading: false,
+    pcFloor: 0.8,
+    pcSelected: null,
+    weaponSet: 1,
+    treeData: null,
+    treeSummary: null,
+    treeLoading: false,
+    treeError: "",
+    treeFilter: "all",
+    treeSearch: "",
+    treeAutoPath: true,
     updateInfo: null,
     updateChecking: false,
     updateProgress: null,
@@ -440,8 +524,9 @@
     search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/>',
     check: '<path d="M20 6L9 17l-5-5"/>',
     chevron: '<path d="M6 9l6 6 6-6"/>',
+    warn: '<path d="M12 9v4M12 17h.01M10.3 3.9L2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
   };
-  ICONS["Weapon 2"] = ICONS["Weapon 1"];
+  ICONS["Weapon 2"] = ICONS["Weapon 1 Swap"] = ICONS["Weapon 2 Swap"] = ICONS["Weapon 1"];
   ICONS.skill_gem = ICONS.support_gem = ICONS.uncut_gem = ICONS.jewel = '<path d="M7 4h10l4 6-9 10L3 10l4-6z"/><path d="M3 10h18M9 10l3 10 3-10"/>';
   ICONS.waystone = ICONS.tablet = '<path d="M9 5L4 7v12l5-2 6 2 5-2V5l-5 2-6-2z"/><path d="M9 5v12M15 7v12"/>';
   ICONS.flask = ICONS.charm = '<path d="M10 3h4M11 3v5l-4 7a4 4 0 0 0 3.5 6h3a4 4 0 0 0 3.5-6l-4-7V3"/><path d="M8 14h8"/>';
@@ -561,6 +646,13 @@
   function switchView(name) {
     document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
     document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
+    if (name === "passives") {
+      ensureTreeLoaded();
+      requestAnimationFrame(() => {
+        resizeTreeCanvas();
+        drawTreeCanvas();
+      });
+    }
   }
 
   function switchImportTab(name) {
@@ -708,9 +800,11 @@
     if (!i) return { label: weak ? fill("hl_next", { slot: lower(weak) }) : "", strong: tr("no_issues"), slot: weak };
     const out = { label: weak ? fill("hl_weakest", { slot: lower(weak) }) : "", strong: locSlot(i.text, i.params.slot), rest: "", slot: weak };
     if (i.key === "res_uncapped") {
-      const [k, name] = RES.slice(0, 3).reduce((m, r) => (a.res[r[0]] < a.res[m[0]] ? r : m));
+      const capOf = (k) => a.res_caps?.[k] ?? 75;
+      const [k, name] = RES.slice(0, 3).reduce((m, r) => ((capOf(r[0]) - (a.res[r[0]] ?? 0)) > (capOf(m[0]) - (a.res[m[0]] ?? 0)) ? r : m));
+      const cap = capOf(k);
       out.strong = `${name} Resistance ${pctText(a.res[k])}`;
-      out.rest = fill("hl_missing", { n: Math.round(75 - a.res[k]) });
+      out.rest = fill("hl_missing", { n: Math.round(cap - a.res[k]), cap: Math.round(cap) });
     } else if (i.key === "low_pool") {
       out.strong = `Life + ES ${fmtNum(a.pool)}`;
       out.rest = fill("hl_pool", { lv: a.level, n: fmtNum(a.pool_target) });
@@ -725,16 +819,25 @@
   const tradeBtn = (slot) => (slot ? `<button class="btn-secondary small" data-trade-slot="${esc(slot)}">${icon("search")}${esc(tr("find_trade"))}</button>` : "");
 
   function resCard(a, title, after) {
-    const w = (v) => Math.max(0, Math.min(100, (v / 75) * 100));
-    return `<section class="card">${sectionHead(title, `<span class="note">${esc(tr("cap"))}</span>`)}
+    const capOf = (k) => a.res_caps?.[k] ?? 75;
+    const eleCaps = RES.slice(0, 3).map(([k]) => Math.round(capOf(k)));
+    const minCap = Math.min(...eleCaps);
+    const maxCap = Math.max(...eleCaps);
+    const capNote = minCap === 75 && maxCap === 75
+      ? tr("cap")
+      : fill("cap_dyn", { cap: minCap === maxCap ? `${maxCap}%` : `${minCap}–${maxCap}%` });
+    const w = (v, cap) => Math.max(0, Math.min(100, (v / (cap || 75)) * 100));
+    return `<section class="card">${sectionHead(title, `<span class="note">${esc(capNote)}</span>`)}
       <div class="res-list">${RES.filter(([k]) => !(k === "chaos_res" && a.ci)).map(([k, name]) => {
+        const cap = capOf(k);
         const cur = a.res[k] ?? 0;
         const to = after?.[k] ?? cur;
         const val = to === cur ? pctText(cur) : `<span class="old">${pctText(cur)} →</span> <span class="${to > cur ? "pos" : "neg"}">${pctText(to)}</span>`;
-        const base = Math.min(w(cur), w(to));
+        const base = Math.min(w(cur, cap), w(to, cap));
+        const label = cap !== 75 ? `${name} Resistance (${Math.round(cap)}%)` : `${name} Resistance`;
         return `<div>
-          <div class="res-head"><span>${name} Resistance</span><b class="${to === cur && cur < 0 ? "neg" : ""}">${val}</b></div>
-          <div class="res-track"><i class="${cur >= 75 && to >= 75 ? "capped" : ""}" style="width:${base}%"></i>${to === cur ? "" : `<i class="${to > cur ? "gain" : "loss"}" style="width:${Math.max(w(cur), w(to)) - base}%"></i>`}</div>
+          <div class="res-head"><span>${esc(label)}</span><b class="${to === cur && cur < 0 ? "neg" : ""}">${val}</b></div>
+          <div class="res-track"><i class="${cur >= cap && to >= cap ? "capped" : ""}" style="width:${base}%"></i>${to === cur ? "" : `<i class="${to > cur ? "gain" : "loss"}" style="width:${Math.max(w(cur, cap), w(to, cap)) - base}%"></i>`}</div>
         </div>`;
       }).join("")}</div></section>`;
   }
@@ -742,6 +845,7 @@
   function renderOverview() {
     const el = $("view-overview");
     const a = state.analysis;
+    updateTreeNavPill();
     if (!a) {
       el.innerHTML = `
         <div class="empty-state">
@@ -760,11 +864,26 @@
     }
     const top = headline(a);
     const goals = (state.goals || []).filter((g) => !g.done).slice(0, 3);
-    const slots = [...a.slots].sort((x, y) => GEAR_SLOTS.indexOf(x.slot) - GEAR_SLOTS.indexOf(y.slot));
+    const hasSwap = Array.isArray(a.weapon_swap) && a.weapon_swap.length > 0;
+    if (!hasSwap) state.weaponSet = 1;
+    let slots = [...a.slots].sort((x, y) => GEAR_SLOTS.indexOf(x.slot) - GEAR_SLOTS.indexOf(y.slot));
+    if (hasSwap && state.weaponSet === 2) {
+      const swapMap = new Map(a.weapon_swap.map((s) => [s.slot, s]));
+      const replaced = [];
+      const w1s = swapMap.get("Weapon 1 Swap");
+      const w2s = swapMap.get("Weapon 2 Swap");
+      if (w1s) replaced.push(w1s);
+      if (w2s) replaced.push(w2s);
+      slots = [...replaced, ...slots.filter((s) => s.slot !== "Weapon 1" && s.slot !== "Weapon 2")];
+    }
     const topRarity = a.slots.find((s) => s.slot === top.slot)?.item?.rarity;
     const st = a.stats || {};
     const stats = [["Life", st.Life], ["Energy Shield", st.EnergyShield], ["Mana", st.Mana], ["Spirit", st.Spirit], ["DPS", st.CombinedDPS ?? st.TotalDPS ?? st.FullDPS]];
     if (st.TotalEHP) stats.push(["EHP", st.TotalEHP]);
+    const treeCount = a.tree?.allocated ?? (a.nodes || []).length;
+    const setTabsHtml = hasSwap
+      ? `<span class="set-tabs"><button type="button" class="set-tab${state.weaponSet === 1 ? " active" : ""}" data-wset="1">${esc(tr("set_1"))}</button><button type="button" class="set-tab${state.weaponSet === 2 ? " active" : ""}" data-wset="2">${esc(tr("set_2"))}</button></span>`
+      : "";
 
     el.innerHTML = `
       <div class="dashboard">
@@ -805,7 +924,7 @@
         </div>
 
         <section class="card gear-panel">
-          ${sectionHead(tr("gear_title"), `<span class="note">${esc(tr("score"))}</span>`)}
+          ${sectionHead(tr("gear_title"), `<span class="btn-row" style="gap:8px">${setTabsHtml}<span class="note">${esc(tr("score"))}</span></span>`)}
           <div class="gear-list">${slots.map((s) => {
             const open = s.slot === state.selectedSlot && !!s.item;
             const name = s.blocked_by || itemName(s.item) || tr("empty_slot");
@@ -831,12 +950,16 @@
         </div>
       </div>` : ""}
 
-      ${a.tree ? `
       <div class="card">
-        <h3>${esc(tr("tree_title"))} (${a.tree.allocated})</h3>
-        <p class="muted small">Keystones: ${esc(a.tree.keystones.map((n) => n.name).join(", ") || "—")} · Notables: ${esc(a.tree.notables.map((n) => n.name).join(", ") || "—")}</p>
-        ${a.tree.nearby.length ? `<p class="muted small" style="margin-top:6px"><b>${esc(tr("nearby"))}:</b> ${esc(a.tree.nearby.slice(0, 14).map((n) => `${n.name} (${n.dist})`).join(", "))}</p>` : ""}
-      </div>` : ""}
+        <div class="card-head" style="margin-bottom:${treeCount > 0 ? "6px" : "0"}">
+          <h3>${esc(tr("tree_title"))} (${treeCount})</h3>
+          <button type="button" class="btn-secondary small" id="btn-jump-passives">${esc(tr("tree_open_btn"))}</button>
+        </div>
+        ${treeCount > 0 && a.tree ? `
+          <p class="muted small">Keystones: ${esc(a.tree.keystones.map((n) => n.name).join(", ") || "—")} · ${a.tree.ascendancy?.length ? `Ascendancy: ${esc(a.tree.ascendancy.map((n) => n.name).join(", "))} · ` : ""}Notables: ${esc(a.tree.notables.map((n) => n.name).join(", ") || "—")}</p>
+          ${a.tree.nearby.length ? `<p class="muted small" style="margin-top:6px"><b>${esc(tr("nearby"))}:</b> ${esc(a.tree.nearby.slice(0, 14).map((n) => `${n.name} (${n.dist})`).join(", "))}</p>` : ""}
+        ` : `<p class="muted small" style="margin-top:4px">${esc(tr("tree_empty_hint"))}</p>`}
+      </div>
     `;
     el.querySelectorAll(".gear-slot").forEach((b) => {
       b.onclick = () => {
@@ -844,8 +967,17 @@
         renderOverview();
       };
     });
+    el.querySelectorAll(".set-tab").forEach((b) => {
+      b.onclick = () => {
+        state.weaponSet = Number(b.dataset.wset) || 1;
+        state.selectedSlot = null;
+        renderOverview();
+      };
+    });
     const jg = $("btn-jump-goals");
     if (jg) jg.onclick = () => switchView("goals");
+    const jp = $("btn-jump-passives");
+    if (jp) jp.onclick = () => switchView("passives");
     wireGoalContainer(el);
   }
 
@@ -960,7 +1092,9 @@
     $("gear-count").textContent = `${m.gear_count || 0} / ${m.gear_total || 10}`;
 
     const blockedMap = state.analysis?.blocked_slots || {};
-    $("manual-slots").innerHTML = GEAR_SLOTS.map((slot) => {
+    const swapEquipped = ["Weapon 1 Swap", "Weapon 2 Swap"].filter((s) => (m.items || {})[s]);
+    const displaySlots = [...GEAR_SLOTS, ...swapEquipped];
+    $("manual-slots").innerHTML = displaySlots.map((slot) => {
       const it = (m.items || {})[slot];
       const bReason = !it && blockedMap[slot];
       if (bReason) {
@@ -982,6 +1116,7 @@
 
     $("m-name").value = m.name || "";
     $("m-class").value = m.class_name || "";
+    if ($("m-ascendancy")) $("m-ascendancy").value = m.ascendancy || "";
     $("m-level").value = m.level || 1;
     MANUAL_STAT_KEYS.forEach((k) => {
       const inp = $(`m-${k}`);
@@ -1140,14 +1275,15 @@
       $("compare-side").innerHTML = a ? resCard(a, tr("res_short")) : "";
       return;
     }
-    const scored = ["up", "side", "down"].includes(c.verdict);
+    const scored = ["up", "up_unmet", "side", "down"].includes(c.verdict);
     const paired = !!c.current && !worn && (scored || ["check_unique", "mismatch"].includes(c.verdict));
     const rarity = (it) => `rarity-${esc(it?.rarity || "Normal")}`;
     const span = (it) => `<span class="${rarity(it)}">${esc(itemName(it))}</span>`;
     // gems, currency etc. have no slot: the backend names the category instead of a verdict
     const verdict = worn ? tr("compare_cur") : c.verdict === "noslot" ? c.verdict_text : tr(`vt_${c.verdict}`);
+    const verdictIcon = worn || c.verdict === "up" ? icon("check") : c.verdict === "up_unmet" ? icon("warn") : "";
     $("compare-head").innerHTML = `<span class="tile ${rarity(c.new)}">${icon(c.slot || c.category)}</span>
-      <span class="verdict"><b class="vt-${worn ? "up" : esc(c.verdict)}">${worn || c.verdict === "up" ? icon("check") : ""}${esc(verdict)}</b>${c.slot ? `<small>${esc(slotLabel(c.slot))}</small>` : ""}</span>`;
+      <span class="verdict"><b class="vt-${worn ? "up" : esc(c.verdict)}">${verdictIcon}${esc(verdict)}</b>${c.slot ? `<small>${esc(slotLabel(c.slot))}</small>` : ""}</span>`;
     $("compare-title").innerHTML = (paired
       ? esc(tr("hl_replace")).replace("{a}", () => span(c.new)).replace("{b}", () => span(c.current))
       : span(c.new)) + (scored || c.verdict === "noslot" ? "" : `<p class="note">${esc(c.verdict_text)}</p>`);
@@ -1170,13 +1306,50 @@
 
     const pc = state.priceCheck;
     let price = "";
+    let activeIds = new Set();
     if (state.priceCheckLoading) {
       price = `<section class="card price-card muted">${esc(tr("price_checking"))}</section>`;
     } else if (pc) {
+      const metaBadges = [];
+      if (pc.source === "economy") {
+        metaBadges.push(`<span class="pc-badge eco">${esc(tr("pc_source_eco"))}${pc.economy_source ? ` · ${esc(pc.economy_source)}` : ""}</span>`);
+      } else if (pc.source === "trade") {
+        metaBadges.push(`<span class="pc-badge">${esc(tr("pc_source_trade"))}</span>`);
+      }
+      if (pc.listing_age && pc.listing_age !== "cached") {
+        metaBadges.push(`<span class="pc-badge">${esc(tr("pc_age"))} ${esc(pc.listing_age)}</span>`);
+      }
+      if (Number(pc.trimmed_count) > 0) {
+        metaBadges.push(`<span class="pc-badge">${esc(tr("pc_trimmed"))} ${Number(pc.trimmed_count)}</span>`);
+      }
+      const opts = Array.isArray(pc.filter_options) ? pc.filter_options : [];
+      if (opts.length) {
+        activeIds = new Set(state.pcSelected !== null ? state.pcSelected : opts.filter((f) => f.enabled).map((f) => f.id));
+      }
+      const controlsHtml = opts.length ? `
+        <div class="pc-controls">
+          <div class="pc-row">
+            <span class="btn-row" style="gap:6px">
+              <small class="muted">${esc(tr("pc_floor"))}</small>
+              <span class="pc-floor-seg">
+                ${[0.7, 0.8, 0.9].map((fv) => `<button type="button" class="pc-floor-btn${Math.abs(Number(state.pcFloor || 0.8) - fv) < 0.01 ? " active" : ""}" data-pc-floor="${fv}">${Math.round(fv * 100)}%</button>`).join("")}
+              </span>
+            </span>
+            <button type="button" class="btn-secondary small" id="btn-pc-rerun">${esc(tr("pc_recheck"))}</button>
+          </div>
+          <div class="pc-filter-list">
+            ${opts.map((f) => {
+              const on = activeIds.has(f.id);
+              return `<label class="pc-filter-chip${on ? " on" : ""}"><input type="checkbox" data-pc-fid="${esc(f.id)}" ${on ? "checked" : ""} /><span>${esc(f.label)}</span></label>`;
+            }).join("")}
+          </div>
+        </div>` : "";
       price = `<section class="card price-card">
         ${sectionHead(tr("price_title"), `<span class="note">${esc(pc.league || "")}</span>`)}
+        ${metaBadges.length ? `<div class="pc-meta">${metaBadges.join("")}</div>` : ""}
         <div class="price-main"><b>${esc(pc.price_text || "—")}</b><span class="note">${pc.total ?? 0} ${esc(tr("price_listings"))}</span></div>
         ${pc.filters_used?.length ? `<small class="muted">${esc(tr("price_filters"))}</small><div class="price-chips">${pc.filters_used.map((f) => `<span class="pill">${esc(f)}</span>`).join("")}</div>` : ""}
+        ${controlsHtml}
         <button class="btn-secondary small" ${pc.url ? `data-pc-url="${esc(pc.url)}"` : "disabled"}>${icon("search")}${esc(tr("open_trade"))}</button>
       </section>`;
     }
@@ -1187,6 +1360,37 @@
     side.querySelectorAll("button[data-pc-url]").forEach((b) => {
       b.onclick = () => api().open_url(b.dataset.pcUrl);
     });
+    side.querySelectorAll("button[data-pc-floor]").forEach((b) => {
+      b.onclick = () => {
+        state.pcFloor = Number(b.dataset.pcFloor) || 0.8;
+        renderCompare();
+      };
+    });
+    side.querySelectorAll("input[data-pc-fid]").forEach((cb) => {
+      cb.onchange = () => {
+        const fid = cb.dataset.pcFid;
+        const next = new Set(activeIds);
+        if (cb.checked) next.add(fid); else next.delete(fid);
+        state.pcSelected = Array.from(next);
+        cb.closest(".pc-filter-chip")?.classList.toggle("on", cb.checked);
+      };
+    });
+    const rerunBtn = $("btn-pc-rerun");
+    if (rerunBtn) {
+      rerunBtn.onclick = async () => {
+        if (!state.compare?.new || state.priceCheckLoading) return;
+        const selected = Array.from(side.querySelectorAll("input[data-pc-fid]:checked")).map((cb) => cb.dataset.pcFid);
+        state.pcSelected = selected;
+        state.priceCheckLoading = true;
+        renderCompare();
+        const res = await api().price_check_custom(Number(state.pcFloor || 0.8), selected);
+        if (!res?.ok) {
+          state.priceCheckLoading = false;
+          renderCompare();
+          toast(res?.error || "Price check failed", "err");
+        }
+      };
+    }
   }
 
   function renderLeagues() {
@@ -1195,6 +1399,751 @@
     sel.innerHTML = (state.leagues.length ? state.leagues : ["Standard"])
       .map((l) => `<option value="${esc(l)}">${esc(l)}</option>`).join("");
     if (cur && state.leagues.includes(cur)) sel.value = cur;
+  }
+
+  // ------------------------------------------------------------ Passive Skill Tree
+  const TREE_KIND_NAME = ["normal", "notable", "keystone", "jewel", "start"];
+  const treeView = {
+    tx: 0,
+    ty: 0,
+    scale: 0.04,
+    dragging: false,
+    moved: false,
+    startX: 0,
+    startY: 0,
+    hoverId: null,
+    nodeMap: new Map(),
+    nodeList: [],
+    ascByClass: {},
+    nearbyIds: new Set(),
+    matchIds: new Set(),
+    fitted: false,
+    wired: false,
+  };
+
+  function getAllocatedIds() {
+    const raw = state.analysis?.nodes || state.manual?.nodes || [];
+    return raw.map((x) => Number(x)).filter((n) => Number.isFinite(n));
+  }
+
+  function getAllocatedSet() {
+    return new Set(getAllocatedIds());
+  }
+
+  function updateTreeNavPill() {
+    const pill = $("nav-tree-pill");
+    if (!pill) return;
+    const count = getAllocatedSet().size;
+    pill.textContent = count > 0 ? `(${count})` : "";
+    pill.hidden = count === 0;
+  }
+
+  function indexTreePayload(payload) {
+    treeView.nodeMap = new Map();
+    treeView.nodeList = [];
+    const ascByClass = {};
+    for (const cls of payload?.classes || []) {
+      const cname = cls?.name || "";
+      if (!cname) continue;
+      ascByClass[cname] = (cls.ascendancies || []).map((a) => (typeof a === "string" ? a : a?.name)).filter(Boolean);
+    }
+    treeView.ascByClass = ascByClass;
+
+    for (const row of payload?.nodes || []) {
+      const [id, x, y, kIdx, name, asc, stats] = row;
+      const node = {
+        id: Number(id),
+        x: Number(x),
+        y: Number(y),
+        kind: TREE_KIND_NAME[kIdx] || "normal",
+        name: String(name || ""),
+        asc: String(asc || ""),
+        stats: Array.isArray(stats) ? stats : [],
+      };
+      treeView.nodeMap.set(node.id, node);
+      treeView.nodeList.push(node);
+    }
+    populateTreeClassSelects();
+  }
+
+  function populateTreeClassSelects() {
+    const clsSel = $("tree-class");
+    const ascSel = $("tree-ascendancy");
+    if (!clsSel || !ascSel) return;
+    const activeCls = state.analysis?.class_name || state.manual?.class_name || "";
+    const activeAsc = state.analysis?.ascendancy || state.manual?.ascendancy || "";
+    const classes = Object.keys(treeView.ascByClass);
+    if (!classes.length) {
+      clsSel.innerHTML = `<option value="">${esc(tr("tree_class_any"))}</option>`;
+      ascSel.innerHTML = `<option value="">${esc(tr("tree_asc_any"))}</option>`;
+      return;
+    }
+    const clsOpts = [`<option value="">${esc(tr("tree_class_any"))}</option>`];
+    for (const cn of classes) {
+      clsOpts.push(`<option value="${esc(cn)}">${esc(cn)}</option>`);
+    }
+    clsSel.innerHTML = clsOpts.join("");
+    if (activeCls && classes.includes(activeCls)) clsSel.value = activeCls;
+
+    const chosenCls = clsSel.value || activeCls;
+    let ascList = chosenCls && treeView.ascByClass[chosenCls] ? treeView.ascByClass[chosenCls] : [];
+    if (!ascList.length) {
+      ascList = Array.from(new Set(Object.values(treeView.ascByClass).flat()));
+    }
+    const ascOpts = [`<option value="">${esc(tr("tree_asc_any"))}</option>`];
+    for (const an of ascList) {
+      ascOpts.push(`<option value="${esc(an)}">${esc(an)}</option>`);
+    }
+    ascSel.innerHTML = ascOpts.join("");
+    if (activeAsc && ascList.includes(activeAsc)) ascSel.value = activeAsc;
+  }
+
+  function setTreeOverlay(msg) {
+    const ov = $("tree-status-overlay");
+    if (!ov) return;
+    if (!msg) {
+      ov.hidden = true;
+      ov.textContent = "";
+    } else {
+      ov.hidden = false;
+      ov.textContent = msg;
+    }
+  }
+
+  async function ensureTreeLoaded(force = false) {
+    const targetVer = state.analysis?.tree_version || state.manual?.tree_version || "";
+    if (state.treeLoading) return;
+    if (!force && state.treeData && (!targetVer || state.treeData.version === targetVer)) {
+      renderPassives();
+      return;
+    }
+    state.treeLoading = true;
+    state.treeError = "";
+    setTreeOverlay(tr("tree_loading"));
+    try {
+      const res = await api().get_passive_tree("");
+      if (!res?.ok || !res.tree) {
+        state.treeError = res?.error || tr("tree_err_load");
+        setTreeOverlay(state.treeError);
+        return;
+      }
+      state.treeData = res.tree;
+      state.treeSummary = res.summary || null;
+      indexTreePayload(res.tree);
+      setTreeOverlay("");
+      renderPassives();
+      resizeTreeCanvas();
+      if (!treeView.fitted) {
+        fitTreeView();
+        treeView.fitted = true;
+      }
+      drawTreeCanvas();
+    } catch (e) {
+      state.treeError = String(e || tr("tree_err_load"));
+      setTreeOverlay(state.treeError);
+    } finally {
+      state.treeLoading = false;
+    }
+  }
+
+  function resizeTreeCanvas() {
+    const canvas = $("tree-canvas");
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 10) return;
+    const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+    const w = Math.round(rect.width * dpr);
+    const h = Math.round(rect.height * dpr);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const ctx = canvas.getContext("2d");
+    if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function fitTreeView() {
+    const canvas = $("tree-canvas");
+    if (!canvas || !state.treeData) return;
+    const rect = canvas.getBoundingClientRect();
+    const cw = Math.max(100, rect.width);
+    const ch = Math.max(100, rect.height);
+    const alloc = getAllocatedSet();
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    const useAlloc = alloc.size > 0;
+    for (const n of treeView.nodeList) {
+      if (useAlloc ? !alloc.has(n.id) : !!n.asc) continue;
+      if (n.x < minX) minX = n.x;
+      if (n.x > maxX) maxX = n.x;
+      if (n.y < minY) minY = n.y;
+      if (n.y > maxY) maxY = n.y;
+    }
+    if (!Number.isFinite(minX)) {
+      const b = state.treeData.bounds || {};
+      minX = b.min_x ?? -1000;
+      maxX = b.max_x ?? 1000;
+      minY = b.min_y ?? -1000;
+      maxY = b.max_y ?? 1000;
+    }
+    const spanX = Math.max(120, maxX - minX);
+    const spanY = Math.max(120, maxY - minY);
+    const pad = useAlloc ? 0.65 : 0.86;
+    let scale = Math.min((cw * pad) / spanX, (ch * pad) / spanY);
+    scale = Math.max(0.015, Math.min(1.6, scale));
+    treeView.scale = scale;
+    treeView.tx = cw / 2 - ((minX + maxX) / 2) * scale;
+    treeView.ty = ch / 2 - ((minY + maxY) / 2) * scale;
+    drawTreeCanvas();
+  }
+
+  function focusTreeNode(nodeId) {
+    const node = treeView.nodeMap.get(Number(nodeId));
+    const canvas = $("tree-canvas");
+    if (!node || !canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    treeView.scale = Math.max(treeView.scale, 0.09);
+    treeView.tx = rect.width / 2 - node.x * treeView.scale;
+    treeView.ty = rect.height / 2 - node.y * treeView.scale;
+    treeView.hoverId = node.id;
+    drawTreeCanvas();
+  }
+
+  function computeTreeMatches() {
+    const q = String(state.treeSearch || "").trim().toLowerCase();
+    const filt = state.treeFilter || "all";
+    const alloc = getAllocatedSet();
+    const kindRank = { keystone: 0, notable: 1, jewel: 2, normal: 3, start: 4 };
+    const hits = [];
+    for (const n of treeView.nodeList) {
+      if (n.kind === "start") continue;
+      if (filt === "allocated" && !alloc.has(n.id)) continue;
+      if (filt === "keystone" && n.kind !== "keystone") continue;
+      if (filt === "notable" && n.kind !== "notable") continue;
+      if (filt === "ascendancy" && !n.asc) continue;
+      const nl = n.name.toLowerCase();
+      const sl = n.stats.join(" ").toLowerCase();
+      if (q && !nl.includes(q) && !sl.includes(q)) continue;
+      let mr = 3;
+      if (q) {
+        if (nl === q) mr = 0;
+        else if (nl.startsWith(q)) mr = 1;
+        else if (nl.includes(q)) mr = 2;
+      }
+      hits.push({ n, rank: [mr, n.asc && filt !== "ascendancy" ? 1 : 0, kindRank[n.kind] ?? 4, nl] });
+    }
+    hits.sort((a, b) => {
+      for (let i = 0; i < 4; i++) {
+        if (a.rank[i] < b.rank[i]) return -1;
+        if (a.rank[i] > b.rank[i]) return 1;
+      }
+      return 0;
+    });
+    const out = hits.slice(0, 60).map((h) => h.n);
+    treeView.matchIds = new Set(q || filt !== "all" ? out.map((n) => n.id) : []);
+    return out;
+  }
+
+  function drawTreeCanvas() {
+    const canvas = $("tree-canvas");
+    if (!canvas || !state.treeData) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const rect = canvas.getBoundingClientRect();
+    const w = rect.width;
+    const h = rect.height;
+    if (w < 10 || h < 10) return;
+
+    const alloc = getAllocatedSet();
+    const near = treeView.nearbyIds;
+    const matches = treeView.matchIds;
+    const s = treeView.scale;
+    const tx = treeView.tx;
+    const ty = treeView.ty;
+    const toSx = (x) => x * s + tx;
+    const toSy = (y) => y * s + ty;
+
+    ctx.fillStyle = "#121215";
+    ctx.fillRect(0, 0, w, h);
+    const g = ctx.createRadialGradient(w / 2, h / 2, 20, w / 2, h / 2, Math.max(w, h) * 0.6);
+    g.addColorStop(0, "rgba(47, 127, 214, 0.06)");
+    g.addColorStop(1, "rgba(18, 18, 21, 0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+
+    // Draw unallocated edges first, then allocated gold edges on top
+    ctx.lineWidth = Math.max(0.8, Math.min(2.0, s * 16));
+    ctx.strokeStyle = "#2b2b34";
+    ctx.beginPath();
+    const goldEdges = [];
+    for (const [a, b] of state.treeData.edges || []) {
+      const na = treeView.nodeMap.get(a);
+      const nb = treeView.nodeMap.get(b);
+      if (!na || !nb) continue;
+      const ax = toSx(na.x), ay = toSy(na.y), bx = toSx(nb.x), by = toSy(nb.y);
+      if (ax < -40 && bx < -40) continue;
+      if (ax > w + 40 && bx > w + 40) continue;
+      if (ay < -40 && by < -40) continue;
+      if (ay > h + 40 && by > h + 40) continue;
+      if (alloc.has(a) && alloc.has(b)) {
+        goldEdges.push([ax, ay, bx, by]);
+      } else {
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+      }
+    }
+    ctx.stroke();
+
+    if (goldEdges.length) {
+      ctx.lineWidth = Math.max(1.8, Math.min(3.5, s * 28));
+      ctx.strokeStyle = "#e6c656";
+      ctx.beginPath();
+      for (const [ax, ay, bx, by] of goldEdges) {
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+      }
+      ctx.stroke();
+    }
+
+    const rFactor = Math.max(0.55, Math.min(2.1, s * 12 + 0.35));
+    const labelsToDraw = [];
+    for (const n of treeView.nodeList) {
+      const sx = toSx(n.x);
+      const sy = toSy(n.y);
+      if (sx < -24 || sx > w + 24 || sy < -24 || sy > h + 24) continue;
+      const isAlloc = alloc.has(n.id);
+      const isNear = near.has(n.id);
+      const isHit = matches.has(n.id);
+      const isHover = treeView.hoverId === n.id;
+
+      let baseR = 4.2;
+      if (n.kind === "keystone") baseR = 9.5;
+      else if (n.kind === "notable") baseR = 7.2;
+      else if (n.kind === "jewel") baseR = 6.2;
+      else if (n.kind === "start") baseR = 8.2;
+      const r = Math.max(1.8, baseR * rFactor);
+
+      if (isHit && !isHover) {
+        ctx.beginPath();
+        ctx.arc(sx, sy, r + 4, 0, Math.PI * 2);
+        ctx.strokeStyle = "#2f7fd6";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      if (isNear && !isAlloc) {
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.arc(sx, sy, r + 3.5, 0, Math.PI * 2);
+        ctx.strokeStyle = "#5b9a62";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.beginPath();
+      if (n.kind === "jewel") {
+        ctx.moveTo(sx, sy - r);
+        ctx.lineTo(sx + r, sy);
+        ctx.lineTo(sx, sy + r);
+        ctx.lineTo(sx - r, sy);
+        ctx.closePath();
+      } else {
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      }
+
+      if (isAlloc) {
+        ctx.fillStyle = n.kind === "keystone" ? "#d9813a" : n.asc ? "#8f93f0" : n.kind === "jewel" ? "#4db6ac" : "#e6c656";
+        ctx.fill();
+        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = "#fff4cc";
+        ctx.stroke();
+      } else if (n.kind === "start") {
+        ctx.fillStyle = "#2a2d36";
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = "#7a8499";
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = n.kind === "keystone" ? "#7a5338" : n.asc ? "#4b4e74" : n.kind === "notable" ? "#6e6a4a" : n.kind === "jewel" ? "#335e5a" : "#3a3a44";
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = "#18181c";
+        ctx.stroke();
+      }
+
+      if (isHover) {
+        ctx.beginPath();
+        ctx.arc(sx, sy, r + 4.5, 0, Math.PI * 2);
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      if (n.name && (isHover || (n.kind === "keystone" && s >= 0.045) || (isAlloc && n.kind === "notable" && s >= 0.06) || (isHit && s >= 0.05))) {
+        labelsToDraw.push({ sx, sy: sy - r - 6, name: n.name, highlight: isHover || isHit });
+      }
+    }
+
+    if (labelsToDraw.length) {
+      ctx.font = '500 11px "Inter", "Segoe UI", sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      for (const lbl of labelsToDraw.slice(0, 60)) {
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "rgba(18, 18, 21, 0.9)";
+        ctx.strokeText(lbl.name, lbl.sx, lbl.sy);
+        ctx.fillStyle = lbl.highlight ? "#fff" : "#e5e5ea";
+        ctx.fillText(lbl.name, lbl.sx, lbl.sy);
+      }
+    }
+  }
+
+  function findHitNode(px, py) {
+    const s = treeView.scale;
+    const tx = treeView.tx;
+    const ty = treeView.ty;
+    let best = null;
+    let bestDist = 14;
+    for (const n of treeView.nodeList) {
+      if (n.kind === "start") continue;
+      const dx = n.x * s + tx - px;
+      const dy = n.y * s + ty - py;
+      const d = Math.hypot(dx, dy);
+      if (d < bestDist) {
+        bestDist = d;
+        best = n;
+      }
+    }
+    return best;
+  }
+
+  function showTreeTooltip(node, px, py) {
+    const tip = $("tree-tooltip");
+    const card = tip?.parentElement;
+    if (!tip || !card) return;
+    if (!node) {
+      tip.hidden = true;
+      return;
+    }
+    const kindLbl = node.asc ? `${node.asc} · ${node.kind}` : node.kind;
+    const statsHtml = node.stats.length
+      ? `<ul class="tree-tooltip-stats">${node.stats.slice(0, 6).map((st) => `<li>${esc(st)}</li>`).join("")}</ul>`
+      : "";
+    tip.innerHTML = `<div class="tree-tooltip-title">${esc(node.name || `#${node.id}`)}</div><div class="tree-tooltip-meta">${esc(kindLbl)}</div>${statsHtml}`;
+    tip.hidden = false;
+    const cw = card.clientWidth;
+    const ch = card.clientHeight;
+    const left = Math.min(Math.max(8, px + 14), Math.max(8, cw - 268));
+    const top = Math.min(Math.max(8, py + 14), Math.max(8, ch - 130));
+    tip.style.left = `${left}px`;
+    tip.style.top = `${top}px`;
+  }
+
+  async function togglePassiveNode(nodeId, autoPath) {
+    const res = await api().toggle_passive_node(Number(nodeId), !!autoPath);
+    if (!res?.ok) {
+      toast(res?.error || "Failed to update node", "err");
+      return;
+    }
+    state.treeSummary = res.summary || null;
+    if (res.analysis) state.analysis = res.analysis;
+    if (res.manual) state.manual = res.manual;
+    if (res.profiles) state.profiles = res.profiles;
+    renderAll();
+  }
+
+  async function setPassiveNodes(nodeIds, cls, asc) {
+    const res = await api().set_passive_nodes(
+      nodeIds,
+      cls === undefined ? null : cls,
+      asc === undefined ? null : asc
+    );
+    if (!res?.ok) {
+      toast(res?.error || "Failed to update passive tree", "err");
+      return;
+    }
+    state.treeSummary = res.summary || null;
+    if (res.analysis) state.analysis = res.analysis;
+    if (res.manual) state.manual = res.manual;
+    if (res.profiles) state.profiles = res.profiles;
+    renderAll();
+  }
+
+  function renderTreeSidebar() {
+    const alloc = getAllocatedSet();
+    const matches = computeTreeMatches();
+    const countEl = $("tree-results-count");
+    if (countEl) countEl.textContent = state.treeData ? String(matches.length) : "";
+    const listEl = $("tree-search-results");
+    if (listEl) {
+      if (!matches.length) {
+        listEl.innerHTML = `<p class="muted small">${esc(tr("tree_no_results"))}</p>`;
+      } else {
+        listEl.innerHTML = matches.map((n) => {
+          const isAlloc = alloc.has(n.id);
+          const badgeKind = n.asc ? "ascendancy" : n.kind;
+          const badgeTxt = n.asc ? n.asc : n.kind;
+          return `<div class="tree-node-row${isAlloc ? " is-alloc" : ""}">
+            <div class="tree-node-info" data-focus-nid="${n.id}">
+              <div class="tree-node-name"><span>${esc(n.name || `#${n.id}`)}</span><span class="kind-badge ${esc(badgeKind)}">${esc(badgeTxt)}</span></div>
+              ${n.stats.length ? `<div class="tree-node-desc">${esc(n.stats.slice(0, 2).join(" · "))}</div>` : ""}
+            </div>
+            <button type="button" class="tree-toggle-btn${isAlloc ? " on" : ""}" data-toggle-nid="${n.id}" title="${isAlloc ? "Remove" : "Add"}">${isAlloc ? "✓" : "+"}</button>
+          </div>`;
+        }).join("");
+        listEl.querySelectorAll("[data-focus-nid]").forEach((el) => {
+          el.onclick = () => focusTreeNode(el.dataset.focusNid);
+        });
+        listEl.querySelectorAll("[data-toggle-nid]").forEach((el) => {
+          el.onclick = () => togglePassiveNode(el.dataset.toggleNid, state.treeAutoPath);
+        });
+      }
+    }
+
+    const allocNodes = [];
+    let smallCount = 0;
+    let jewelCount = 0;
+    for (const id of alloc) {
+      const n = treeView.nodeMap.get(id);
+      if (!n) continue;
+      if (n.kind === "keystone" || n.kind === "notable" || n.asc) {
+        allocNodes.push(n);
+      } else if (n.kind === "jewel") {
+        jewelCount++;
+      } else if (n.kind === "normal") {
+        smallCount++;
+      }
+    }
+    const allocEl = $("tree-allocated-body");
+    if (allocEl) {
+      if (!alloc.size) {
+        allocEl.innerHTML = `<p class="muted small">${esc(tr("tree_none_alloc"))}</p>`;
+      } else {
+        const chips = [];
+        for (const n of allocNodes) {
+          const cls = n.kind === "keystone" ? "keystone" : n.asc ? "ascendancy" : "notable";
+          chips.push(`<span class="chip tree-chip ${cls}" data-focus-nid="${n.id}">${esc(n.name || `#${n.id}`)} <button type="button" data-rm-nid="${n.id}" title="Remove">×</button></span>`);
+        }
+        if (jewelCount) chips.push(`<span class="chip">Jewels: ${jewelCount}</span>`);
+        if (smallCount) chips.push(`<span class="chip">Small: ${smallCount}</span>`);
+        allocEl.innerHTML = `<div class="chip-list">${chips.join("")}</div>`;
+        allocEl.querySelectorAll("[data-focus-nid]").forEach((el) => {
+          el.onclick = (e) => {
+            if (e.target.closest("[data-rm-nid]")) return;
+            focusTreeNode(el.dataset.focusNid);
+          };
+        });
+        allocEl.querySelectorAll("[data-rm-nid]").forEach((el) => {
+          el.onclick = (e) => {
+            e.stopPropagation();
+            togglePassiveNode(el.dataset.rmNid, false);
+          };
+        });
+      }
+    }
+
+    const statsEl = $("tree-stats-body");
+    if (statsEl) {
+      const summaryStats = state.treeSummary?.stats_summary || [];
+      if (!summaryStats.length) {
+        statsEl.innerHTML = `<p class="muted small" style="margin-top:6px">—</p>`;
+      } else {
+        statsEl.innerHTML = `<ul class="tree-stat-list">${summaryStats.slice(0, 24).map((st) => `<li><span>${esc(st.text)}</span>${st.count > 1 ? `<b>×${st.count}</b>` : ""}</li>`).join("")}</ul>`;
+      }
+    }
+
+    const nearby = state.treeSummary?.nearby || state.analysis?.tree?.nearby || [];
+    treeView.nearbyIds = new Set(nearby.map((x) => Number(x.id)));
+    const nearEl = $("tree-nearby-body");
+    if (nearEl) {
+      if (!nearby.length) {
+        nearEl.innerHTML = `<p class="muted small">—</p>`;
+      } else {
+        nearEl.innerHTML = nearby.slice(0, 18).map((n) => `
+          <div class="tree-node-row">
+            <div class="tree-node-info" data-focus-nid="${n.id}">
+              <div class="tree-node-name"><span>${esc(n.name)}</span><span class="kind-badge notable">${n.dist}</span></div>
+              ${n.stats?.length ? `<div class="tree-node-desc">${esc(n.stats.slice(0, 2).join(" · "))}</div>` : ""}
+            </div>
+            <button type="button" class="tree-toggle-btn" data-add-near="${n.id}" title="Add with path">+</button>
+          </div>`).join("");
+        nearEl.querySelectorAll("[data-focus-nid]").forEach((el) => {
+          el.onclick = () => focusTreeNode(el.dataset.focusNid);
+        });
+        nearEl.querySelectorAll("[data-add-near]").forEach((el) => {
+          el.onclick = () => togglePassiveNode(el.dataset.addNear, true);
+        });
+      }
+    }
+  }
+
+  function renderPassives() {
+    updateTreeNavPill();
+    populateTreeClassSelects();
+    const alloc = getAllocatedSet();
+    let keyCnt = 0;
+    let notCnt = 0;
+    for (const id of alloc) {
+      const n = treeView.nodeMap.get(id);
+      if (!n) continue;
+      if (n.kind === "keystone") keyCnt++;
+      else if (n.kind === "notable") notCnt++;
+    }
+    const hud = $("tree-hud-stats");
+    if (hud) {
+      const src = state.analysis?.source || "manual";
+      const cls = state.analysis?.ascendancy || state.analysis?.class_name || "";
+      const pills = [
+        `<span class="tree-hud-pill"><b>${alloc.size}</b> ${esc(tr("tree_points"))}</span>`,
+        `<span class="tree-hud-pill">Keystones: <b>${keyCnt}</b></span>`,
+        `<span class="tree-hud-pill">Notables: <b>${notCnt}</b></span>`,
+      ];
+      if (cls) pills.push(`<span class="tree-hud-pill">${esc(cls)}</span>`);
+      pills.push(`<span class="tree-hud-pill">${esc(tr(`tree_src_${src}`))}</span>`);
+      hud.innerHTML = pills.join("");
+    }
+    renderTreeSidebar();
+    drawTreeCanvas();
+  }
+
+  function wireTreeControls() {
+    if (treeView.wired) return;
+    treeView.wired = true;
+    const canvas = $("tree-canvas");
+    if (canvas) {
+      canvas.addEventListener("mousedown", (e) => {
+        treeView.dragging = true;
+        treeView.moved = false;
+        treeView.startX = e.clientX;
+        treeView.startY = e.clientY;
+        canvas.classList.add("dragging");
+      });
+      window.addEventListener("mousemove", (e) => {
+        const rect = canvas.getBoundingClientRect();
+        if (treeView.dragging) {
+          const dx = e.clientX - treeView.startX;
+          const dy = e.clientY - treeView.startY;
+          if (Math.hypot(dx, dy) > 3) treeView.moved = true;
+          treeView.tx += dx;
+          treeView.ty += dy;
+          treeView.startX = e.clientX;
+          treeView.startY = e.clientY;
+          drawTreeCanvas();
+          return;
+        }
+        if (!$("view-passives")?.classList.contains("active")) return;
+        const px = e.clientX - rect.left;
+        const py = e.clientY - rect.top;
+        if (px < 0 || py < 0 || px > rect.width || py > rect.height) {
+          if (treeView.hoverId !== null) {
+            treeView.hoverId = null;
+            showTreeTooltip(null);
+            drawTreeCanvas();
+          }
+          return;
+        }
+        const hit = findHitNode(px, py);
+        const nextId = hit ? hit.id : null;
+        if (nextId !== treeView.hoverId) {
+          treeView.hoverId = nextId;
+          drawTreeCanvas();
+        }
+        showTreeTooltip(hit, px, py);
+      });
+      window.addEventListener("mouseup", () => {
+        if (treeView.dragging) {
+          treeView.dragging = false;
+          canvas.classList.remove("dragging");
+        }
+      });
+      canvas.addEventListener("mouseleave", () => {
+        treeView.hoverId = null;
+        showTreeTooltip(null);
+        drawTreeCanvas();
+      });
+      canvas.addEventListener("click", (e) => {
+        if (treeView.moved) return;
+        const rect = canvas.getBoundingClientRect();
+        const hit = findHitNode(e.clientX - rect.left, e.clientY - rect.top);
+        if (hit) togglePassiveNode(hit.id, state.treeAutoPath);
+      });
+      canvas.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        const rect = canvas.getBoundingClientRect();
+        const px = e.clientX - rect.left;
+        const py = e.clientY - rect.top;
+        const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+        const nextScale = Math.max(0.015, Math.min(2.0, treeView.scale * factor));
+        const ratio = nextScale / treeView.scale;
+        treeView.tx = px - (px - treeView.tx) * ratio;
+        treeView.ty = py - (py - treeView.ty) * ratio;
+        treeView.scale = nextScale;
+        drawTreeCanvas();
+      }, { passive: false });
+    }
+    const zoomAtCenter = (factor) => {
+      const c = $("tree-canvas");
+      if (!c) return;
+      const rect = c.getBoundingClientRect();
+      const px = rect.width / 2;
+      const py = rect.height / 2;
+      const nextScale = Math.max(0.015, Math.min(2.0, treeView.scale * factor));
+      const ratio = nextScale / treeView.scale;
+      treeView.tx = px - (px - treeView.tx) * ratio;
+      treeView.ty = py - (py - treeView.ty) * ratio;
+      treeView.scale = nextScale;
+      drawTreeCanvas();
+    };
+    if ($("btn-tree-zin")) $("btn-tree-zin").onclick = () => zoomAtCenter(1.3);
+    if ($("btn-tree-zout")) $("btn-tree-zout").onclick = () => zoomAtCenter(1 / 1.3);
+    if ($("btn-tree-fit")) $("btn-tree-fit").onclick = () => fitTreeView();
+    if ($("btn-tree-clear")) {
+      $("btn-tree-clear").onclick = () => {
+        if (!getAllocatedSet().size) return;
+        if (!window.confirm(tr("tree_confirm_clear"))) return;
+        setPassiveNodes([]);
+      };
+    }
+    if ($("tree-search")) {
+      $("tree-search").oninput = (e) => {
+        state.treeSearch = e.target.value || "";
+        renderTreeSidebar();
+        drawTreeCanvas();
+      };
+    }
+    document.querySelectorAll("#tree-filter-bar .tree-fbtn").forEach((b) => {
+      b.onclick = () => {
+        state.treeFilter = b.dataset.tfilter || "all";
+        document.querySelectorAll("#tree-filter-bar .tree-fbtn").forEach((x) => x.classList.toggle("active", x === b));
+        renderTreeSidebar();
+        drawTreeCanvas();
+      };
+    });
+    if ($("tree-autopath")) {
+      $("tree-autopath").checked = !!state.treeAutoPath;
+      $("tree-autopath").onchange = (e) => {
+        state.treeAutoPath = !!e.target.checked;
+      };
+    }
+    if ($("tree-class")) {
+      $("tree-class").onchange = () => {
+        const cls = $("tree-class").value || "";
+        setPassiveNodes(getAllocatedIds(), cls, "");
+      };
+    }
+    if ($("tree-ascendancy")) {
+      $("tree-ascendancy").onchange = () => {
+        const cls = $("tree-class")?.value || state.analysis?.class_name || "";
+        const asc = $("tree-ascendancy").value || "";
+        setPassiveNodes(getAllocatedIds(), cls, asc);
+      };
+    }
+    window.addEventListener("resize", () => {
+      if ($("view-passives")?.classList.contains("active")) {
+        resizeTreeCanvas();
+        drawTreeCanvas();
+      }
+    });
   }
 
   function renderAll() {
@@ -1206,6 +2155,7 @@
     renderProfiles();
     renderBadge();
     renderGoals();
+    updateTreeNavPill();
     renderOverview();
     renderManual();
     renderClientLog();
@@ -1214,6 +2164,9 @@
     renderTrade();
     renderCompare();
     renderLeagues();
+    if ($("view-passives")?.classList.contains("active")) {
+      renderPassives();
+    }
     if (state.settings) {
       $("budget-input").value = state.settings.budget_amount ?? 10;
       $("currency-select").value = state.settings.budget_currency || "exalted";
@@ -1244,6 +2197,8 @@
       state.compareAiRetryText = "";
       state.priceCheck = null;
       state.priceCheckLoading = !!data?.auto_price_check;
+      state.pcFloor = 0.8;
+      state.pcSelected = null;
       renderCompare();
     } else if (type === "price_check_done") {
       if (data?.compare_seq && state.compare?.compare_seq && data.compare_seq !== state.compare.compare_seq) {
@@ -1251,6 +2206,10 @@
       }
       state.priceCheckLoading = false;
       state.priceCheck = data || null;
+      state.pcFloor = Number(data?.floor || 0.8);
+      state.pcSelected = Array.isArray(data?.filter_options)
+        ? data.filter_options.filter((f) => f.enabled).map((f) => f.id)
+        : null;
       renderCompare();
     } else if (type === "profiles_update") {
       if (data?.profiles) state.profiles = data.profiles;
@@ -1548,8 +2507,11 @@
         state.priceCheck = null;
         state.priceCheckLoading = false;
         state.selectedSlot = null;
+        state.treeSummary = null;
+        treeView.fitted = false;
         $("pob-code").value = res.pob_code || (res.active_profile_id === "default" ? state.settings?.last_pob_code || "" : "");
         renderAll();
+        if ($("view-passives")?.classList.contains("active")) ensureTreeLoaded(true);
       } else {
         renderProfiles();
         toast(res.error, "err");
@@ -1571,8 +2533,11 @@
         state.priceCheck = null;
         state.priceCheckLoading = false;
         state.selectedSlot = null;
+        state.treeSummary = null;
+        treeView.fitted = false;
         $("pob-code").value = res.pob_code || (res.active_profile_id === "default" ? state.settings?.last_pob_code || "" : "");
         renderAll();
+        if ($("view-passives")?.classList.contains("active")) ensureTreeLoaded(true);
         toast(tr("saved"), "ok");
       } else {
         toast(res.error, "err");
@@ -1593,8 +2558,11 @@
         state.priceCheck = null;
         state.priceCheckLoading = false;
         state.selectedSlot = null;
+        state.treeSummary = null;
+        treeView.fitted = false;
         $("pob-code").value = res.pob_code || (res.active_profile_id === "default" ? state.settings?.last_pob_code || "" : "");
         renderAll();
+        if ($("view-passives")?.classList.contains("active")) ensureTreeLoaded(true);
       } else {
         toast(res.error, "err");
       }
@@ -1789,6 +2757,7 @@
       const res = await api().update_manual_meta({
         name: $("m-name").value,
         class_name: $("m-class").value,
+        ascendancy: $("m-ascendancy") ? $("m-ascendancy").value : "",
         level: Number($("m-level").value) || 1,
         stats,
       });
@@ -1875,6 +2844,8 @@
       if (res.ok) {
         state.analysis = res.analysis;
         if (res.profiles) state.profiles = res.profiles;
+        state.treeSummary = null;
+        treeView.fitted = false;
         renderAll();
         switchView("overview");
         toast(name, "ok");
@@ -1903,6 +2874,8 @@
       if (res.ok) {
         state.analysis = res.analysis;
         if (res.profiles) state.profiles = res.profiles;
+        state.treeSummary = null;
+        treeView.fitted = false;
         renderAll();
         switchView("overview");
         toast("PoB2 OK", "ok");
@@ -1959,6 +2932,8 @@
         state.compareAiRetryText = "";
         state.priceCheck = null;
         state.priceCheckLoading = false;
+        state.pcFloor = 0.8;
+        state.pcSelected = null;
         renderCompare();
       }
       else toast(res.error, "err");
@@ -2011,6 +2986,7 @@
 
   async function init() {
     wire();
+    wireTreeControls();
     const s = await api().get_init_state();
     state.settings = s.settings;
     state.leagues = s.leagues || [];

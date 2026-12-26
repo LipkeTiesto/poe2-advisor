@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 
 SEPARATOR = "--------"
@@ -89,6 +90,8 @@ def weapon_family(item_class: str) -> str:
 
 
 SLOT_CATEGORY = {
+    "Weapon 1": "weapon",
+    "Weapon 2": "armour.shield",
     "Helmet": "armour.helmet",
     "Body Armour": "armour.chest",
     "Gloves": "armour.gloves",
@@ -101,6 +104,8 @@ SLOT_CATEGORY = {
 
 GEAR_SLOTS = ["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots",
               "Amulet", "Ring 1", "Ring 2", "Belt"]
+WEAPON_SWAP_SLOTS = ["Weapon 1 Swap", "Weapon 2 Swap"]
+ALL_EQUIP_SLOTS = GEAR_SLOTS + WEAPON_SWAP_SLOTS
 
 _RANGE_RE = re.compile(r"\(\-?\d+(?:\.\d+)?\-\-?\d+(?:\.\d+)?\)")
 _BRACE_RE = re.compile(r"\{[^}]*\}")
@@ -123,6 +128,7 @@ class Item:
     tags: list = field(default_factory=list)
     description: list = field(default_factory=list)
     sockets: str = ""
+    runes: list = field(default_factory=list)
 
     @property
     def mods(self) -> list:
@@ -156,6 +162,20 @@ class Item:
         if self.corrupted:
             lines.append("  Corrupted")
         return "\n".join(lines)
+
+
+def socket_count(item: Item | None) -> int:
+    """Count rune sockets present in item.sockets."""
+    if not item or not item.sockets:
+        return 0
+    return len(re.findall(r"[SRGBWA]", str(item.sockets)))
+
+
+def empty_sockets(item: Item | None) -> int:
+    """Return number of empty rune sockets on an item."""
+    if not item:
+        return 0
+    return max(0, socket_count(item) - len(item.runes or []))
 
 
 def _clean_mod(line: str) -> str:
@@ -286,7 +306,10 @@ def parse_pob_item(raw: str) -> Item:
             if key in _PROP_KEYS:
                 it.properties[key] = val
                 continue
-            if key in ("Unique ID", "League", "Base Type Id", "Quality", "Sockets", "LevelReq",
+            if key == "Sockets":
+                it.sockets = val.strip()
+                continue
+            if key in ("Unique ID", "League", "Base Type Id", "Quality", "LevelReq",
                        "Prefix", "Suffix", "Crafted", "Rune", "Charm Slots", "Selected Variant",
                        "Variant", "Has Alt Variant", "Talisman Tier", "Catalyst", "CatalystQuality",
                        "Radius", "Limited to", "Requires Level"):
@@ -296,7 +319,11 @@ def parse_pob_item(raw: str) -> Item:
             continue
         if implicit_count is None:
             continue
-        mods.append(_clean_mod(line))
+        is_rune = "{rune}" in line.lower()
+        cleaned = _clean_mod(line)
+        mods.append(cleaned)
+        if is_rune and cleaned:
+            it.runes.append(cleaned)
     n = implicit_count or 0
     it.implicits = [m for m in mods[:n] if m]
     it.explicits = [m for m in mods[n:] if m]
@@ -501,6 +528,8 @@ def parse_game_item(text: str) -> Item | None:
                 continue
             if tag and tag.group(1) in ("implicit", "enchant", "rune"):
                 it.implicits.append(clean)
+                if tag.group(1) == "rune":
+                    it.runes.append(clean)
             else:
                 it.explicits.append(clean)
     if not it.item_class:
@@ -567,8 +596,16 @@ def _(d, m): _add(d, "mana", int(m[1]))
 def _(d, m): _add(d, "es", int(m[1]))
 
 
-@_p(r"^([+-]?\d+)% to Maximum (?:Fire|Cold|Lightning|Chaos|all Elemental) Resistances?$")
-def _(d, m): _add(d, "max_res", int(m[1]))
+@_p(r"^([+-]?\d+)% to Maximum (Fire|Cold|Lightning|Chaos|all Elemental) Resistances?$")
+def _(d, m):
+    val = int(m[1])
+    kind = m[2].lower()
+    _add(d, "max_res", val)
+    if kind == "all elemental":
+        for e in ("fire", "cold", "lightning"):
+            _add(d, f"max_{e}_res", val)
+    else:
+        _add(d, f"max_{kind}_res", val)
 
 
 @_p(r"^([+-]?\d+)% to (Fire|Cold|Lightning|Chaos) Resistance$")
@@ -737,7 +774,12 @@ def _parse_damage_range(val: str) -> float:
     return sum((int(a) + int(b)) / 2.0 for a, b in pairs)
 
 
-def extract_stats(item: Item | None, player_level: int = 0, attrs: dict | None = None) -> dict:
+def extract_stats(
+    item: Item | None,
+    player_level: int = 0,
+    attrs: dict | None = None,
+    exclude_runes: bool = False,
+) -> dict:
     d: dict = {}
     if not item:
         return d
@@ -750,8 +792,12 @@ def extract_stats(item: Item | None, player_level: int = 0, attrs: dict | None =
     scaled_pdps = 0.0
     scaled_edps = 0.0
     scaled_cdps = 0.0
+    skip_runes = Counter(item.runes) if (exclude_runes and item.runes) else None
 
     for mod in item.mods:
+        if skip_runes and skip_runes.get(mod, 0) > 0:
+            skip_runes[mod] -= 1
+            continue
         m_lvl = _PER_LEVEL_DMG_RE.match(mod)
         if m_lvl:
             avg = (int(m_lvl[1]) + int(m_lvl[2])) / 2.0

@@ -3,7 +3,9 @@ from __future__ import annotations
 
 # The web UI keeps the same names in app.js (I18N.uk.slots)
 SLOTS_UK = {
-    "Weapon 1": "Зброя 1", "Weapon 2": "Зброя 2", "Helmet": "Шолом", "Body Armour": "Обладунок", "Gloves": "Рукавиці",
+    "Weapon 1": "Зброя 1", "Weapon 2": "Зброя 2",
+    "Weapon 1 Swap": "Зброя 1 (Набір II)", "Weapon 2 Swap": "Зброя 2 (Набір II)",
+    "Helmet": "Шолом", "Body Armour": "Обладунок", "Gloves": "Рукавиці",
     "Boots": "Черевики", "Amulet": "Амулет", "Ring 1": "Перстень 1", "Ring 2": "Перстень 2", "Belt": "Пояс",
 }
 
@@ -17,6 +19,7 @@ _T = {
                          "Clipboard does not contain a PoE2 item."),
     "price_line": ("Ціна: {text}", "Price: {text}"),
     "verdict_up": ("Схоже на апгрейд", "Looks like an upgrade"),
+    "verdict_up_unmet": ("Апгрейд (вимоги не виконано)", "Upgrade (requirements not met)"),
     "verdict_side": ("Приблизно те саме", "Roughly the same"),
     "verdict_down": ("Гірше за поточний", "Worse than current"),
     "verdict_noslot": ("Цей тип предмета не порівнюється з шмотом", "This item type is not compared with gear"),
@@ -25,7 +28,7 @@ _T = {
     "verdict_check_unique": ("Унік з особливими механіками — перевір через AI", "Unique mechanics — verify with AI"),
     "verdict_mismatch": ("Інший тип зброї ({new_cls} ≠ {cur_cls})", "Different weapon class ({new_cls} ≠ {cur_cls})"),
     "verdict_unid": ("Неідентифікований предмет", "Unidentified item"),
-    "issue_res_uncapped": ("{res}: {value:g}% (до капу 75% бракує {missing:g}%)", "{res}: {value:g}% (missing {missing:g}% to 75% cap)"),
+    "issue_res_uncapped": ("{res}: {value:g}% (до капу {cap:g}% бракує {missing:g}%)", "{res}: {value:g}% (missing {missing:g}% to {cap:g}% cap)"),
     "issue_chaos_negative": ("Хаос-резист від'ємний ({value:g}%)", "Chaos resistance is negative ({value:g}%)"),
     "issue_low_pool": ("Мало Life+ES: {pool:g} (орієнтир для рівня ~{expected:g})", "Low Life+ES: {pool:g} (rough target ~{expected:g})"),
     "issue_spirit_free": ("{value:g} вільного Духу — можна ще одну ауру/баф", "{value:g} free Spirit — room for another aura/buff"),
@@ -33,6 +36,8 @@ _T = {
     "issue_low_accuracy": ("Низький шанс влучання: {value:g}%", "Low hit chance: {value:g}%"),
     "issue_attr_missing": ("Бракує атрибута {attr}: {have:g} з {need:g}", "Missing {attr}: {have:g} of {need:g}"),
     "issue_no_supports": ("{skill} без сапортів", "{skill} has no supports"),
+    "issue_few_supports": ("{skill}: лише {have} сапортів (ціль {target}+ через {orb})", "{skill}: only {have} supports (aim for {target}+ via {orb})"),
+    "issue_empty_sockets": ("Порожні сокети під руни ({count}): {slot}", "{slot}: {count} empty rune socket(s)"),
     "issue_empty_slot": ("Порожній слот: {slot}", "Empty slot: {slot}"),
     "issue_low_rarity": ("{slot} — лише {rarity} предмет", "{slot} is only a {rarity} item"),
 }

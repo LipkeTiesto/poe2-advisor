@@ -1,8 +1,8 @@
 # PoE2 Advisor Roadmap
 
-**Current release:** `v0.5.3` (2026-12-25)  
+**Current release:** `v0.6.0` (2026-12-26)  
 **Platform:** Windows 10/11 desktop companion (Python 3.12 + WebView2 / `pywebview`, Inno Setup installer)  
-**CI & Tests:** 57 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
+**CI & Tests:** 66 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
 
 > **How to maintain this file**
 > - Update `ROADMAP.md` in **every** feature PR or release commit.
@@ -13,37 +13,6 @@
 ---
 
 ## Upcoming Milestones
-
-### `v0.6.0` — PoE2 Accuracy: Smart Price Check, Economy & Build Mechanics
-
-Focus: accurate endgame valuation and deeper build/gear analysis for Path of Exile 2.
-
-- [ ] **Fix & expand `trade.py` Price Check filters**
-  - Add missing `"spirit"` stat mapping to `STAT_IDS` in `poe2advisor/trade.py` (currently referenced in `_PRICE_CHECK_STAT_ORDER` but silently skipped).
-  - Expand `price_check_item()` to filter via `trade_stats.json` and `equipment_filters`: Weapon DPS (`pdps` / `edps` / total DPS), `+Level of all ... Skills`, Cast/Attack Speed, Crit Chance / Crit Damage Bonus, `% Spell / Minion Damage`, Item Rarity, `Corrupted`, and Item Level.
-- [ ] **Interactive Price Check controls (Compare tab)**
-  - Add mod filter checkboxes and a floor threshold selector (`70%` / `80%` / `90%`) in `poe2advisor/web/` so users can re-run Price Check with custom criteria.
-- [ ] **Cached economy rates & price-fixer protection**
-  - Integrate a cached market feed (e.g., `poe2scout` / `poe.ninja` PoE2) for instant pricing of Currency, Uniques, Runes, Soul Cores, Omens, and Fragments without hammering the official Trade API.
-  - Use trimmed-median filtering (drop cheapest 1–2 outlier listings) and display listing age for Trade API estimates.
-- [ ] **Runes & empty socket checks**
-  - Use already-parsed `item.sockets` (`poe2advisor/items.py`) to warn on empty sockets on equipped gear (`poe2advisor/analysis.py`) and account for/separate socketed runes during gear comparison (`poe2advisor/compare.py`).
-- [ ] **Weapon Set I / II support**
-  - Stop skipping `Swap` weapon slots in `poe2advisor/pob.py` and extend manual/OAuth/compare flows to inspect both weapon sets.
-- [ ] **Dynamic defence thresholds & skill-link checks**
-  - Respect `+Max Res` instead of hardcoded `RES_CAP = 75` in `poe2advisor/analysis.py`.
-  - Improve endgame expected `Life + ES` pool scaling formula for high-level characters.
-  - Add `SpiritUnreserved` to manual character stats and check main-skill support socket count (2 vs 3–5 via Jeweller's Orbs).
-- [ ] **Archetype-aware Trade searches for weapons & offhands**
-  - Expand `SLOT_CATEGORY` (`poe2advisor/items.py`) and `_build_slot_search()` (`poe2advisor/trade.py`) beyond armour/accessories to cover Weapons, Shields, Foci, and Quivers tailored to build archetype.
-- [ ] **Fresh character delta in ongoing AI chat**
-  - In `poe2advisor/app_api.py:send_chat()`, prepend a compact diff summary when character level, stats, or equipped slots change mid-conversation so AI advice stays current.
-- [ ] **Unmet requirements vs. verdict**
-  - `compare()` can return `up` and `explain.py` can say "equip right now" while a note on the same item says the level/attribute requirement is not met. Unmet requirements should change the verdict or the advice.
-- [ ] **Upgrade GitHub Actions off Node.js 20**
-  - Bump `actions/checkout`, `actions/setup-python`, `actions/setup-node`, and `actions/upload-artifact` in `.github/workflows/ci.yml` and `.github/workflows/release.yml` to resolve the Node 20 deprecation warning.
-
----
 
 ### `v0.7.0` — In-Game Companion UX
 
@@ -70,10 +39,10 @@ Focus: long-term maintainability, user diagnostics, and trusted Windows distribu
 - [ ] **Structured rotating logging & diagnostics**
   - Add rotating file logging (`%APPDATA%\PoE2Advisor\logs\app.log`) replacing silent `except Exception: pass` blocks, plus an "Open logs folder" button in Settings.
 - [ ] **Codebase modularization & tooling**
-  - Split `poe2advisor/app_api.py` (~1.6k LOC) into cohesive service modules (profiles, AI/chat, trade, import, updater).
-  - Modularize `poe2advisor/web/app.js` (~1.9k LOC) into focused ES modules (`i18n`, `views/*`, `markdown`, `api`).
+  - Split `poe2advisor/app_api.py` (~1.9k LOC) into cohesive service modules (profiles, AI/chat, trade, import, updater).
+  - Modularize `poe2advisor/web/app.js` (~2.9k LOC) into focused ES modules (`i18n`, `views/*`, `markdown`, `api`, `tree_canvas`).
   - Extract bilingual item/currency/gem databases from `poe2advisor/explain.py` (~1k LOC) into JSON data files for faster PoE2 patch updates.
-  - Split `tests/test_core.py` (~2.3k LOC) by module, add `ruff` linting to `.github/workflows/ci.yml`, and expand Playwright E2E coverage.
+  - Split `tests/test_core.py` (~2.8k LOC) by module, add `ruff` linting to `.github/workflows/ci.yml`, and expand Playwright E2E coverage.
 - [ ] **Distribution & backup**
   - Open-source code signing (e.g., SignPath Foundation) to remove Windows SmartScreen warnings.
   - Publish to `winget` (`winget install LipkeTiesto.PoE2Advisor`).
@@ -82,6 +51,22 @@ Focus: long-term maintainability, user diagnostics, and trusted Windows distribu
 ---
 
 ## Completed Milestones
+
+### `v0.6.0` (2026-12-26)
+
+PoE2 accuracy, smart Price Check, cached economy rates, interactive Passive Skill Tree tab, and Node 24 CI actions.
+
+- [x] **Interactive Passive Skill Tree tab (`Passives` / `Пасивки`)** — Real PoB2 1.0 `tree.json` schema (`groups` 1-indexed + `orbitAnglesByOrbit` coordinates + `classesStart`), pan/zoom HTML5 canvas viewer, hover tooltips, live search & kind filters, manual node allocation/removal with optional BFS auto-pathing while GGG OAuth is unavailable, grouped allocated chips, aggregated `+`-sign-preserving stat summary, and full persistence into `ManualCharacter.nodes`, rule analysis, and AI prompts.
+- [x] **Fix & expand `trade.py` Price Check filters** — Added `"spirit": "explicit.stat_3981240776"`, Weapon DPS (`pdps` / `edps` / `dps`), local `Spirit`, `+Level of all ... Skills`, Cast/Attack Speed, Crit, `% Spell/Minion Damage`, Rarity, `ilvl`, and `Corrupted` filters.
+- [x] **Interactive Price Check controls (Compare tab)** — Added `70%` / `80%` / `90%` floor selector, mod filter chip checkboxes, and `Re-check` button wired to `Bridge.price_check_custom()`.
+- [x] **Cached economy rates & price-fixer protection** — Added `poe2advisor/economy.py` (`poe2scout` primary, `poe.ninja` fallback, 30-min memory + atomic disk cache) plus seller account deduplication, trimmed-median outlier dropping, and median listing age.
+- [x] **Runes & empty socket checks** — Parsed `Sockets:` and `{rune}` / `(rune)` / `runeMods` across clipboard, PoB2, and OAuth; warned on `empty_sockets` on equipped gear; separated socketed runes during gear comparison.
+- [x] **Weapon Set I / II support** — Kept `Swap` weapons in `poe2advisor/pob.py`, mapped `Weapon2`/`Offhand2` in `poe2advisor/oauth.py` (excluding swap from fallback sums), added `analysis.weapon_swap`, Set II compare fallback, and Overview **Set I / Set II** toggle.
+- [x] **Dynamic defence thresholds & skill-link checks** — Dynamic `+Max Res` caps, improved endgame `expected_pool(level)` scaling, `SpiritUnreserved` manual persistence, and main-skill `few_supports` warnings.
+- [x] **Archetype-aware Trade searches for weapons & offhands** — Expanded `SLOT_CATEGORY` and `_build_weapon_search()` covering Weapons (`pdps`/`edps`/`dps`/spell/minion), Shields, Foci, Sceptres, Wands, and Quivers.
+- [x] **Fresh character delta in ongoing AI chat** — Added `character_snapshot()` / `character_delta()` prepended to LLM turns when level/stats/gear change while keeping UI chat bubbles clean and rolling back on error/cancel.
+- [x] **Unmet requirements vs. verdict** — Changed `up` verdict to `up_unmet` (`Upgrade (req!)`) with explicit warning in `explain.py` when level or attribute requirements are not met.
+- [x] **Upgrade GitHub Actions off Node.js 20** — Bumped `actions/checkout@v5`, `actions/setup-python@v6`, `actions/setup-node@v6`, and `actions/upload-artifact@v6` in `ci.yml` and `release.yml`.
 
 ### `v0.5.3` (2026-12-25)
 

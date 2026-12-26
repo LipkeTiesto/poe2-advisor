@@ -1,10 +1,10 @@
-# PoE2 Advisor v0.5.3
+# PoE2 Advisor v0.6.0
 
-A Windows desktop companion (dark UI built on WebView2, English & Ukrainian) for **Path of Exile 2**. Press `Ctrl+C` on any item or gem in-game to see what it is, where to use it, and how it compares to your equipped gear without stealing focus — plus live market Price Check, PoE2 Trade search links, streaming AI build advice with upgrade goals, multi-character profiles, and one-click in-app updates.
+A Windows desktop companion (dark UI built on WebView2, English & Ukrainian) for **Path of Exile 2**. Press `Ctrl+C` on any item or gem in-game to see what it is, where to use it, and how it compares to your equipped gear without stealing focus — plus live market Price Check, cached economy rates, interactive Passive Skill Tree with manual node editing, PoE2 Trade search links, streaming AI build advice with upgrade goals, multi-character profiles, and one-click in-app updates.
 
 ## Getting Started
 
-1. Download **`PoE2Advisor-Setup-v0.5.3.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
+1. Download **`PoE2Advisor-Setup-v0.6.0.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
 2. Run it (**Next → Install → Finish**) — per-user install (`%LOCALAPPDATA%\Programs\PoE2Advisor`) with no Python or administrator rights required. The wizard supports English and Ukrainian, creates Start Menu and optional Desktop shortcuts, and supports clean in-place upgrades and standard Windows uninstall.
 
 Settings, encrypted API keys, and character profiles are stored locally in `%APPDATA%\PoE2Advisor\`.
@@ -17,18 +17,20 @@ See the **[Full Installation & Setup Guide](docs/INSTALL.md)** for Windows Smart
 | --- | --- |
 | ![PoE2 Advisor Overview](docs/screenshots/overview.png) | ![PoE2 Advisor Compare and Price Check](docs/screenshots/compare.png) |
 
-## What's New in v0.5
+## What's New in v0.6
 
-- **Universal `Ctrl+C` Item & Gem Explainer:** press `Ctrl+C` on **any** PoE2 item — Skill, Support, and Uncut Gems, Currency, Runes/Soul Cores/Augments, Omens, Jewels, Waystones (with map hazard warnings), Atlas Tablets, Trial keys/relics, Boss Fragments, Flasks/Charms, and Gear — to instantly see **"What it is"** and **"Where to use it now"** in both the in-game overlay toast and the **Compare** tab (Ukrainian & English).
-- **Smarter Gear & Weapon Comparison:** flags Uniques with special or unmodelled mechanics (`Grants Skill`, e.g., *Agnar*) as `⚠ Unique mechanics — verify with AI` instead of false "Upgrade" verdicts; adds level- and attribute-scaled weapon DPS, archetype-aware stat weights (`attack`, `spell`, `minion`, `hybrid`), weapon-class mismatch warnings, unidentified item handling, attribute/level requirement checks, Boots Movement Speed drop protection, and PoE2 1.0 item classes (`Tower Shields`, `Crest Shields`, `Targes`, `Traps`).
-- **Built-In In-App Updater:** check for updates manually under **Settings → Updates** (or click the green titlebar badge when a newer version is available), read release notes, and click **Update now** to download the installer with a live progress bar, automatically verify its SHA-256 hash against `SHA256SUMS.txt`, and launch the setup wizard directly from inside the app.
+- **Interactive Passive Skill Tree Tab (`Passives`):** pan/zoom canvas viewer showing allocated nodes, Keystones, Ascendancy, Notables, and nearby reachable notables. Add or toggle nodes manually (with optional **Auto-path on click** via BFS shortest path) while GGG OAuth is unavailable, search by name or stat, inspect aggregated tree stat bonuses, and persist everything per profile into rule checks and AI prompts.
+- **Smart Price Check & Interactive Controls:** added missing `Spirit` stat mapping and expanded filters for Weapon DPS (`pdps`/`edps`/`dps`), `+Level of all ... Skills`, Cast/Attack Speed, Crit, `% Spell/Minion Damage`, Rarity, `ilvl`, and `Corrupted`. Pick a **70% / 80% / 90%** stat floor and toggle mod filter chips directly in the Compare tab to re-check prices on demand.
+- **Cached Economy Rates & Price-Fixer Protection:** instant cached pricing via `poe2scout` (with `poe.ninja` fallback) for Currency, Uniques, Runes, Soul Cores, Omens, and Fragments, plus seller deduplication, trimmed-median outlier dropping, and median listing age for Trade API queries.
+- **Runes, Empty Sockets & Weapon Set I/II:** warns on empty sockets on equipped gear, separates socketed runes during gear comparison, stops skipping `Swap` weapons in PoB2/OAuth builds, and adds a **Set I / Set II** toggle in Overview.
+- **Dynamic Defences, Archetype Trade & AI Freshness:** respects `+Max Res` instead of hardcoded `75%`, scales endgame expected `Life + ES`, adds `SpiritUnreserved` to manual stats, checks main-skill support socket counts, builds archetype-aware Weapon/Offhand Trade searches, flags unmet level/attribute requirements as `Upgrade (req!)`, and prepends a compact character delta to ongoing AI chat turns when stats/gear change.
 
 ## Key Features
 
 - **In-game `Ctrl+C` overlay (no focus steal):** runs on top of PoE2 in **Windowed Fullscreen** mode for instant explanations, equipped-slot comparisons with stat diffs, live **Price check**, and **Ask AI**.
-- **Market Price Check & PoE2 Trade:** price-check Uniques, Rares (80% key-stat floor), Jewels, and Gems straight from `Ctrl+C` (with optional **Auto price-check on Ctrl+C** in **Settings**), plus automated PoE2 Trade search recommendations for your weakest gear slots within your league and budget.
-- **Streaming AI Build Advice & Upgrade Goals:** real-time token streaming (Gemini, OpenAI, Anthropic, or local Ollama), persistent per-character chat with **Clear chat**, automatic retry with backoff on transient API errors (**↻ Retry** / **Edit in input**), and a prioritized `P1/P2/P3` **Goals** checklist with quick **Trade** links.
-- **Multi-Character Profiles & `Client.txt` Level Tracking:** create, switch, and delete isolated character profiles with separate gear, stats, goals, and chat history, plus automatic level-up detection from PoE2's `Client.txt` (Steam or Standalone, ignoring party members).
+- **Market Price Check & PoE2 Trade:** price-check Uniques, Currency, Runes, Rares (interactive 70/80/90% floor & filter chips), Jewels, and Gems straight from `Ctrl+C` (with optional **Auto price-check on Ctrl+C** in **Settings**), plus archetype-aware PoE2 Trade search recommendations for your weakest gear slots within your league and budget.
+- **Streaming AI Build Advice & Upgrade Goals:** real-time token streaming (Gemini, OpenAI, Anthropic, or local Ollama), persistent per-character chat with live character delta updates and **Clear chat**, automatic retry with backoff on transient API errors (**↻ Retry** / **Edit in input**), and a prioritized `P1/P2/P3` **Goals** checklist with quick **Trade** links.
+- **Multi-Character Profiles & `Client.txt` Level Tracking:** create, switch, and delete isolated character profiles with separate gear, stats, passive nodes, goals, and chat history, plus automatic level-up detection from PoE2's `Client.txt` (Steam or Standalone, ignoring party members).
 - **Bilingual Interface:** instant switching between **Українська** and **English** in **Settings**.
 
 ## 3 Ways to Import a Character
@@ -36,7 +38,7 @@ See the **[Full Installation & Setup Guide](docs/INSTALL.md)** for Windows Smart
 ### 1. Straight from the Game — No PoB2 (`Ctrl+C` + Screenshot)
 1. Open **Import** → **In-game (Ctrl+C + Screenshot)**.
 2. Enable **Auto-collect gear via Ctrl+C**, switch to PoE2, and press `Ctrl+C` on each equipped item (works for gems too). Turn auto-collect off once done so future `Ctrl+C` presses compare/explain drops instead of replacing your gear.
-3. Take a screenshot of your Character (`C`) or Skills (`G`) panel with `Win+Shift+S` and press `Ctrl+V` on the **Import** tab (or click **Paste screenshot from clipboard**). AI fills in Life, ES, Mana, Spirit, DPS, resistances, attributes, and skills — or edit the 14 Core Stats manually.
+3. Take a screenshot of your Character (`C`) or Skills (`G`) panel with `Win+Shift+S` and press `Ctrl+V` on the **Import** tab (or click **Paste screenshot from clipboard**). AI fills in Life, ES, Mana, Spirit, DPS, resistances, attributes, and skills — or edit the 15 Core Stats manually and pick passive nodes on the **Passives** tab.
 4. *(Optional)* Bind your character name under **Auto level-up from Client.txt** to track level-ups automatically.
 
 ### 2. Path of Exile (OAuth 2.1)
@@ -80,7 +82,7 @@ Run tests and smoke test:
 
 - Releases publish **`PoE2Advisor-Setup-vX.Y.Z.exe`** and **`SHA256SUMS.txt`**, built automatically from source by GitHub Actions. Verify locally in PowerShell (the in-app updater also verifies SHA-256 automatically):
   ```powershell
-  Get-FileHash PoE2Advisor-Setup-v0.5.3.exe -Algorithm SHA256
+  Get-FileHash PoE2Advisor-Setup-v0.6.0.exe -Algorithm SHA256
   ```
 - Because the installer is currently unsigned, Windows SmartScreen may show a warning on first launch (**More info → Run anyway**). You can also build it from source with `.\build_installer.ps1`.
 - API keys and OAuth tokens are encrypted locally via Windows DPAPI in `%APPDATA%\PoE2Advisor\config.json` and are only sent directly to your configured AI provider or Path of Exile API endpoints.

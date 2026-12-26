@@ -172,7 +172,7 @@ def parse(xml_text: str) -> Build:
             container = next((s for s in sets if s.get("id") == active), sets[0])
         for slot in container.findall("Slot"):
             name, iid = slot.get("name", ""), slot.get("itemId", "0")
-            if iid in ("0", None) or "Swap" in name or "Abyssal" in name:
+            if iid in ("0", None) or "Abyssal" in name:
                 continue
             item = by_id.get(iid)
             if item:

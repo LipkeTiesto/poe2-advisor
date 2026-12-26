@@ -1,8 +1,8 @@
 # PoE2 Advisor Roadmap
 
-**Current release:** `v0.7.0` (2026-12-26)  
+**Current release:** `v0.7.1` (2026-12-27)  
 **Platform:** Windows 10/11 desktop companion (Python 3.12 + WebView2 / `pywebview`, Inno Setup installer)  
-**CI & Tests:** 82 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
+**CI & Tests:** 83 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
 
 > **How to maintain this file**
 > - Update `ROADMAP.md` in **every** feature PR or release commit.
@@ -22,8 +22,6 @@ Focus: smoother workflows during long play sessions (strictly GGG ToS read-only)
   - Minimize-to-tray, optional start-with-Windows toggle, and quick tray toggles (`Watch Ctrl+C`, `Auto Price Check`, `Overlay`, `Exit`).
 - [ ] **Local global hotkeys (ToS-compliant)**
   - Configurable local window/overlay shortcuts (no game automation or macros): toggle main window, pause/resume overlay, dismiss active toast with `Esc`.
-- [ ] **`Ctrl+C` Loot History**
-  - Keep the last 20–30 copied items on the Compare tab so drops can be reviewed or price-checked after finishing a map.
 - [ ] **Overlay customization**
   - Configure toast duration, placement (cursor-anchored vs fixed screen corner), font scale, and opacity.
 - [ ] **Complete GGG OAuth 2.1 integration**
@@ -51,6 +49,13 @@ Focus: long-term maintainability, user diagnostics, and trusted Windows distribu
 ---
 
 ## Completed Milestones
+
+### `v0.7.1` (2026-12-27)
+
+`Ctrl+C` loot history and Overview alignment. First release that installed `v0.7.0` apps receive without the setup wizard.
+
+- [x] **`Ctrl+C` Loot History** — The Compare tab lists the last 30 copied items of the session with a live verdict against current gear and the last known price; a click opens the item again. A price that arrives after the next `Ctrl+C` is kept on its own item.
+- [x] **Aligned Overview cards** — Resistances and Stats end on the same line.
 
 ### `v0.7.0` (2026-12-26)
 

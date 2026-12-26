@@ -8,6 +8,7 @@ import os
 import threading
 import time
 import webbrowser
+from collections import deque
 from dataclasses import asdict
 
 from pathlib import Path
@@ -59,6 +60,9 @@ class Bridge:
         self._trade_rows: list[trade.TradeSearch] = []
         self._last_compare: Comparison | None = None
         self._compare_seq: int = 0
+        # ponytail: last Ctrl+C items of this session only, save them to disk if someone misses them
+        self._history: deque[dict] = deque(maxlen=30)  # newest first: {"id", "item", "price"}
+        self._history_id: int = 0
         self._last_price_check: dict | None = None
         self._update_info: dict | None = None
         self._capture_mode: bool = False
@@ -716,6 +720,12 @@ class Bridge:
                     selected_filters=selected_filters,
                     use_economy=use_economy,
                 )
+            if not res.get("error"):
+                with self._lock:
+                    for h in self._history:
+                        if h["item"] is item:
+                            h["price"] = str(res.get("price_text") or "")
+                self._emit("compare_history", self._serialize_history())
             with self._lock:
                 if target_seq != self._compare_seq:
                     return
@@ -732,6 +742,47 @@ class Bridge:
                 self._toast.update_price(target_seq, price_line, color)
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _compare_item(self, it) -> dict:
+        """Make the item the current comparison and return it for the UI."""
+        c = compare(it, self._analysis, lang=self._s.language)
+        with self._lock:
+            self._compare_seq += 1
+            seq = self._compare_seq
+            self._last_compare = c
+            self._last_price_check = None
+        sc = self._serialize_comparison(c)
+        sc["compare_seq"] = seq
+        sc["history"] = self._serialize_history()
+        return sc
+
+    def _remember_item(self, it) -> None:
+        """Put a copied item on top of the history; the same item copied again moves up."""
+        with self._lock:
+            same = next((h for h in self._history if h["item"] == it), None)
+            if same:
+                self._history.remove(same)
+            self._history_id += 1
+            self._history.appendleft({"id": self._history_id, "item": it, "price": same["price"] if same else ""})
+
+    def _serialize_history(self) -> list[dict]:
+        with self._lock:
+            entries = [dict(h) for h in self._history]
+            shown = self._last_compare.new if self._last_compare else None
+        out = []
+        for h in entries:
+            it = h["item"]
+            # compared again, not stored: the verdict must follow the gear worn now
+            sc = self._serialize_comparison(compare(it, self._analysis, lang=self._s.language))
+            out.append({
+                "id": h["id"],
+                "name": it.name or it.base,
+                "rarity": it.rarity,
+                "price": h["price"],
+                "active": it is shown,
+                **{k: sc[k] for k in ("slot", "verdict", "verdict_text", "category")},
+            })
+        return out
 
     def _on_clipboard_change(self, text: str) -> None:
         if not text:
@@ -759,14 +810,9 @@ class Bridge:
         it = parse_game_item(text)
         if not it:
             return
-        c = compare(it, self._analysis, lang=self._s.language)
-        with self._lock:
-            self._compare_seq += 1
-            seq = self._compare_seq
-            self._last_compare = c
-            self._last_price_check = None
-        sc = self._serialize_comparison(c)
-        sc["compare_seq"] = seq
+        self._remember_item(it)
+        sc = self._compare_item(it)
+        seq = sc["compare_seq"]
         sc["auto_price_check"] = bool(self._s.auto_price_check)
         self._emit("clipboard_compare", sc)
         if self._toast and self._s.show_popup:
@@ -774,7 +820,7 @@ class Bridge:
                     for r in sc["diff"]]
             self._toast.show_comparison(
                 it.title,
-                i18n.slot(c.slot),
+                i18n.slot(sc["slot"]),
                 sc["verdict_text"],
                 sc["verdict_color"],
                 rows,
@@ -2162,15 +2208,15 @@ class Bridge:
         it = parse_game_item(text or "")
         if not it:
             return {"ok": False, "error": i18n.t("compare_not_item")}
-        c = compare(it, self._analysis, lang=self._s.language)
+        self._remember_item(it)
+        return {"ok": True, "comparison": self._compare_item(it)}
+
+    def open_history_item(self, item_id: int) -> dict:
         with self._lock:
-            self._compare_seq += 1
-            seq = self._compare_seq
-            self._last_compare = c
-            self._last_price_check = None
-        sc = self._serialize_comparison(c)
-        sc["compare_seq"] = seq
-        return {"ok": True, "comparison": sc}
+            it = next((h["item"] for h in self._history if h["id"] == item_id), None)
+        if it is None:
+            return {"ok": False, "error": i18n.t("compare_not_item")}
+        return {"ok": True, "comparison": self._compare_item(it)}
 
     def equip_last_compare(self) -> dict:
         c = self._last_compare
@@ -2187,14 +2233,7 @@ class Bridge:
             assigned_slot, _ = res
             self._save_manual()
             a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
-        updated_cmp = compare(c.new, self._analysis, lang=self._s.language)
-        with self._lock:
-            self._compare_seq += 1
-            seq = self._compare_seq
-            self._last_compare = updated_cmp
-            self._last_price_check = None
-        sc = self._serialize_comparison(updated_cmp)
-        sc["compare_seq"] = seq
+        sc = self._compare_item(c.new)
         return {
             "ok": True,
             "slot": assigned_slot,

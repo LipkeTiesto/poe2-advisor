@@ -93,6 +93,7 @@
       cmp_what: "Для чого це",
       cmp_where: "Куди використати зараз",
       cmp_notes: "Важливо",
+      cmp_history: "Останні предмети",
       s_language: "Мова інтерфейсу",
       s_provider: "AI-провайдер",
       s_key: "API-ключ",
@@ -330,6 +331,7 @@
       cmp_what: "What it's for",
       cmp_where: "Where to use now",
       cmp_notes: "Notes",
+      cmp_history: "Recent items",
       s_language: "Interface language",
       s_provider: "AI provider",
       s_key: "API key",
@@ -971,7 +973,7 @@
               </div>`).join("")}</div>
           </section>` : ""}
 
-          <div class="grid-2">
+          <div class="grid-2 even">
             ${resCard(a, tr("res_short"))}
             <section class="card">${sectionHead(tr("stats_title"))}
               ${stats.map(([l, v]) => `<div class="stat-row"><span>${icon(l)}${l}</span><b>${esc(fmtNum(v))}</b></div>`).join("")}
@@ -1331,7 +1333,42 @@
     return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
   }
 
+  function showComparison(c) {
+    state.compare = c;
+    state.compareAi = "";
+    state.compareAiThinking = false;
+    state.compareAiStreaming = "";
+    state.compareAiRetryText = "";
+    state.priceCheck = null;
+    state.priceCheckLoading = !!c?.auto_price_check;
+    state.pcFloor = 0.8;
+    state.pcSelected = null;
+    if (c?.history) state.compareHistory = c.history;
+    renderCompare();
+  }
+
+  function renderCompareHistory() {
+    const el = $("compare-history");
+    const items = state.compareHistory || [];
+    el.innerHTML = items.length ? `<section class="card">${sectionHead(tr("cmp_history"), `<span class="note">${items.length}</span>`)}
+      <div class="history-list">${items.map((h) => `
+        <button type="button" class="history-row${h.active ? " active" : ""}" data-history-id="${Number(h.id)}">
+          <span class="history-icon">${icon(h.slot || h.category)}</span>
+          <span class="history-name"><b class="rarity-${esc(h.rarity || "Normal")}">${esc(h.name)}</b>
+            <small class="vt-${esc(h.verdict)}">${esc(h.verdict === "noslot" ? h.verdict_text : tr(`vt_${h.verdict}`))}</small></span>
+          ${h.price ? `<span class="history-price">${esc(h.price)}</span>` : ""}
+        </button>`).join("")}</div></section>` : "";
+    el.querySelectorAll("[data-history-id]").forEach((b) => {
+      b.onclick = async () => {
+        const res = await api().open_history_item(Number(b.dataset.historyId));
+        if (res.ok) showComparison(res.comparison);
+        else toast(res.error, "err");
+      };
+    });
+  }
+
   function renderCompare() {
+    renderCompareHistory();
     const c = state.compare;
     const a = state.analysis;
     const worn = !!c?.current?.text && c.current.text === c.new?.text;
@@ -3717,16 +3754,10 @@
       renderOverview();
       toast(`✓ ${slotLabel(data.slot)}: ${data.title}`, "ok");
     } else if (type === "clipboard_compare") {
-      state.compare = data;
-      state.compareAi = "";
-      state.compareAiThinking = false;
-      state.compareAiStreaming = "";
-      state.compareAiRetryText = "";
-      state.priceCheck = null;
-      state.priceCheckLoading = !!data?.auto_price_check;
-      state.pcFloor = 0.8;
-      state.pcSelected = null;
-      renderCompare();
+      showComparison(data);
+    } else if (type === "compare_history") {
+      state.compareHistory = data || [];
+      renderCompareHistory();
     } else if (type === "price_check_done") {
       if (data?.compare_seq && state.compare?.compare_seq && data.compare_seq !== state.compare.compare_seq) {
         return;
@@ -4521,18 +4552,7 @@
     // Compare
     $("btn-cmp-clip").onclick = async () => {
       const res = await api().compare_clipboard();
-      if (res.ok) {
-        state.compare = res.comparison;
-        state.compareAi = "";
-        state.compareAiThinking = false;
-        state.compareAiStreaming = "";
-        state.compareAiRetryText = "";
-        state.priceCheck = null;
-        state.priceCheckLoading = false;
-        state.pcFloor = 0.8;
-        state.pcSelected = null;
-        renderCompare();
-      }
+      if (res.ok) showComparison(res.comparison);
       else toast(res.error, "err");
     };
     $("btn-cmp-equip").onclick = async () => {
@@ -4541,7 +4561,10 @@
         state.manual = res.manual;
         state.analysis = res.analysis;
         if (res.profiles) state.profiles = res.profiles;
-        if (res.comparison) state.compare = res.comparison;
+        if (res.comparison) {
+          state.compare = res.comparison;
+          state.compareHistory = res.comparison.history || [];
+        }
         state.priceCheck = null;
         state.priceCheckLoading = false;
         renderAll();

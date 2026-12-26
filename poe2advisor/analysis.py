@@ -74,6 +74,7 @@ class Analysis:
     res_caps: dict = field(default_factory=lambda: {"fire_res": 75.0, "cold_res": 75.0, "lightning_res": 75.0, "chaos_res": 75.0})
     weapon_swap: list = field(default_factory=list)
     tree_stats: list = field(default_factory=list)
+    asc_available: list = field(default_factory=list)
 
 
 _MINION_KEYWORDS = (
@@ -277,19 +278,17 @@ def _res_caps(build: Build) -> dict[str, float]:
 def analyze(build: Build) -> Analysis:
     issues: list[Issue] = []
 
-    tinfo, nearby, tree_stats = None, [], []
+    tinfo, nearby, tree_stats, asc_available = None, [], [], []
     keystones: set[str] = set()
+    t = None
     if build.nodes:
         t = tree_mod.load(build.tree_version)
-        if t:
-            nv = getattr(build, "node_variants", None) or {}
+    elif build.class_name or build.ascendancy:
+        t = tree_mod.load(build.tree_version, allow_network=False)
+    if t:
+        nv = getattr(build, "node_variants", None) or {}
+        if build.nodes:
             tinfo = t.describe(
-                build.nodes,
-                class_name=build.class_name,
-                ascendancy=build.ascendancy,
-                node_variants=nv,
-            )
-            nearby = t.nearby_unallocated(
                 build.nodes,
                 class_name=build.class_name,
                 ascendancy=build.ascendancy,
@@ -302,6 +301,18 @@ def analyze(build: Build) -> Analysis:
                 node_variants=nv,
             )
             keystones = {n.name for n in tinfo["keystone"]}
+        nearby = t.nearby_unallocated(
+            build.nodes,
+            class_name=build.class_name,
+            ascendancy=build.ascendancy,
+            node_variants=nv,
+        )
+        asc_available = t.available_ascendancy_nodes(
+            build.nodes,
+            ascendancy=build.ascendancy,
+            class_name=build.class_name,
+            node_variants=nv,
+        )
 
     life, es = build.stat("Life"), build.stat("EnergyShield")
     has_ci = ("Chaos Inoculation" in keystones) or (life == 1 and es >= 50)

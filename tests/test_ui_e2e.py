@@ -122,12 +122,12 @@ class TestWebUIE2E(unittest.TestCase):
                             page.evaluate(f"window.onAppEvent && window.onAppEvent({payload});")
 
                         # 1. Version badge + update pill opens Settings update box + check/progress UI
-                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.6.3")
+                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.6.4")
                         self.assertTrue(page.locator("#btn-update-pill").is_hidden())
                         emit("update_available", {
                             "available": True,
                             "latest": "v0.7.0",
-                            "current": "0.6.3",
+                            "current": "0.6.4",
                             "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.7.0",
                             "notes": "Updater release notes",
                             "is_installer": True,
@@ -144,7 +144,7 @@ class TestWebUIE2E(unittest.TestCase):
                             "update_info": {
                                 "available": True,
                                 "latest": "v0.7.1",
-                                "current": "0.6.3",
+                                "current": "0.6.4",
                                 "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.7.1",
                                 "is_installer": True,
                             },
@@ -442,12 +442,12 @@ class TestWebUIE2E(unittest.TestCase):
                         emit("ai_cancelled", {"full_chat": []})
                         self.assertTrue(page.locator("#btn-ai-stop").is_hidden())
 
-                        # 9. Passive Skill Tree tab: auto class/ascendancy sync, hidden Paragon, 3-option canvas variant popover & AI pill
+                        # 9. Passive Skill Tree tab: auto class/ascendancy sync, hidden Paragon, 3-option canvas variant popover & AI route
                         synth_tree = tree_mod.Tree({
                             "constants": {"orbitRadii": [0, 80], "orbitAnglesByOrbit": [[0.0], [0.0, 1.57079632679]]},
                             "classes": [{"name": "Warrior", "ascendancies": [{"name": "Titan", "background": {"x": -1000.0, "y": 1000.0}}]}],
                             "groups": [
-                                {"x": 0.0, "y": 0.0, "nodes": ["1", "2", "3", "99", "20686"]},
+                                {"x": 1600.0, "y": 0.0, "nodes": ["1", "2", "3", "99", "20686"]},
                                 {"x": -1000.0, "y": 1000.0, "nodes": ["50", "51"]},
                             ],
                             "nodes": {
@@ -529,17 +529,43 @@ class TestWebUIE2E(unittest.TestCase):
                             page.wait_for_function("document.querySelector('#tree-allocated-body').textContent.includes('Choice Beta')")
                             self.assertIn("+30 to Life", page.locator("#tree-stats-body").inner_text())
 
-                            # Allocate Giant's Blood via search -> auto-path adds Warrior Brute Strength (2) -> total 3
-                            page.fill("#tree-search", "Giant")
-                            page.wait_for_function("document.querySelectorAll('#tree-search-results .tree-node-row').length === 1")
-                            page.locator("#tree-search-results .tree-toggle-btn").first.click()
-                            page.wait_for_function("document.querySelector('#nav-tree-pill').textContent.includes('(3)')")
+                            # Unallocate node 51 via popover button
+                            page.mouse.click(cbox["x"] + cbox["width"] / 2.0, cbox["y"] + cbox["height"] / 2.0 - 80.0 * c_scale)
+                            page.wait_for_selector("#btn-vp-unalloc")
+                            page.click("#btn-vp-unalloc")
+                            page.wait_for_selector("#nav-tree-pill", state="hidden")
+
+                            # AI Passive Route Visualization: emit ai_done -> mini-map -> Locate -> Allocate (+2)
+                            ai_plan = synth_tree.plan_recommendations(
+                                [{"name": "Giant's Blood", "priority": 1, "reason": "Core keystone"}],
+                                [],
+                                class_name="Warrior",
+                                ascendancy="Titan",
+                            )
+                            br._ai_passive_specs = [{"name": "Giant's Blood", "priority": 1, "reason": "Core keystone"}]
+                            emit("ai_done", {
+                                "markdown": "## 3. Passive tree\nTake Giant's Blood.",
+                                "full_chat": [{"role": "assistant", "content": "## 3. Passive tree\nTake Giant's Blood."}],
+                                "ai_passives": ai_plan,
+                            })
+                            page.wait_for_selector("#view-ai.active #ai-passive-plan:not([hidden])")
+                            page.wait_for_selector("#ai-route-canvas")
+                            plan_txt = page.locator("#ai-passive-plan").inner_text()
+                            self.assertIn("Warrior Brute Strength", plan_txt)
+                            self.assertIn("Giant's Blood", plan_txt)
+
+                            # Locate opens Passives tab with sidebar AI route card -> 1-click Allocate takes both nodes
+                            page.locator("#ai-passive-plan [data-route-locate='3']").click()
+                            page.wait_for_selector("#view-passives.active #tree-ai-route-card:not([hidden])")
+                            page.locator("#tree-ai-route-card [data-route-alloc='3']").click()
+                            page.wait_for_function("document.querySelector('#nav-tree-pill').textContent.includes('(2)')")
                             self.assertIn("Giant's Blood", page.locator("#tree-allocated-body").inner_text())
                             self.assertIn("+10 to Strength", page.locator("#tree-stats-body").inner_text())
+
                             # Verify AI Advice tab shows active passive context indicator
                             page.click(".nav-item[data-view='ai']")
                             page.wait_for_selector("#view-ai.active #ai-ctx-pill:not([hidden])")
-                            self.assertIn("3", page.locator("#ai-ctx-pill").inner_text())
+                            self.assertIn("2", page.locator("#ai-ctx-pill").inner_text())
 
                         # 10. Layout at 960x640 has zero horizontal overflow across all tabs including passives
                         emit("leagues", {"leagues": ["Conquerors of Wraeclast"], "selected": "Conquerors of Wraeclast"})

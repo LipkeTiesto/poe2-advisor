@@ -246,11 +246,11 @@ def update_profile_meta(
 
 def load_chat(path: Path) -> dict:
     if not path.exists():
-        return {"history": [], "started_direct": False, "first_direct_q": "", "char_snap": None}
+        return {"history": [], "started_direct": False, "first_direct_q": "", "char_snap": None, "ai_passives": []}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
-            return {"history": [], "started_direct": False, "first_direct_q": "", "char_snap": None}
+            return {"history": [], "started_direct": False, "first_direct_q": "", "char_snap": None, "ai_passives": []}
         hist = data.get("history") or []
         clean_hist = []
         for m in hist:
@@ -260,14 +260,17 @@ def load_chat(path: Path) -> dict:
                     entry["display"] = m["display"]
                 clean_hist.append(entry)
         char_snap = data.get("char_snap") if isinstance(data.get("char_snap"), dict) else None
+        raw_passives = data.get("ai_passives")
+        clean_passives = [dict(x) for x in raw_passives if isinstance(x, dict)] if isinstance(raw_passives, list) else []
         return {
             "history": clean_hist[-MAX_CHAT_MESSAGES:],
             "started_direct": bool(data.get("started_direct")),
             "first_direct_q": str(data.get("first_direct_q") or ""),
             "char_snap": char_snap,
+            "ai_passives": clean_passives,
         }
     except Exception:
-        return {"history": [], "started_direct": False, "first_direct_q": "", "char_snap": None}
+        return {"history": [], "started_direct": False, "first_direct_q": "", "char_snap": None, "ai_passives": []}
 
 
 def save_chat(
@@ -276,6 +279,7 @@ def save_chat(
     started_direct: bool,
     first_direct_q: str,
     char_snap: dict | None = None,
+    ai_passives: list | None = None,
 ) -> None:
     try:
         clean_hist = []
@@ -284,11 +288,13 @@ def save_chat(
             if isinstance(m.get("display"), str):
                 entry["display"] = m["display"]
             clean_hist.append(entry)
+        clean_passives = [dict(x) for x in (ai_passives or []) if isinstance(x, dict)]
         payload = {
             "history": clean_hist,
             "started_direct": bool(started_direct),
             "first_direct_q": str(first_direct_q or ""),
             "char_snap": char_snap if isinstance(char_snap, dict) else None,
+            "ai_passives": clean_passives,
         }
         config.atomic_write_text(Path(path), json.dumps(payload, ensure_ascii=False, indent=2))
     except Exception:

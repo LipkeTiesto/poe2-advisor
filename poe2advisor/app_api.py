@@ -54,6 +54,7 @@ class Bridge:
         self._chat_started_direct: bool = bool(chat_data["started_direct"])
         self._first_direct_q: str = str(chat_data["first_direct_q"])
         self._chat_char_snap: dict | None = chat_data.get("char_snap")
+        self._ai_passive_specs: list[dict] = list(chat_data.get("ai_passives") or [])
         self._last_failed_ai: dict | None = None
         self._trade_rows: list[trade.TradeSearch] = []
         self._last_compare: Comparison | None = None
@@ -118,6 +119,7 @@ class Bridge:
             self._chat_started_direct,
             self._first_direct_q,
             char_snap=self._chat_char_snap,
+            ai_passives=self._ai_passive_specs,
         )
 
     def _serialize_profiles(self) -> list[dict]:
@@ -798,6 +800,7 @@ class Bridge:
             "trade": self._serialize_trade(),
             "goals": self._serialize_goals(),
             "chat": chat_view,
+            "ai_passives": self._resolve_ai_passives(),
             "profiles": self._serialize_profiles(),
             "active_profile_id": self._active_profile_id,
             "pob_code": self._active_pob_code,
@@ -1236,12 +1239,26 @@ class Bridge:
                         on_chunk=on_chunk,
                         cancel_event=cancel_ev,
                     )
-                    md, trade_spec, goals_spec = prompts.extract_structured_json(reply)
+                    md, trade_spec, goals_spec, passives_spec = prompts.extract_structured_all(reply)
+                    if not passives_spec:
+                        t_fb = tree_mod.load(self._active_tree_version(), allow_network=False)
+                        if t_fb is not None:
+                            fb_cls, fb_asc = tree_mod.normalize_class_ascendancy(
+                                a.build.class_name, a.build.ascendancy, tree=t_fb, nodes=a.build.nodes
+                            )
+                            passives_spec = t_fb.extract_passives_from_markdown(
+                                md,
+                                allocated=a.build.nodes,
+                                class_name=fb_cls,
+                                ascendancy=fb_asc,
+                                node_variants=getattr(a.build, "node_variants", None) or {},
+                            )
                     goals_snapshot = None
                     with self._lock:
                         if gen != self._ai_gen or cancel_ev.is_set():
                             return
                         self._chat_history.append({"role": "assistant", "content": reply})
+                        self._ai_passive_specs = list(passives_spec or [])
                         self._busy_ai = False
                         self._ai_cancel = None
                         self._last_failed_ai = None
@@ -1253,9 +1270,10 @@ class Bridge:
                                 self._save_goals()
                                 goals_snapshot = self._serialize_goals()
                         chat_view = self._build_chat_view()
+                    ai_passives_view = self._resolve_ai_passives()
                     if goals_snapshot is not None:
                         self._emit("goals_update", goals_snapshot)
-                    self._emit("ai_done", {"markdown": md, "full_chat": chat_view})
+                    self._emit("ai_done", {"markdown": md, "full_chat": chat_view, "ai_passives": ai_passives_view})
                     if trade_spec:
                         extra = trade.ai_searches(trade_spec, a)
                         if extra:
@@ -1387,17 +1405,31 @@ class Bridge:
                     on_chunk=on_chunk,
                     cancel_event=cancel_ev,
                 )
+                md, _tr_sp, _g_sp, passives_spec = prompts.extract_structured_all(reply)
+                if not passives_spec:
+                    t_fb = tree_mod.load(self._active_tree_version(), allow_network=False)
+                    if t_fb is not None:
+                        nodes_fb, variants_fb, cls_fb, asc_fb = self._active_tree_state(t_fb)
+                        passives_spec = t_fb.extract_passives_from_markdown(
+                            md,
+                            allocated=nodes_fb,
+                            class_name=cls_fb,
+                            ascendancy=asc_fb,
+                            node_variants=variants_fb,
+                        )
                 with self._lock:
                     if gen != self._ai_gen or cancel_ev.is_set():
                         return
                     self._chat_history.append({"role": "assistant", "content": reply})
+                    if passives_spec:
+                        self._ai_passive_specs = list(passives_spec)
                     self._busy_ai = False
                     self._ai_cancel = None
                     self._pending_chat_rollback = None
                     self._last_failed_ai = None
                     self._save_chat_locked()
                     chat_view = self._build_chat_view()
-                self._emit("chat_done", {"full_chat": chat_view})
+                self._emit("chat_done", {"full_chat": chat_view, "ai_passives": self._resolve_ai_passives()})
             except llm.LLMCancelled:
                 return
             except Exception as e:
@@ -1458,9 +1490,10 @@ class Bridge:
             self._chat_started_direct = False
             self._first_direct_q = ""
             self._chat_char_snap = None
+            self._ai_passive_specs = []
             self._last_failed_ai = None
             self._save_chat_locked()
-        return {"ok": True, "full_chat": []}
+        return {"ok": True, "full_chat": [], "ai_passives": []}
 
     def retry_last_ai(self) -> dict:
         last = self._last_failed_ai
@@ -1503,6 +1536,7 @@ class Bridge:
             self._chat_started_direct = False
             self._first_direct_q = ""
             self._chat_char_snap = None
+            self._ai_passive_specs = []
             self._last_failed_ai = None
         self._save_manual()
         self._save_goals()
@@ -1515,6 +1549,7 @@ class Bridge:
             "analysis": None,
             "goals": [],
             "chat": [],
+            "ai_passives": [],
             "trade": [],
         }
 
@@ -1534,6 +1569,7 @@ class Bridge:
                 "analysis": self._serialize_analysis(self._analysis),
                 "goals": self._serialize_goals(),
                 "chat": chat_view,
+                "ai_passives": self._resolve_ai_passives(),
                 "trade": self._serialize_trade(),
             }
         with self._lock:
@@ -1554,6 +1590,7 @@ class Bridge:
             self._chat_started_direct = bool(chat_data["started_direct"])
             self._first_direct_q = str(chat_data["first_direct_q"])
             self._chat_char_snap = chat_data.get("char_snap")
+            self._ai_passive_specs = list(chat_data.get("ai_passives") or [])
             self._last_failed_ai = None
             chat_view = self._build_chat_view()
         self._trade_rows = []
@@ -1568,6 +1605,7 @@ class Bridge:
             "analysis": self._serialize_analysis(self._analysis),
             "goals": self._serialize_goals(),
             "chat": chat_view,
+            "ai_passives": self._resolve_ai_passives(),
             "trade": [],
         }
 
@@ -1590,6 +1628,7 @@ class Bridge:
                 self._chat_started_direct = bool(chat_data["started_direct"])
                 self._first_direct_q = str(chat_data["first_direct_q"])
                 self._chat_char_snap = chat_data.get("char_snap")
+                self._ai_passive_specs = list(chat_data.get("ai_passives") or [])
                 self._last_failed_ai = None
             self._trade_rows = []
             self._load_active_build()
@@ -1604,6 +1643,7 @@ class Bridge:
             "analysis": self._serialize_analysis(self._analysis),
             "goals": self._serialize_goals(),
             "chat": chat_view,
+            "ai_passives": self._resolve_ai_passives(),
             "trade": self._serialize_trade(),
         }
 
@@ -1681,6 +1721,52 @@ class Bridge:
             return self._manual.tree_version
         return "1_0"
 
+    def _active_tree_state(self, t=None) -> tuple[list[int], dict[int, int], str, str]:
+        if self._source in ("pob", "oauth") and self._build is not None:
+            nodes = [int(x) for x in (self._build.nodes or []) if str(x).isdigit()]
+            variants = {
+                int(k): int(v)
+                for k, v in (getattr(self._build, "node_variants", None) or {}).items()
+                if str(k).isdigit() and str(v).isdigit()
+            }
+            raw_cls = self._build.class_name
+            raw_asc = self._build.ascendancy
+        else:
+            nodes = [int(x) for x in (self._manual.nodes or []) if str(x).isdigit()]
+            variants = {
+                int(k): int(v)
+                for k, v in (getattr(self._manual, "node_variants", None) or {}).items()
+                if str(k).isdigit() and str(v).isdigit()
+            }
+            raw_cls = self._manual.class_name
+            raw_asc = self._manual.ascendancy
+        cls_name, asc_name = tree_mod.normalize_class_ascendancy(raw_cls, raw_asc, tree=t, nodes=nodes)
+        return nodes, variants, cls_name, asc_name
+
+    def _resolve_ai_passives(self, t=None) -> list[dict]:
+        with self._lock:
+            specs = list(self._ai_passive_specs or [])
+        if not specs:
+            return []
+        if t is None:
+            t = tree_mod.load(self._active_tree_version())
+        if t is None:
+            return []
+        nodes, variants, cls_name, asc_name = self._active_tree_state(t)
+        return t.plan_recommendations(
+            specs,
+            nodes,
+            class_name=cls_name,
+            ascendancy=asc_name,
+            node_variants=variants,
+        )
+
+    def clear_ai_passives(self) -> dict:
+        with self._lock:
+            self._ai_passive_specs = []
+            self._save_chat_locked()
+        return {"ok": True, "ai_passives": []}
+
     def get_passive_tree(self, version: str = "") -> dict:
         ver = self._active_tree_version(version)
         t = tree_mod.load(ver)
@@ -1696,17 +1782,7 @@ class Bridge:
         if payload is None:
             payload = t.to_canvas_payload()
             self._tree_payload_cache[t_ver] = payload
-        if self._source in ("pob", "oauth") and self._build is not None:
-            nodes = list(self._build.nodes or [])
-            variants = dict(getattr(self._build, "node_variants", None) or {})
-            raw_cls = self._build.class_name
-            raw_asc = self._build.ascendancy
-        else:
-            nodes = list(self._manual.nodes or [])
-            variants = dict(getattr(self._manual, "node_variants", None) or {})
-            raw_cls = self._manual.class_name
-            raw_asc = self._manual.ascendancy
-        class_name, ascendancy = tree_mod.normalize_class_ascendancy(raw_cls, raw_asc, tree=t, nodes=nodes)
+        nodes, variants, class_name, ascendancy = self._active_tree_state(t)
         summary = self._serialize_tree_summary(
             t,
             nodes,
@@ -1717,16 +1793,13 @@ class Bridge:
         return {
             "ok": True,
             "tree": payload,
-            "allocated": [int(n) for n in nodes if str(n).isdigit()],
-            "node_variants": {
-                str(k): int(v)
-                for k, v in variants.items()
-                if str(k).isdigit() and str(v).isdigit()
-            },
+            "allocated": nodes,
+            "node_variants": {str(k): int(v) for k, v in variants.items()},
             "source": self._source,
             "class_name": class_name,
             "ascendancy": ascendancy,
             "summary": summary,
+            "ai_passives": self._resolve_ai_passives(t),
         }
 
     def toggle_passive_node(self, node_id: int, auto_path: bool = False) -> dict:
@@ -1741,26 +1814,7 @@ class Bridge:
         if nid not in t.nodes:
             return {"ok": False, "error": "Node not found"}
 
-        if self._source in ("pob", "oauth") and self._build is not None:
-            cur = [int(x) for x in (self._build.nodes or []) if str(x).isdigit()]
-            variants = {
-                int(k): int(v)
-                for k, v in (getattr(self._build, "node_variants", None) or {}).items()
-                if str(k).isdigit() and str(v).isdigit()
-            }
-            cls_name, asc_name = tree_mod.normalize_class_ascendancy(
-                self._build.class_name, self._build.ascendancy, tree=t, nodes=cur
-            )
-        else:
-            cur = [int(x) for x in (self._manual.nodes or []) if str(x).isdigit()]
-            variants = {
-                int(k): int(v)
-                for k, v in (getattr(self._manual, "node_variants", None) or {}).items()
-                if str(k).isdigit() and str(v).isdigit()
-            }
-            cls_name, asc_name = tree_mod.normalize_class_ascendancy(
-                self._manual.class_name, self._manual.ascendancy, tree=t, nodes=cur
-            )
+        cur, variants, cls_name, asc_name = self._active_tree_state(t)
 
         cur_set = set(cur)
         if nid in cur_set:
@@ -1823,6 +1877,7 @@ class Bridge:
             "allocated": updated,
             "node_variants": {str(k): int(v) for k, v in variants.items()},
             "summary": self._serialize_tree_summary(t, updated, class_name=cls_name, ascendancy=asc_name, node_variants=variants),
+            "ai_passives": self._resolve_ai_passives(t),
             "analysis": a_dict,
             "manual": self._serialize_manual(),
             "profiles": self._serialize_profiles(),
@@ -1845,26 +1900,7 @@ class Bridge:
         if eid not in valid_eids:
             return {"ok": False, "error": "Invalid variant option"}
 
-        if self._source in ("pob", "oauth") and self._build is not None:
-            cur = [int(x) for x in (self._build.nodes or []) if str(x).isdigit()]
-            variants = {
-                int(k): int(v)
-                for k, v in (getattr(self._build, "node_variants", None) or {}).items()
-                if str(k).isdigit() and str(v).isdigit()
-            }
-            cls_name, asc_name = tree_mod.normalize_class_ascendancy(
-                self._build.class_name, self._build.ascendancy, tree=t, nodes=cur
-            )
-        else:
-            cur = [int(x) for x in (self._manual.nodes or []) if str(x).isdigit()]
-            variants = {
-                int(k): int(v)
-                for k, v in (getattr(self._manual, "node_variants", None) or {}).items()
-                if str(k).isdigit() and str(v).isdigit()
-            }
-            cls_name, asc_name = tree_mod.normalize_class_ascendancy(
-                self._manual.class_name, self._manual.ascendancy, tree=t, nodes=cur
-            )
+        cur, variants, cls_name, asc_name = self._active_tree_state(t)
 
         if tn.ascendancy and (not asc_name or not t._node_belongs_to_asc(tn, asc_name)):
             cls_name, asc_name = tree_mod.normalize_class_ascendancy(cls_name, tn.ascendancy, tree=t)
@@ -1914,6 +1950,7 @@ class Bridge:
             "allocated": updated,
             "node_variants": {str(k): int(v) for k, v in variants.items()},
             "summary": self._serialize_tree_summary(t, updated, class_name=cls_name, ascendancy=asc_name, node_variants=variants),
+            "ai_passives": self._resolve_ai_passives(t),
             "analysis": a_dict,
             "manual": self._serialize_manual(),
             "profiles": self._serialize_profiles(),
@@ -1979,6 +2016,7 @@ class Bridge:
             "allocated": clean,
             "node_variants": {str(k): int(v) for k, v in variants.items()},
             "summary": self._serialize_tree_summary(t, clean, class_name=eff_cls, ascendancy=eff_asc, node_variants=variants) if t else None,
+            "ai_passives": self._resolve_ai_passives(t),
             "analysis": a_dict,
             "manual": self._serialize_manual(),
             "profiles": self._serialize_profiles(),

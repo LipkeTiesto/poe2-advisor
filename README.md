@@ -1,10 +1,10 @@
-# PoE2 Advisor v0.6.3
+# PoE2 Advisor v0.6.4
 
 A Windows desktop companion (dark UI built on WebView2, English & Ukrainian) for **Path of Exile 2**. Press `Ctrl+C` on any item or gem in-game to see what it is, where to use it, and how it compares to your equipped gear without stealing focus — plus live market Price Check, cached economy rates, interactive Passive Skill Tree with manual node editing, PoE2 Trade search links, streaming AI build advice with upgrade goals, multi-character profiles, and one-click in-app updates.
 
 ## Getting Started
 
-1. Download **`PoE2Advisor-Setup-v0.6.3.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
+1. Download **`PoE2Advisor-Setup-v0.6.4.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
 2. Run it (**Next → Install → Finish**) — per-user install (`%LOCALAPPDATA%\Programs\PoE2Advisor`) with no Python or administrator rights required. The wizard supports English and Ukrainian, creates Start Menu and optional Desktop shortcuts, and supports clean in-place upgrades and standard Windows uninstall.
 
 Settings, encrypted API keys, and character profiles are stored locally in `%APPDATA%\PoE2Advisor\`.
@@ -82,7 +82,7 @@ Run tests and smoke test:
 
 - Releases publish **`PoE2Advisor-Setup-vX.Y.Z.exe`** and **`SHA256SUMS.txt`**, built automatically from source by GitHub Actions. Verify locally in PowerShell (the in-app updater also verifies SHA-256 automatically):
   ```powershell
-  Get-FileHash PoE2Advisor-Setup-v0.6.3.exe -Algorithm SHA256
+  Get-FileHash PoE2Advisor-Setup-v0.6.4.exe -Algorithm SHA256
   ```
 - Because the installer is currently unsigned, Windows SmartScreen may show a warning on first launch (**More info → Run anyway**). You can also build it from source with `.\build_installer.ps1`.
 - API keys and OAuth tokens are encrypted locally via Windows DPAPI in `%APPDATA%\PoE2Advisor\config.json` and are only sent directly to your configured AI provider or Path of Exile API endpoints.

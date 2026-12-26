@@ -16,8 +16,10 @@ stats, equipped items, skill gems with supports, allocated passives and nearby u
 rule-based warnings. Provided character data is the ground truth — trust it over your memory. Your knowledge \
 of PoE2 may be outdated (patches change gems, passives and items); if unsure that something exists in the \
 current version, say so briefly instead of inventing it. Be concrete and practical: name specific gems, \
-supports, notables from the provided list, and item stats. Prioritise by impact per effort/cost. \
-Respect the player's budget. Answer in {language}."""
+supports, notables from the provided list, and item stats. Prioritise by impact per effort/cost. Respect the player's budget. Answer in {language}. \
+When you recommend passive tree skills in follow-up chat, end with a single fenced ```json \
+block containing `"passives"` (2-5 items, exact English node or variant `name`, `priority` 1-3, \
+optional `variant`, and short `reason`)."""
 
 TASK = """Analyse this character and give advice. Use Markdown with these sections:
 
@@ -26,7 +28,7 @@ The 3-5 most important issues, most critical first.
 ## 2. Skills & supports
 What to change in skill gems and supports (swap/add/remove, gem levels), and why.
 ## 3. Passive tree
-Which notables/keystones to take next (prefer the "Nearby unallocated" list) and anything worth respeccing.
+Which notables/keystones to take next (prefer the "Nearby unallocated" and "Available Ascendancy passives" lists) and anything worth respeccing.
 ## 4. Gear: weakest slots
 Which slots to upgrade first and exactly what stats to look for.
 ## 5. Defences & survival
@@ -34,12 +36,13 @@ Resistances, life/ES, armour/evasion, recovery.
 ## 6. Action plan
 A short numbered list of steps in priority order (cheap/easy first).
 
-After the Markdown, output ONE fenced ```json block containing BOTH:
+After the Markdown, output ONE fenced ```json block containing ALL THREE:
 - `"goals"`: 3-6 prioritized, concrete next steps for the player (in the same language as your answer), with `priority` (1=urgent/first, 2=important, 3=nice-to-have), `category` (`gear`, `skills`, `passives`, `defences`, or `other`), short `title`, short `details`, and optional `slot` (if it relates to a gear slot).
 - `"trade"`: trade searches for the 1-3 most important gear upgrades (stat text must be the in-game mod wording with # for numbers; pseudo stats like "+#% total to Fire Resistance", "+# total maximum Life", "+#% total Elemental Resistance" are allowed).
+- `"passives"`: 2-5 recommended unallocated notables, keystones, or ascendancy skills in priority order. Use the exact English passive `name` from the tree lists, `priority` (1=first, 2=next, 3=later), optional `variant` (for multi-option Ascendancy skills), and a short `reason` (in the same language as your answer).
 Exact shape:
 ```json
-{{"goals": [{{"priority": 1, "category": "gear", "title": "...", "details": "...", "slot": "Boots"}}], "trade": [{{"slot": "Helmet", "reason": "...", "stats": [{{"text": "+# total maximum Life", "min": 60}}]}}]}}
+{{"goals": [{{"priority": 1, "category": "gear", "title": "...", "details": "...", "slot": "Boots"}}], "trade": [{{"slot": "Helmet", "reason": "...", "stats": [{{"text": "+# total maximum Life", "min": 60}}]}}], "passives": [{{"name": "Giant's Blood", "priority": 1, "reason": "..."}}, {{"name": "Hulking Form", "priority": 2, "reason": "..."}}]}}
 ```
 Valid slots: Weapon 1, Weapon 2, Helmet, Body Armour, Gloves, Boots, Amulet, Ring 1, Ring 2, Belt. Never suggest blocked slots."""
 
@@ -246,36 +249,42 @@ def build_context(a: Analysis, budget: float, currency: str, league: str) -> str
     for k in others:
         L.append(f"### {k}\n{b.items[k].to_text()}")
 
-    if a.tree_info:
-        t = a.tree_info
-        asc_small = int(t.get("ascendancy_small") or 0)
-        asc_small_txt = f", {asc_small} ascendancy small" if asc_small else ""
-        L += ["", "## Passive tree",
-              f"- Allocated: {len(b.nodes)} nodes ({t['small']} small{asc_small_txt}, {t['jewel']} jewel sockets)"]
-        if t["keystone"]:
-            L.append("- Keystones:")
-            for n in t["keystone"]:
+    asc_avail = getattr(a, "asc_available", None) or []
+    if a.tree_info or a.nearby or asc_avail:
+        L += ["", "## Passive tree"]
+        if a.tree_info:
+            t = a.tree_info
+            asc_small = int(t.get("ascendancy_small") or 0)
+            asc_small_txt = f", {asc_small} ascendancy small" if asc_small else ""
+            L.append(f"- Allocated: {len(b.nodes)} nodes ({t['small']} small{asc_small_txt}, {t['jewel']} jewel sockets)")
+            if t["keystone"]:
+                L.append("- Keystones:")
+                for n in t["keystone"]:
+                    st_txt = f": {' / '.join(n.stats)}" if n.stats else ""
+                    L.append(f"  - {n.name}{st_txt}")
+            else:
+                L.append("- Keystones: none")
+            if t["ascendancy"]:
+                L.append("- Ascendancy passives:")
+                for n in t["ascendancy"]:
+                    st_txt = f": {' / '.join(n.stats)}" if n.stats else ""
+                    L.append(f"  - {n.name}{st_txt}")
+            else:
+                L.append("- Ascendancy passives: none")
+            L.append("- Notables:")
+            for n in t["notable"]:
                 st_txt = f": {' / '.join(n.stats)}" if n.stats else ""
                 L.append(f"  - {n.name}{st_txt}")
-        else:
-            L.append("- Keystones: none")
-        if t["ascendancy"]:
-            L.append("- Ascendancy passives:")
-            for n in t["ascendancy"]:
-                st_txt = f": {' / '.join(n.stats)}" if n.stats else ""
-                L.append(f"  - {n.name}{st_txt}")
-        else:
-            L.append("- Ascendancy passives: none")
-        L.append("- Notables:")
-        for n in t["notable"]:
-            st_txt = f": {' / '.join(n.stats)}" if n.stats else ""
-            L.append(f"  - {n.name}{st_txt}")
-        tree_stats = getattr(a, "tree_stats", None) or []
-        if tree_stats:
-            L.append("- Total passive tree bonuses: " + "; ".join(s["text"] for s in tree_stats[:20] if isinstance(s, dict) and s.get("text")))
+            tree_stats = getattr(a, "tree_stats", None) or []
+            if tree_stats:
+                L.append("- Total passive tree bonuses: " + "; ".join(s["text"] for s in tree_stats[:20] if isinstance(s, dict) and s.get("text")))
         if a.nearby:
             L.append("- Nearby unallocated notables/keystones (distance in points):")
             for d, n in a.nearby:
+                L.append(f"  - [{d}] {n.name}: {' / '.join(n.stats)}")
+        if asc_avail:
+            L.append("- Available Ascendancy passives (points needed):")
+            for d, n in asc_avail:
                 L.append(f"  - [{d}] {n.name}: {' / '.join(n.stats)}")
     if b.notes:
         L += ["", "## Player notes", b.notes]
@@ -322,20 +331,24 @@ def compare_prompt(
     return [{"role": "user", "content": q}]
 
 
-def extract_structured_json(text: str) -> tuple[str, list, list]:
-    """Split AI answer into (markdown without json block, trade spec list, goals spec list)."""
+def extract_structured_all(text: str) -> tuple[str, list, list, list]:
+    """Split AI answer into (markdown without json block, trade spec, goals spec, passives spec)."""
     m = list(re.finditer(r"```json\s*(\{.*?\})\s*```", text, re.S))
     if m:
         last = m[-1]
         try:
             parsed = json.loads(last.group(1))
-            trade_spec = parsed.get("trade", []) if isinstance(parsed, dict) else []
-            goals_spec = parsed.get("goals", []) if isinstance(parsed, dict) else []
+            if isinstance(parsed, dict):
+                trade_spec = parsed.get("trade", []) if isinstance(parsed.get("trade"), list) else []
+                goals_spec = parsed.get("goals", []) if isinstance(parsed.get("goals"), list) else []
+                passives_spec = parsed.get("passives", []) if isinstance(parsed.get("passives"), list) else []
+            else:
+                trade_spec, goals_spec, passives_spec = [], [], []
         except Exception:
-            trade_spec, goals_spec = [], []
-        return (text[:last.start()] + text[last.end():]).strip(), trade_spec, goals_spec
+            trade_spec, goals_spec, passives_spec = [], [], []
+        return (text[:last.start()] + text[last.end():]).strip(), trade_spec, goals_spec, passives_spec
 
-    # Fallback: trailing standalone JSON object containing "goals" or "trade"
+    # Fallback: trailing standalone JSON object containing "goals", "trade", or "passives"
     stripped = text.rstrip()
     if stripped.endswith("}"):
         dec = json.JSONDecoder()
@@ -350,7 +363,7 @@ def extract_structured_json(text: str) -> tuple[str, list, list]:
                 if (
                     end_idx == len(stripped)
                     and isinstance(parsed, dict)
-                    and ("goals" in parsed or "trade" in parsed)
+                    and ("goals" in parsed or "trade" in parsed or "passives" in parsed)
                 ):
                     found = (idx, parsed)
                     break
@@ -361,9 +374,16 @@ def extract_structured_json(text: str) -> tuple[str, list, list]:
             start_idx, parsed = found
             trade_spec = parsed.get("trade", []) if isinstance(parsed.get("trade"), list) else []
             goals_spec = parsed.get("goals", []) if isinstance(parsed.get("goals"), list) else []
-            return stripped[:start_idx].strip(), trade_spec, goals_spec
+            passives_spec = parsed.get("passives", []) if isinstance(parsed.get("passives"), list) else []
+            return stripped[:start_idx].strip(), trade_spec, goals_spec, passives_spec
 
-    return text, [], []
+    return text, [], [], []
+
+
+def extract_structured_json(text: str) -> tuple[str, list, list]:
+    """Split AI answer into (markdown without json block, trade spec list, goals spec list)."""
+    md, trade_spec, goals_spec, _passives = extract_structured_all(text)
+    return md, trade_spec, goals_spec
 
 
 def extract_trade_json(text: str) -> tuple[str, list]:

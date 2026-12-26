@@ -1,8 +1,8 @@
 # PoE2 Advisor Roadmap
 
-**Current release:** `v0.6.3` (2026-12-26)  
+**Current release:** `v0.6.4` (2026-12-26)  
 **Platform:** Windows 10/11 desktop companion (Python 3.12 + WebView2 / `pywebview`, Inno Setup installer)  
-**CI & Tests:** 69 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
+**CI & Tests:** 70 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
 
 > **How to maintain this file**
 > - Update `ROADMAP.md` in **every** feature PR or release commit.
@@ -51,6 +51,14 @@ Focus: long-term maintainability, user diagnostics, and trusted Windows distribu
 ---
 
 ## Completed Milestones
+
+### `v0.6.4` (2026-12-26)
+
+Passive Skill Tree edge activation fixes, Linux CI E2E hit-test fix, and interactive **AI Passive Route Visualization**.
+
+- [x] **Fix Ascendancy root-to-first-node edge & unallocated starter spoke highlighting** — Added `isEdgeAllocated()` so curved edges connecting an Ascendancy start node (excluded from `allocated`) to the first allocated Ascendancy node glow gold, lit the active class-to-Ascendancy bridge spoke and start hub halo consistently, restricted class starter spoke highlighting strictly to allocated spokes on the active hub (muted `#3a3a46` when off), fixed `Master at Arms` `50042` dashed connector allocation check, and cleared hover preview paths when unallocating a node.
+- [x] **AI Passive Route Visualization (AI Advice mini-map & Passives tree overlay)** — Extended `tree.py` (`shortest_path_with_seed`, starter-seeded `nearby_unallocated`, `available_ascendancy_nodes`, `find_node_by_name`, `extract_passives_from_markdown`, `plan_recommendations`, offline `allow_network=False`), `analysis.py`, `prompts.py` (`"passives"` JSON schema + `extract_structured_all`), `profiles.py`, and `app_api.py` (`_resolve_ai_passives`, `clear_ai_passives`). Renders a live local mini-map and numbered step cards (`Locate` + 1-click `Allocate`) inside **AI Advice**, plus emerald glowing directional paths with arrowheads, numbered target badges, and a toggleable route card on **Passives**.
+- [x] **Fix `v0.6.3` Linux Playwright E2E coordinate collision** — Separated synthetic main-tree Group 1 from centered Ascendancy coordinates in `tests/test_ui_e2e.py`, preferred Ascendancy nodes on hit-test ties in `findHitNode()`, and added E2E coverage for `#btn-vp-unalloc` and the AI Passive Route workflow.
 
 ### `v0.6.3` (2026-12-26)
 

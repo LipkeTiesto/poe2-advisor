@@ -760,13 +760,19 @@ class Tree:
     ) -> list:
         """Notables/keystones reachable within max_dist steps from the allocated tree."""
         alloc = {int(x) for x in (allocated or []) if str(x).isdigit()}
-        dist = {i: 0 for i in alloc if i in self.adj}
+        dist = {i: 0 for i in alloc if i in self.adj and not (self.nodes.get(i) and self.nodes[i].ascendancy)}
+        eff_max_dist = max_dist
+        if not dist and class_name:
+            cls_start = self.class_start_node(class_name)
+            if cls_start is not None and cls_start in self.adj:
+                dist = {cls_start: 0}
+                eff_max_dist = max(max_dist, 6)
         q = deque(dist.keys())
         found = []
         while q:
             cur = q.popleft()
             d = dist[cur]
-            if d >= max_dist:
+            if d >= eff_max_dist:
                 continue
             for nb in self.adj.get(cur, ()):
                 if nb in dist:
@@ -791,22 +797,63 @@ class Tree:
         found.sort(key=lambda x: x[0])
         return found[:limit]
 
-    def shortest_path(
+    def available_ascendancy_nodes(
+        self,
+        allocated,
+        ascendancy: str = "",
+        class_name: str = "",
+        node_variants: dict | None = None,
+        limit: int = 12,
+    ) -> list[tuple[int, Node]]:
+        """Unallocated visible ascendancy notables/keystones/choice nodes with shortest point cost."""
+        if not ascendancy:
+            return []
+        alloc = {int(x) for x in (allocated or []) if str(x).isdigit()}
+        found: list[tuple[int, Node]] = []
+        for n in self.nodes.values():
+            if n.hidden or n.kind == "start" or n.id in alloc:
+                continue
+            if not self._node_belongs_to_asc(n, ascendancy):
+                continue
+            if n.kind not in ("notable", "keystone") and not n.is_multiple_choice and not n.variant_options:
+                continue
+            if not self.is_node_unlocked(n, alloc):
+                continue
+            if not self.is_variant_visible(n, alloc, node_variants):
+                continue
+            path = self.shortest_path(
+                alloc,
+                n.id,
+                class_name=class_name,
+                ascendancy=ascendancy,
+                node_variants=node_variants,
+            )
+            eff_name, eff_stats = self.resolve_node(
+                n,
+                class_name=class_name,
+                ascendancy=ascendancy,
+                node_variants=node_variants,
+            )
+            found.append((len(path), replace(n, name=eff_name, stats=eff_stats)))
+        found.sort(key=lambda x: (x[0], 0 if x[1].kind == "keystone" else 1, x[1].name.lower()))
+        return found[:limit]
+
+    def shortest_path_with_seed(
         self,
         allocated,
         target_id: int,
         class_name: str = "",
         ascendancy: str = "",
         node_variants: dict | None = None,
-    ) -> list[int]:
-        """Return shortest sequence of unallocated node IDs connecting tree to target_id."""
+    ) -> tuple[int | None, list[int]]:
+        """Return (seed_id, path) of unallocated non-start node IDs connecting tree to target_id."""
         target_id = int(target_id)
         target = self.nodes.get(target_id)
         if not target:
-            return []
+            return None, []
         alloc = {int(i) for i in (allocated or []) if int(i) in self.nodes}
         if target_id in alloc:
-            return [target_id]
+            return None, [target_id]
 
         eff_asc = target.ascendancy
         if ascendancy and target.switch_options and any(k.lower() == ascendancy.strip().lower() for k in target.switch_options):
@@ -814,19 +861,17 @@ class Tree:
 
         if eff_asc:
             seeds = [nid for nid in alloc if self._node_belongs_to_asc(self.nodes[nid], eff_asc)]
-            if not seeds:
-                asc_start = self.ascendancy_start_node(eff_asc)
-                if asc_start is not None:
-                    seeds = [asc_start]
+            asc_start = self.ascendancy_start_node(eff_asc)
+            if asc_start is not None and asc_start not in seeds:
+                seeds.append(asc_start)
         else:
             seeds = [nid for nid in alloc if not self.nodes[nid].ascendancy]
-            if not seeds:
-                cls_start = self.class_start_node(class_name)
-                if cls_start is not None:
-                    seeds = [cls_start]
+            cls_start = self.class_start_node(class_name)
+            if cls_start is not None and cls_start not in seeds:
+                seeds.append(cls_start)
 
         if not seeds:
-            return [target_id]
+            return None, [target_id]
 
         parent: dict[int, int | None] = {s: None for s in seeds}
         q = deque(seeds)
@@ -854,17 +899,459 @@ class Tree:
                 q.append(nb)
 
         if not reached:
-            return [target_id]
+            return None, [target_id]
 
         path: list[int] = []
+        seed_id: int | None = None
         cur: int | None = target_id
         while cur is not None:
+            prev = parent.get(cur)
+            if prev is None:
+                seed_id = cur
+                break
             node = self.nodes.get(cur)
             if cur not in alloc and (not node or node.kind != "start"):
                 path.append(cur)
-            cur = parent.get(cur)
+            cur = prev
         path.reverse()
-        return path or [target_id]
+        if path:
+            direct_prev = parent.get(path[0])
+            if direct_prev is not None:
+                seed_id = direct_prev
+        return seed_id, path or [target_id]
+
+    def shortest_path(
+        self,
+        allocated,
+        target_id: int,
+        class_name: str = "",
+        ascendancy: str = "",
+        node_variants: dict | None = None,
+    ) -> list[int]:
+        """Return shortest sequence of unallocated node IDs connecting tree to target_id."""
+        _seed_id, path = self.shortest_path_with_seed(
+            allocated,
+            target_id,
+            class_name=class_name,
+            ascendancy=ascendancy,
+            node_variants=node_variants,
+        )
+        return path
+
+    def find_node_by_name(
+        self,
+        name: str,
+        class_name: str = "",
+        ascendancy: str = "",
+        node_variants: dict | None = None,
+        variant_hint: str = "",
+        allocated=None,
+    ) -> tuple[Node | None, int | None, str]:
+        """Find a visible passive node (or variant option) matching name with tie-breaking."""
+        raw_q = str(name or "").strip()
+        if not raw_q:
+            return None, None, ""
+        stripped_q = re.sub(r"\s*\([^)]*\)\s*$", "", raw_q).strip()
+        queries = [raw_q.lower()]
+        if stripped_q and stripped_q.lower() != raw_q.lower():
+            queries.append(stripped_q.lower())
+        vh_l = str(variant_hint or "").strip().lower()
+        alloc_set = {int(x) for x in (allocated or []) if str(x).isdigit()}
+
+        candidates: list[tuple[tuple, Node, int | None, str]] = []
+        for n in self.nodes.values():
+            if n.kind == "start" or n.hidden:
+                continue
+            if not self.is_node_unlocked(n, alloc_set) and n.id not in alloc_set:
+                continue
+            if not self.is_variant_visible(n, alloc_set, node_variants):
+                continue
+
+            eff_name, _eff_stats = self.resolve_node(
+                n,
+                class_name=class_name,
+                ascendancy=ascendancy,
+                node_variants=node_variants,
+            )
+            match_exact: int | None = None
+            var_eid: int | None = None
+            var_label = ""
+
+            name_cands: list[str] = [eff_name, n.name]
+            if n.switch_options:
+                for ck in (ascendancy, class_name):
+                    ck_l = str(ck or "").strip().lower()
+                    if not ck_l:
+                        continue
+                    for ok, ov in n.switch_options.items():
+                        if ok.lower() == ck_l and ov.get("name"):
+                            name_cands.append(str(ov["name"]))
+
+            for q_idx, ql in enumerate(queries):
+                if any(c.strip().lower() == ql for c in name_cands if c):
+                    match_exact = 0 if q_idx == 0 else 0
+                    break
+
+            if match_exact is None and n.variant_options:
+                for opt in n.variant_options:
+                    oname = str(opt.get("name") or "").strip()
+                    olabel = format_variant_option_label(opt, n.variant_options)
+                    for ql in queries:
+                        if (oname and oname.lower() == ql) or (olabel and olabel.lower() == ql):
+                            match_exact = 0
+                            var_eid = int(opt["effect_id"])
+                            var_label = olabel or oname
+                            break
+                    if match_exact is not None:
+                        break
+
+            if match_exact is None:
+                # Substring fallback for non-trivial queries (e.g. "Giant's Blood keystone")
+                for ql in queries:
+                    if len(ql) < 4:
+                        continue
+                    if any(ql in c.strip().lower() for c in name_cands if c and len(c.strip()) >= 4):
+                        match_exact = 1
+                        break
+                    if n.variant_options:
+                        for opt in n.variant_options:
+                            oname = str(opt.get("name") or "").strip()
+                            olabel = format_variant_option_label(opt, n.variant_options)
+                            if (oname and ql in oname.lower()) or (olabel and ql in olabel.lower()):
+                                match_exact = 1
+                                var_eid = int(opt["effect_id"])
+                                var_label = olabel or oname
+                                break
+                        if match_exact is not None:
+                            break
+
+            if match_exact is None:
+                continue
+
+            # Apply variant_hint when matched on parent node
+            if var_eid is None and vh_l and n.variant_options:
+                best_opt = None
+                for opt in n.variant_options:
+                    oname = str(opt.get("name") or "").strip()
+                    olabel = format_variant_option_label(opt, n.variant_options)
+                    if vh_l == oname.lower() or vh_l == olabel.lower():
+                        best_opt = (int(opt["effect_id"]), olabel or oname)
+                        break
+                if best_opt is None:
+                    for opt in n.variant_options:
+                        oname = str(opt.get("name") or "").strip()
+                        olabel = format_variant_option_label(opt, n.variant_options)
+                        st_txt = " ".join(str(s) for s in (opt.get("stats") or [])).lower()
+                        if vh_l in oname.lower() or vh_l in olabel.lower() or vh_l in st_txt:
+                            best_opt = (int(opt["effect_id"]), olabel or oname)
+                            break
+                if best_opt is not None:
+                    var_eid, var_label = best_opt
+
+            belongs = 0 if (not n.ascendancy or self._node_belongs_to_asc(n, ascendancy)) else 1
+            unalloc_rank = 0 if n.id not in alloc_set else 1
+            kind_rank = 0 if n.kind in ("keystone", "notable") else 1
+            path_cost = 0 if n.id in alloc_set else len(
+                self.shortest_path(
+                    alloc_set,
+                    n.id,
+                    class_name=class_name,
+                    ascendancy=ascendancy,
+                    node_variants=node_variants,
+                )
+            )
+            rank = (match_exact, belongs, unalloc_rank, kind_rank, path_cost, n.id)
+            candidates.append((rank, n, var_eid, var_label))
+
+        if not candidates:
+            return None, None, ""
+        candidates.sort(key=lambda x: x[0])
+        _r, node, var_eid, var_label = candidates[0]
+        return node, var_eid, var_label
+
+    def extract_passives_from_markdown(
+        self,
+        markdown: str,
+        allocated=None,
+        class_name: str = "",
+        ascendancy: str = "",
+        node_variants: dict | None = None,
+        limit: int = 5,
+    ) -> list[dict]:
+        """Extract recommended unallocated passive node names from free-form AI markdown."""
+        text = str(markdown or "")
+        if not text.strip():
+            return []
+        alloc_set = {int(x) for x in (allocated or []) if str(x).isdigit()}
+
+        # Prefer the dedicated Passive tree section if present
+        sec_m = re.search(
+            r"(?im)^#{1,3}\s*[^\n]*(?:passive|пасив)[^\n]*\n(.*?)(?=^#{1,3}\s|\Z)",
+            text,
+            re.S,
+        )
+        scope = sec_m.group(1) if sec_m else text
+
+        stopwords = {
+            "armour", "evasion", "energy", "shield", "strength", "dexterity",
+            "intelligence", "damage", "speed", "attack", "spell", "minion",
+            "chaos", "fire", "cold", "lightning", "critical", "chance",
+            "health", "life", "mana", "spirit", "block", "leech", "bleed",
+            "poison", "ignite", "chill", "freeze", "shock", "power", "focus",
+            "mastery", "weapon", "skill", "skills", "bonus", "power", "range",
+        }
+        cand_map: dict[str, tuple[Node, int | None, str]] = {}
+        for n in self.nodes.values():
+            if n.hidden or n.kind == "start" or n.id in alloc_set:
+                continue
+            if n.ascendancy and ascendancy and not self._node_belongs_to_asc(n, ascendancy):
+                continue
+            if n.kind not in ("keystone", "notable") and not n.is_multiple_choice and not n.variant_options:
+                continue
+            if not self.is_node_unlocked(n, alloc_set):
+                continue
+            if not self.is_variant_visible(n, alloc_set, node_variants):
+                continue
+            eff_name, _ = self.resolve_node(
+                n, class_name=class_name, ascendancy=ascendancy, node_variants=node_variants
+            )
+            for cname in (eff_name, n.name):
+                cs = str(cname or "").strip()
+                if len(cs) >= 5 and cs.lower() not in stopwords:
+                    cand_map.setdefault(cs.lower(), (n, None, ""))
+            if n.variant_options:
+                for opt in n.variant_options:
+                    oname = str(opt.get("name") or "").strip()
+                    olabel = format_variant_option_label(opt, n.variant_options)
+                    if len(oname) >= 5 and oname.lower() not in stopwords:
+                        cand_map.setdefault(oname.lower(), (n, int(opt["effect_id"]), olabel or oname))
+
+        hits: list[tuple[int, int, str, Node, int | None, str]] = []
+        scope_l = scope.lower()
+        for cl, (n, var_eid, var_label) in cand_map.items():
+            if cl not in scope_l:
+                continue
+            m = re.search(rf"(?<![A-Za-z0-9']){re.escape(cl)}(?![A-Za-z0-9'])", scope, re.I)
+            if m:
+                hits.append((m.start(), -len(cl), m.group(0), n, var_eid, var_label))
+
+        hits.sort(key=lambda x: (x[0], x[1]))
+        chosen: list[dict] = []
+        used_spans: list[tuple[int, int]] = []
+        seen_keys: set[tuple[int, int | None]] = set()
+        for pos, neg_len, matched_txt, n, var_eid, var_label in hits:
+            span = (pos, pos - neg_len)
+            if any(not (span[1] <= s[0] or span[0] >= s[1]) for s in used_spans):
+                continue
+            key = (n.id, var_eid)
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            used_spans.append(span)
+            chosen.append({
+                "name": matched_txt,
+                "priority": len(chosen) + 1,
+                "reason": "",
+                "variant": var_label,
+                "source": "markdown",
+            })
+            if len(chosen) >= limit:
+                break
+        return chosen
+
+    def plan_recommendations(
+        self,
+        specs: list | None,
+        allocated,
+        class_name: str = "",
+        ascendancy: str = "",
+        node_variants: dict | None = None,
+        markdown_fallback: str = "",
+        limit: int = 6,
+    ) -> list[dict]:
+        """Resolve AI passive recommendations into sequential BFS routes with edges and labels."""
+        raw_specs = [s for s in (specs or []) if isinstance(s, dict)]
+        if not raw_specs and markdown_fallback:
+            raw_specs = self.extract_passives_from_markdown(
+                markdown_fallback,
+                allocated=allocated,
+                class_name=class_name,
+                ascendancy=ascendancy,
+                node_variants=node_variants,
+                limit=min(limit, 5),
+            )
+        if not raw_specs:
+            return []
+
+        def _prio_key(item: tuple[int, dict]) -> tuple[int, int]:
+            idx, sp = item
+            try:
+                p = int(sp.get("priority") or 2)
+            except (TypeError, ValueError):
+                p = 2
+            return (p, idx)
+
+        ordered = [sp for _i, sp in sorted(enumerate(raw_specs), key=_prio_key)]
+        orig_alloc = [int(x) for x in (allocated or []) if str(x).isdigit() and int(x) in self.nodes]
+        orig_alloc_set = set(orig_alloc)
+        sim_alloc = list(orig_alloc)
+        sim_variants = {
+            int(k): int(v)
+            for k, v in (node_variants or {}).items()
+            if str(k).isdigit() and str(v).isdigit()
+        }
+
+        out: list[dict] = []
+        seen_targets: set[tuple[int, int | None]] = set()
+        for sp in ordered:
+            target: Node | None = None
+            var_eid: int | None = None
+            var_label = ""
+
+            raw_nid = sp.get("node_id") or sp.get("id")
+            if raw_nid is not None and str(raw_nid).isdigit():
+                cand = self.nodes.get(int(raw_nid))
+                if cand and not cand.hidden and cand.kind != "start":
+                    target = cand
+                    raw_veid = sp.get("variant_effect_id")
+                    if raw_veid is not None and str(raw_veid).isdigit() and cand.variant_options:
+                        veid_i = int(raw_veid)
+                        opt = next((o for o in cand.variant_options if o["effect_id"] == veid_i), None)
+                        if opt:
+                            var_eid = veid_i
+                            var_label = format_variant_option_label(opt, cand.variant_options)
+                    elif sp.get("variant") and cand.variant_options:
+                        vh = str(sp.get("variant") or "").strip().lower()
+                        for opt in cand.variant_options:
+                            oname = str(opt.get("name") or "").strip()
+                            olabel = format_variant_option_label(opt, cand.variant_options)
+                            if vh in (oname.lower(), olabel.lower()) or vh in oname.lower() or vh in olabel.lower():
+                                var_eid = int(opt["effect_id"])
+                                var_label = olabel or oname
+                                break
+
+            if target is None:
+                name_str = str(sp.get("name") or "").strip()
+                if not name_str:
+                    continue
+                target, var_eid, var_label = self.find_node_by_name(
+                    name_str,
+                    class_name=class_name,
+                    ascendancy=ascendancy,
+                    node_variants=sim_variants,
+                    variant_hint=str(sp.get("variant") or ""),
+                    allocated=orig_alloc_set,
+                )
+            if target is None:
+                continue
+
+            key = (target.id, var_eid)
+            if key in seen_targets:
+                continue
+            seen_targets.add(key)
+
+            eff_asc = target.ascendancy or (
+                ascendancy
+                if ascendancy and target.switch_options and any(k.lower() == ascendancy.strip().lower() for k in target.switch_options)
+                else ""
+            )
+            resolve_vars = dict(sim_variants)
+            if var_eid is not None:
+                resolve_vars[target.id] = var_eid
+            eff_name, eff_stats = self.resolve_node(
+                target,
+                class_name=class_name,
+                ascendancy=ascendancy or eff_asc,
+                node_variants=resolve_vars,
+            )
+            display_name = var_label if var_label else eff_name
+
+            try:
+                prio = int(sp.get("priority") or 2)
+            except (TypeError, ValueError):
+                prio = 2
+            reason = str(sp.get("reason") or "").strip()
+            src = str(sp.get("source") or "ai")
+
+            if target.id in orig_alloc_set:
+                out.append({
+                    "id": target.id,
+                    "name": display_name,
+                    "raw_name": target.name,
+                    "kind": target.kind,
+                    "ascendancy": target.ascendancy,
+                    "stats": eff_stats,
+                    "priority": prio,
+                    "reason": reason,
+                    "variant_effect_id": var_eid,
+                    "variant_name": var_label,
+                    "allocated": True,
+                    "seed_id": None,
+                    "path": [],
+                    "path_names": [],
+                    "edges": [],
+                    "points": 0,
+                    "source": src,
+                })
+            else:
+                seed_id, path = self.shortest_path_with_seed(
+                    sim_alloc,
+                    target.id,
+                    class_name=class_name,
+                    ascendancy=eff_asc or ascendancy,
+                    node_variants=sim_variants,
+                )
+                edges_out: list[list[int]] = []
+                if path:
+                    if seed_id is not None and seed_id in self.adj and path[0] in self.adj.get(seed_id, ()):
+                        edges_out.append([seed_id, path[0]])
+                    for i in range(len(path) - 1):
+                        edges_out.append([path[i], path[i + 1]])
+                path_names: list[str] = []
+                for pid in path:
+                    pn = self.nodes.get(pid)
+                    if not pn:
+                        path_names.append(f"#{pid}")
+                        continue
+                    if pid == target.id and var_label:
+                        path_names.append(var_label)
+                    else:
+                        p_eff_name, _ = self.resolve_node(
+                            pn,
+                            class_name=class_name,
+                            ascendancy=ascendancy or eff_asc,
+                            node_variants=resolve_vars,
+                        )
+                        path_names.append(p_eff_name or f"#{pid}")
+
+                for pid in path:
+                    if pid not in sim_alloc:
+                        sim_alloc.append(pid)
+                if var_eid is not None:
+                    sim_variants[target.id] = var_eid
+
+                out.append({
+                    "id": target.id,
+                    "name": display_name,
+                    "raw_name": target.name,
+                    "kind": target.kind,
+                    "ascendancy": target.ascendancy,
+                    "stats": eff_stats,
+                    "priority": prio,
+                    "reason": reason,
+                    "variant_effect_id": var_eid,
+                    "variant_name": var_label,
+                    "allocated": False,
+                    "seed_id": seed_id,
+                    "path": path,
+                    "path_names": path_names,
+                    "edges": edges_out,
+                    "points": len(path),
+                    "source": src,
+                })
+            if len(out) >= limit:
+                break
+        return out
 
     def search(
         self,
@@ -1050,7 +1537,7 @@ class Tree:
 _cache: dict[str, Tree] = {}
 
 
-def load(version: str = "", force_refresh: bool = False) -> Tree | None:
+def load(version: str = "", force_refresh: bool = False, allow_network: bool = True) -> Tree | None:
     versions = [version] if version else []
     versions += [v for v in FALLBACK_VERSIONS if v not in versions]
     for ver in versions:
@@ -1062,11 +1549,11 @@ def load(version: str = "", force_refresh: bool = False) -> Tree | None:
         if path.exists():
             try:
                 is_stale = (time.time() - path.stat().st_mtime) >= CACHE_TTL
-                if not force_refresh and not is_stale:
+                if not force_refresh and (not is_stale or not allow_network):
                     data = json.loads(path.read_text(encoding="utf-8"))
             except Exception:
                 data = None
-        if data is None:
+        if data is None and allow_network:
             try:
                 r = requests.get(RAW.format(ver=ver), headers={"User-Agent": USER_AGENT}, timeout=60)
                 if r.status_code == 200:

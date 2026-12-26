@@ -880,7 +880,7 @@ Implicits: 0
                 self.assertNotIn("api_keys", ser)
                 self.assertTrue(ser["api_keys_configured"]["gemini"])
                 self.assertNotIn("AIzaSecret123456", ser["api_keys_masked"]["gemini"])
-                self.assertEqual(ser["version"], "0.6.3")
+                self.assertEqual(ser["version"], "0.6.4")
 
                 # Blank string preserves existing key
                 br.save_settings({"api_keys": {"gemini": ""}})
@@ -3268,6 +3268,162 @@ class TestV06Features(unittest.TestCase):
                 br.toggle_passive_node(60, False)
                 self.assertNotIn(60, br._manual.nodes)
                 self.assertNotIn(62, br._manual.nodes)
+
+    def test_ai_passive_route_planner_and_persistence(self):
+        from poe2advisor import app_api, config, llm, manual, profiles, prompts, tree
+
+        raw_tree = {
+            "constants": {"orbitRadii": [0, 80, 160], "orbitAnglesByOrbit": [[0.0], [0.0, 1.5708, 3.1416], [0.0, 1.5708]]},
+            "classes": [{"name": "Warrior", "ascendancies": [{"name": "Titan", "background": {"x": -1000.0, "y": 1000.0}}]}],
+            "groups": [
+                {"x": 1600.0, "y": 0.0, "nodes": ["1", "2", "3", "4"]},
+                {"x": -1000.0, "y": 1000.0, "nodes": ["50", "51", "52", "53", "54"]},
+            ],
+            "nodes": {
+                "1": {"name": "Warrior Start", "classesStart": ["Warrior"], "group": 1, "orbit": 0, "orbitIndex": 0, "connections": [{"id": 2}]},
+                "2": {"name": "Might Path", "stats": ["+10 to Strength"], "group": 1, "orbit": 1, "orbitIndex": 0, "connections": [{"id": 3}]},
+                "3": {"name": "Heavy Strikes", "isNotable": True, "stats": ["+20% Melee Damage"], "group": 1, "orbit": 1, "orbitIndex": 1, "connections": [{"id": 4}]},
+                "4": {"name": "Giant's Blood", "isKeystone": True, "stats": ["Wield Two-Handed Weapons in one hand"], "group": 1, "orbit": 2, "orbitIndex": 0, "connections": []},
+                "50": {"name": "Titan", "isAscendancyStart": True, "ascendancyName": "Titan", "group": 2, "orbit": 0, "orbitIndex": 0, "connections": [{"id": 51}, {"id": 53}]},
+                "51": {"name": "Titan Travel", "ascendancyName": "Titan", "stats": ["+15 to Armour"], "group": 2, "orbit": 1, "orbitIndex": 0, "connections": [{"id": 52}]},
+                "52": {
+                    "name": "Lessons in War",
+                    "isNotable": True,
+                    "ascendancyName": "Titan",
+                    "isMultipleChoiceVariant": True,
+                    "stats": ["Select a lesson"],
+                    "options": [
+                        {"effectId": 901, "name": "Hulking Form", "stats": ["50% increased effect of Small Passives"]},
+                        {"effectId": 902, "name": "Crushing Impacts", "stats": ["Your Hits are Crushing Blows"]},
+                    ],
+                    "group": 2, "orbit": 2, "orbitIndex": 0, "connections": [],
+                },
+                "53": {"name": "Slam Travel", "ascendancyName": "Titan", "stats": ["+10% Slam Damage"], "group": 2, "orbit": 1, "orbitIndex": 2, "connections": [{"id": 54}]},
+                "54": {"name": "Earthbreaker", "isNotable": True, "ascendancyName": "Titan", "stats": ["Aftershocks deal 30% more Damage"], "group": 2, "orbit": 2, "orbitIndex": 1, "connections": []},
+            },
+        }
+        t = tree.Tree(raw_tree)
+        t.version = "1_0"
+
+        # shortest_path_with_seed from class start hub & ascendancy start
+        seed_main, path_main = t.shortest_path_with_seed([], 4, class_name="Warrior", ascendancy="Titan")
+        self.assertEqual(seed_main, 1)
+        self.assertEqual(path_main, [2, 3, 4])
+        seed_asc, path_asc = t.shortest_path_with_seed([], 52, class_name="Warrior", ascendancy="Titan")
+        self.assertEqual(seed_asc, 50)
+        self.assertEqual(path_asc, [51, 52])
+        # Multi-arm ascendancy branching: with Branch A (51, 52) allocated, Branch B routes from start node 50
+        seed_b2, path_b2 = t.shortest_path_with_seed([51, 52], 54, class_name="Warrior", ascendancy="Titan")
+        self.assertEqual(seed_b2, 50)
+        self.assertEqual(path_b2, [53, 54])
+
+        # Starter-seeded nearby_unallocated & available_ascendancy_nodes on empty tree
+        near = t.nearby_unallocated([], class_name="Warrior", ascendancy="Titan")
+        self.assertTrue(any(n.name == "Heavy Strikes" for _d, n in near))
+        asc_avail = t.available_ascendancy_nodes([], ascendancy="Titan", class_name="Warrior")
+        self.assertEqual([n.name for _d, n in asc_avail], ["Earthbreaker", "Lessons in War"])
+
+        # extract_structured_all & backwards-compatible extract_structured_json
+        reply = (
+            "## 3. Passive tree\nTake Heavy Strikes and Giant's Blood.\n"
+            '```json\n{"goals":[{"priority":1,"category":"passives","title":"Take GB"}],'
+            '"trade":[{"slot":"Helmet","stats":[{"text":"+# total maximum Life","min":50}]}],'
+            '"passives":[{"name":"Heavy Strikes","priority":1,"reason":"DPS"},'
+            '{"name":"Giant\'s Blood","priority":2,"reason":"2H+Shield"},'
+            '{"name":"Crushing Impacts","priority":3,"reason":"Stun"}]}\n```'
+        )
+        md, tr_sp, g_sp, p_sp = prompts.extract_structured_all(reply)
+        self.assertNotIn("```json", md)
+        self.assertEqual(len(tr_sp), 1)
+        self.assertEqual(len(g_sp), 1)
+        self.assertEqual([x["name"] for x in p_sp], ["Heavy Strikes", "Giant's Blood", "Crushing Impacts"])
+        md2, tr2, g2 = prompts.extract_structured_json(reply)
+        self.assertEqual(md2, md)
+        self.assertEqual(len(tr2), 1)
+        self.assertEqual(len(g2), 1)
+
+        # Sequential plan_recommendations avoids repeating travel nodes & matches variant option name
+        plan = t.plan_recommendations(p_sp, [], class_name="Warrior", ascendancy="Titan")
+        self.assertEqual(len(plan), 3)
+        self.assertEqual(plan[0]["path"], [2, 3])
+        self.assertEqual(plan[0]["edges"], [[1, 2], [2, 3]])
+        self.assertEqual(plan[1]["path"], [4])
+        self.assertEqual(plan[1]["edges"], [[3, 4]])
+        self.assertEqual(plan[2]["id"], 52)
+        self.assertEqual(plan[2]["variant_effect_id"], 902)
+        self.assertEqual(plan[2]["variant_name"], "Crushing Impacts")
+        self.assertEqual(plan[2]["path"], [51, 52])
+        self.assertEqual(plan[2]["edges"], [[50, 51], [51, 52]])
+        # Sequential multi-arm Ascendancy route from Branch A -> Branch B
+        plan_multi = t.plan_recommendations(
+            [
+                {"name": "Crushing Impacts", "priority": 1},
+                {"name": "Earthbreaker", "priority": 2},
+            ],
+            [],
+            class_name="Warrior",
+            ascendancy="Titan",
+        )
+        self.assertEqual(plan_multi[1]["seed_id"], 50)
+        self.assertEqual(plan_multi[1]["points"], 2)
+        self.assertEqual(plan_multi[1]["edges"], [[50, 53], [53, 54]])
+        self.assertEqual(len(plan_multi[1]["edges"]), plan_multi[1]["points"])
+
+        # Markdown fallback ignores already-allocated nodes
+        fb = t.extract_passives_from_markdown(
+            "## 3. Passive tree\nGrab Heavy Strikes first, then Giant's Blood.",
+            allocated=[3],
+            class_name="Warrior",
+            ascendancy="Titan",
+        )
+        self.assertEqual([x["name"] for x in fb], ["Giant's Blood"])
+
+        # Bridge persistence, live re-resolution on allocate, and clear_ai_passives
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            c_p = tdp / "config.json"
+            m_p = tdp / "manual.json"
+            g_p = tdp / "goals.json"
+            ch_p = tdp / "chat.json"
+            with mock.patch.object(config, "_path", return_value=c_p), \
+                 mock.patch.object(config, "manual_profile_path", return_value=m_p), \
+                 mock.patch.object(config, "goals_path", return_value=g_p), \
+                 mock.patch.object(config, "chat_path", return_value=ch_p), \
+                 mock.patch.object(tree, "load", return_value=t):
+                manual.save(manual.ManualCharacter(name="RouteHero", class_name="Warrior", ascendancy="Titan", level=60), m_p)
+                profiles.save_chat(ch_p, [{"role": "user", "content": "hi"}], True, "hi", ai_passives=p_sp)
+                br = app_api.Bridge(config.Settings(language="en", provider="ollama"))
+                init_state = br.get_init_state()
+                self.assertEqual(len(init_state["ai_passives"]), 3)
+                self.assertFalse(init_state["ai_passives"][0]["allocated"])
+
+                tog = br.toggle_passive_node(3, True)
+                self.assertTrue(tog["ok"])
+                self.assertTrue(tog["ai_passives"][0]["allocated"])
+                self.assertFalse(tog["ai_passives"][1]["allocated"])
+                self.assertEqual(tog["ai_passives"][1]["edges"], [[3, 4]])
+
+                # send_chat updates ai_passives from markdown fallback when no JSON block
+                events = []
+                br._emit = lambda ev, data=None: events.append((ev, data))
+                with mock.patch.object(llm, "chat", return_value="## 3. Passive tree\nConsider taking Hulking Form next."):
+                    res_chat = br.send_chat("What ascendancy node?")
+                    self.assertTrue(res_chat["ok"])
+                    import time as _t
+                    for _ in range(50):
+                        if any(ev == "chat_done" for ev, _ in events):
+                            break
+                        _t.sleep(0.02)
+                done_ev = next((d for ev, d in events if ev == "chat_done"), None)
+                self.assertIsNotNone(done_ev)
+                self.assertEqual(done_ev["ai_passives"][0]["variant_effect_id"], 901)
+
+                # Persisted across reload & cleared cleanly
+                reloaded = profiles.load_chat(ch_p)
+                self.assertEqual(len(reloaded["ai_passives"]), 1)
+                clr = br.clear_ai_passives()
+                self.assertEqual(clr["ai_passives"], [])
+                self.assertEqual(profiles.load_chat(ch_p)["ai_passives"], [])
 
 
 if __name__ == "__main__":

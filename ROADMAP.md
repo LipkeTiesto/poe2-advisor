@@ -1,8 +1,8 @@
 # PoE2 Advisor Roadmap
 
-**Current release:** `v0.6.1` (2026-12-26)  
+**Current release:** `v0.6.2` (2026-12-26)  
 **Platform:** Windows 10/11 desktop companion (Python 3.12 + WebView2 / `pywebview`, Inno Setup installer)  
-**CI & Tests:** 67 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
+**CI & Tests:** 68 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
 
 > **How to maintain this file**
 > - Update `ROADMAP.md` in **every** feature PR or release commit.
@@ -51,6 +51,15 @@ Focus: long-term maintainability, user diagnostics, and trusted Windows distribu
 ---
 
 ## Completed Milestones
+
+### `v0.6.2` (2026-12-26)
+
+Complete PoE2 `1.0.1` Passive Skill Tree parity: anoint-only node hiding, ascendancy variants & dynamic unlockables, centered ascendancy view, and richer AI passive context.
+
+- [x] **Hide lineless anoint-only nodes (`DeliriumAnoint_*`)** — Automatically hide all `17` lineless anoint-only notables (including `Paragon` `20686`, `Kaom's Blessing`, `Unfettered`) from canvas/search/BFS while keeping them in `Tree.nodes` for PoB2/OAuth decode, leaving a single connected main-tree graph (`4,282` base nodes).
+- [x] **Dynamic `unlockConstraint`, `variantRequirement` & `isMultipleChoiceVariant` support** — Restore `Spirit Walker`'s `Sacred Unity`, Oracle's `176` Unseen Path nodes (live preview on hovering `The Unseen Path`), `16` main-tree unlockable nodes, `Master at Arms`'s `16` Warband variant nodes, and selectable variant options (`Far Shot`/`Point Blank`, `Brew Concoction`, `Lessons in War`, `Implanted Gems`, etc.) with `<VariantOverride>` parsing in `pob.py`, persistence in `manual.py` & `profiles.py`, and `Bridge.set_passive_variant()`.
+- [x] **Centered active Ascendancy view** — Translate the selected ascendancy constellation onto `(0, 0)` with a bridge spoke to the active class start hub, hide unselected outer islands, auto-infer `class_name` from `ascendancy`, and auto-fit `(0, 0)` on ascendancy change.
+- [x] **Full AI passive tree context & live delta tracking** — Pass resolved node names/stats (`isSwitchable` + `node_variants`) and aggregated `tree_stats` into `analysis.analyze()`, `prompts.build_context()` (keystones/ascendancy/notables + stats + total bonuses), `character_snapshot()` / `character_delta()` (class/ascendancy, added/removed notables & ascendancy nodes, legacy chat backfill), and display an `#ai-ctx-pill` indicator in the AI Advice tab.
 
 ### `v0.6.1` (2026-12-26)
 

@@ -73,6 +73,7 @@ class Analysis:
     pool_target: float = 0.0  # rough target for the level
     res_caps: dict = field(default_factory=lambda: {"fire_res": 75.0, "cold_res": 75.0, "lightning_res": 75.0, "chaos_res": 75.0})
     weapon_swap: list = field(default_factory=list)
+    tree_stats: list = field(default_factory=list)
 
 
 _MINION_KEYWORDS = (
@@ -276,13 +277,30 @@ def _res_caps(build: Build) -> dict[str, float]:
 def analyze(build: Build) -> Analysis:
     issues: list[Issue] = []
 
-    tinfo, nearby = None, []
+    tinfo, nearby, tree_stats = None, [], []
     keystones: set[str] = set()
     if build.nodes:
         t = tree_mod.load(build.tree_version)
         if t:
-            tinfo = t.describe(build.nodes)
-            nearby = t.nearby_unallocated(build.nodes)
+            nv = getattr(build, "node_variants", None) or {}
+            tinfo = t.describe(
+                build.nodes,
+                class_name=build.class_name,
+                ascendancy=build.ascendancy,
+                node_variants=nv,
+            )
+            nearby = t.nearby_unallocated(
+                build.nodes,
+                class_name=build.class_name,
+                ascendancy=build.ascendancy,
+                node_variants=nv,
+            )
+            tree_stats = t.summarize_stats(
+                build.nodes,
+                class_name=build.class_name,
+                ascendancy=build.ascendancy,
+                node_variants=nv,
+            )
             keystones = {n.name for n in tinfo["keystone"]}
 
     life, es = build.stat("Life"), build.stat("EnergyShield")
@@ -422,4 +440,5 @@ def analyze(build: Build) -> Analysis:
         blocked_slots=blocked_slots, ci=has_ci, keystones=sorted(keystones), overcap=overcap,
         archetype=archetype, blood_magic=has_bm, mom=has_mom,
         pool=pool, pool_target=expected, res_caps=res_caps, weapon_swap=weapon_swap,
+        tree_stats=tree_stats,
     )

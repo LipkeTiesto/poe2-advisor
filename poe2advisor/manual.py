@@ -25,6 +25,7 @@ class ManualCharacter:
     items: dict = field(default_factory=dict)  # slot -> Item
     skills: list = field(default_factory=list)  # [{"active": str, "level": int, "supports": [str]}]
     nodes: list = field(default_factory=list)  # allocated passive node IDs
+    node_variants: dict = field(default_factory=dict)  # node_id -> effect_id
     tree_version: str = ""
     notes: str = ""
     _last_ring: str = "Ring 2"
@@ -148,6 +149,11 @@ def to_build(char: ManualCharacter) -> pob.Build:
         main_group_index=1,
         tree_version=char.tree_version or "1_0",
         nodes=[int(n) for n in (char.nodes or []) if str(n).isdigit()],
+        node_variants={
+            int(k): int(v)
+            for k, v in (getattr(char, "node_variants", None) or {}).items()
+            if str(k).isdigit() and str(v).isdigit()
+        },
         notes=char.notes or "",
     )
     for k, v in (char.stats or {}).items():
@@ -205,6 +211,11 @@ def save(char: ManualCharacter, path=None) -> None:
         "items": {slot: asdict(it) for slot, it in char.items.items()},
         "skills": char.skills,
         "nodes": [int(n) for n in (char.nodes or []) if str(n).isdigit()],
+        "node_variants": {
+            str(k): int(v)
+            for k, v in (getattr(char, "node_variants", None) or {}).items()
+            if str(k).isdigit() and str(v).isdigit()
+        },
         "tree_version": char.tree_version,
         "notes": char.notes,
         "_last_ring": char._last_ring,
@@ -224,6 +235,12 @@ def load(path=None) -> ManualCharacter:
         for slot, idata in raw_items.items():
             if isinstance(idata, dict):
                 loaded_items[slot] = Item(**{k: v for k, v in idata.items() if k in Item.__dataclass_fields__})
+        raw_vars = data.get("node_variants") or {}
+        node_variants = {
+            int(k): int(v)
+            for k, v in raw_vars.items()
+            if isinstance(raw_vars, dict) and str(k).isdigit() and str(v).isdigit()
+        } if isinstance(raw_vars, dict) else {}
         return ManualCharacter(
             name=str(data.get("name") or ""),
             level=max(1, int(data.get("level") or 1)),
@@ -233,6 +250,7 @@ def load(path=None) -> ManualCharacter:
             items=loaded_items,
             skills=list(data.get("skills") or []),
             nodes=[int(n) for n in (data.get("nodes") or []) if str(n).isdigit()],
+            node_variants=node_variants,
             tree_version=str(data.get("tree_version") or ""),
             notes=str(data.get("notes") or ""),
             _last_ring=str(data.get("_last_ring") or "Ring 2"),

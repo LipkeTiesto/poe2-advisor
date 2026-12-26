@@ -68,6 +68,11 @@ def save_build_snapshot(path: Path, source: str, build: pob.Build | None, pob_co
             "items": {slot: asdict(it) for slot, it in (build.items or {}).items() if it is not None},
             "tree_version": build.tree_version,
             "nodes": [int(n) for n in (build.nodes or [])],
+            "node_variants": {
+                str(k): int(v)
+                for k, v in (getattr(build, "node_variants", None) or {}).items()
+                if str(k).isdigit() and str(v).isdigit()
+            },
             "notes": build.notes,
         },
     }
@@ -124,6 +129,11 @@ def load_build_snapshot(path: Path) -> dict | None:
             items=loaded_items,
             tree_version=str(raw_b.get("tree_version") or ""),
             nodes=[int(n) for n in (raw_b.get("nodes") or []) if str(n).isdigit()],
+            node_variants={
+                int(k): int(v)
+                for k, v in (raw_b.get("node_variants") or {}).items()
+                if str(k).isdigit() and str(v).isdigit()
+            } if isinstance(raw_b.get("node_variants"), dict) else {},
             notes=str(raw_b.get("notes") or ""),
         )
         return {

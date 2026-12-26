@@ -122,12 +122,12 @@ class TestWebUIE2E(unittest.TestCase):
                             page.evaluate(f"window.onAppEvent && window.onAppEvent({payload});")
 
                         # 1. Version badge + update pill opens Settings update box + check/progress UI
-                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.6.1")
+                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.6.2")
                         self.assertTrue(page.locator("#btn-update-pill").is_hidden())
                         emit("update_available", {
                             "available": True,
                             "latest": "v0.7.0",
-                            "current": "0.6.1",
+                            "current": "0.6.2",
                             "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.7.0",
                             "notes": "Updater release notes",
                             "is_installer": True,
@@ -144,7 +144,7 @@ class TestWebUIE2E(unittest.TestCase):
                             "update_info": {
                                 "available": True,
                                 "latest": "v0.7.1",
-                                "current": "0.6.1",
+                                "current": "0.6.2",
                                 "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.7.1",
                                 "is_installer": True,
                             },
@@ -442,11 +442,14 @@ class TestWebUIE2E(unittest.TestCase):
                         emit("ai_cancelled", {"full_chat": []})
                         self.assertTrue(page.locator("#btn-ai-stop").is_hidden())
 
-                        # 9. Passive Skill Tree tab: render canvas, curved arc, filter isOnlyImage, switchable node, allocate & persist
+                        # 9. Passive Skill Tree tab: curved arc, filter isOnlyImage & Paragon, switchable node, ascendancy variant & AI pill
                         synth_tree = tree_mod.Tree({
                             "constants": {"orbitRadii": [0, 80], "orbitAnglesByOrbit": [[0.0], [0.0, 1.57079632679]]},
-                            "classes": [{"name": "Warrior", "ascendancies": [{"name": "Titan"}]}],
-                            "groups": [{"x": 0.0, "y": 0.0, "nodes": ["1", "2", "3", "99"]}],
+                            "classes": [{"name": "Warrior", "ascendancies": [{"name": "Titan", "background": {"x": -1000.0, "y": 1000.0}}]}],
+                            "groups": [
+                                {"x": 0.0, "y": 0.0, "nodes": ["1", "2", "3", "99", "20686"]},
+                                {"x": -1000.0, "y": 1000.0, "nodes": ["50", "51"]},
+                            ],
                             "nodes": {
                                 "1": {"name": "Warrior Start", "classesStart": ["Warrior"], "group": 1, "orbit": 0, "orbitIndex": 0, "connections": [{"id": 2}]},
                                 "2": {
@@ -459,6 +462,27 @@ class TestWebUIE2E(unittest.TestCase):
                                 },
                                 "3": {"name": "Giant's Blood", "isKeystone": True, "stats": ["Wield Two-Handed Weapons in one hand"], "group": 1, "orbit": 1, "orbitIndex": 1, "connections": []},
                                 "99": {"name": "Hidden Mastery Icon", "isOnlyImage": True, "group": 1, "orbit": 0, "orbitIndex": 0, "connections": []},
+                                "20686": {
+                                    "name": "Paragon",
+                                    "isNotable": True,
+                                    "stringId": "DeliriumAnoint_Paragon",
+                                    "nodeOverlay": {"unalloc": "anointpassiveskillscreenframelargenormal.dds"},
+                                    "stats": ["+5 to all Attributes"],
+                                    "group": 1, "orbit": 0, "orbitIndex": 0, "connections": [],
+                                },
+                                "50": {"name": "Titan", "isAscendancyStart": True, "ascendancyName": "Titan", "group": 2, "orbit": 0, "orbitIndex": 0, "connections": [{"id": 51}]},
+                                "51": {
+                                    "name": "Titan Choice",
+                                    "isNotable": True,
+                                    "ascendancyName": "Titan",
+                                    "isMultipleChoiceVariant": True,
+                                    "stats": ["Select a blessing"],
+                                    "options": [
+                                        {"effectId": 1001, "name": "Choice Alpha", "stats": ["+20 to Armour"]},
+                                        {"effectId": 1002, "name": "Choice Beta", "stats": ["+30 to Life"]},
+                                    ],
+                                    "group": 2, "orbit": 1, "orbitIndex": 0, "connections": [],
+                                },
                             },
                         })
                         synth_tree.version = "1_0"
@@ -466,7 +490,9 @@ class TestWebUIE2E(unittest.TestCase):
                             page.click(".nav-item[data-view='passives']")
                             page.wait_for_selector("#view-passives.active #tree-canvas")
                             page.wait_for_function("document.querySelector('#tree-search-results').textContent.includes(\"Giant's Blood\")")
-                            self.assertNotIn("Hidden Mastery Icon", page.locator("#tree-search-results").inner_text())
+                            res_txt = page.locator("#tree-search-results").inner_text()
+                            self.assertNotIn("Hidden Mastery Icon", res_txt)
+                            self.assertNotIn("Paragon", res_txt)
                             page.select_option("#tree-class", "Warrior")
                             page.wait_for_function("document.querySelector('#tree-hud-stats').textContent.includes('Warrior')")
                             page.wait_for_function("document.querySelector('#tree-search-results').textContent.includes('Warrior Brute Strength')")
@@ -477,6 +503,19 @@ class TestWebUIE2E(unittest.TestCase):
                             self.assertIn("Giant's Blood", page.locator("#tree-allocated-body").inner_text())
                             self.assertIn("+10 to Strength", page.locator("#tree-stats-body").inner_text())
                             self.assertEqual(br._manual.nodes, [2, 3])
+                            # Select Titan ascendancy (auto-centered), allocate variant notable, switch variant
+                            page.select_option("#tree-ascendancy", "Titan")
+                            page.fill("#tree-search", "Titan Choice")
+                            page.wait_for_function("document.querySelector('#tree-search-results').textContent.includes('Titan Choice')")
+                            page.locator("#tree-search-results .tree-toggle-btn").first.click()
+                            page.wait_for_function("document.querySelector('#nav-tree-pill').textContent.includes('(3)')")
+                            page.locator("#tree-allocated-body .tree-variant-sel").select_option("1002")
+                            page.wait_for_function("document.querySelector('#tree-allocated-body').textContent.includes('Choice Beta')")
+                            self.assertIn("+30 to Life", page.locator("#tree-stats-body").inner_text())
+                            # Verify AI Advice tab shows active passive context indicator
+                            page.click(".nav-item[data-view='ai']")
+                            page.wait_for_selector("#view-ai.active #ai-ctx-pill:not([hidden])")
+                            self.assertIn("3", page.locator("#ai-ctx-pill").inner_text())
 
                         # 10. Layout at 960x640 has zero horizontal overflow across all tabs including passives
                         emit("leagues", {"leagues": ["Conquerors of Wraeclast"], "selected": "Conquerors of Wraeclast"})

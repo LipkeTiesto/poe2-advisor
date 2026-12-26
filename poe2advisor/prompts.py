@@ -107,12 +107,18 @@ def character_snapshot(a: Analysis | None) -> dict | None:
     for g in b.skills or []:
         if g.enabled and g.active:
             skills_list.append([g.active[0].name, int(g.active[0].level or 0), len(g.supports)])
+    ti = a.tree_info or {}
     return {
         "level": int(b.level or 1),
+        "class_name": str(b.class_name or ""),
+        "ascendancy": str(b.ascendancy or ""),
         "stats": stats,
         "items": items_map,
         "nodes_count": len(b.nodes or []),
         "keystones": sorted(a.keystones or []),
+        "ascendancy_nodes": sorted(n.name for n in (ti.get("ascendancy") or []) if getattr(n, "name", "")),
+        "notables": sorted(n.name for n in (ti.get("notable") or []) if getattr(n, "name", "")),
+        "tree_stats": [s["text"] for s in (getattr(a, "tree_stats", None) or [])[:15] if isinstance(s, dict) and s.get("text")],
         "skills": skills_list,
     }
 
@@ -124,6 +130,10 @@ def character_delta(prev: dict | None, curr: dict | None) -> str:
     changes: list[str] = []
     if curr.get("level") != prev.get("level"):
         changes.append(f"- Level: {prev.get('level')} → {curr.get('level')}")
+    if (curr.get("class_name") or "") != (prev.get("class_name") or "") or (curr.get("ascendancy") or "") != (prev.get("ascendancy") or ""):
+        p_cls = f"{prev.get('ascendancy')} ({prev.get('class_name')})" if prev.get("ascendancy") and prev.get("class_name") else (prev.get("ascendancy") or prev.get("class_name") or "—")
+        c_cls = f"{curr.get('ascendancy')} ({curr.get('class_name')})" if curr.get("ascendancy") and curr.get("class_name") else (curr.get("ascendancy") or curr.get("class_name") or "—")
+        changes.append(f"- Class/Ascendancy: {p_cls} → {c_cls}")
     p_stats = prev.get("stats") or {}
     c_stats = curr.get("stats") or {}
     stat_diffs = []
@@ -141,12 +151,40 @@ def character_delta(prev: dict | None, curr: dict | None) -> str:
         if pv != cv:
             changes.append(f"- {slot}: {pv or '(empty)'} → {cv or '(empty)'}")
 
-    if curr.get("nodes_count") != prev.get("nodes_count"):
+    nodes_changed = curr.get("nodes_count") != prev.get("nodes_count")
+    if nodes_changed:
         changes.append(f"- Passives allocated: {prev.get('nodes_count', 0)} → {curr.get('nodes_count', 0)}")
     if (curr.get("keystones") or []) != (prev.get("keystones") or []):
         old_k = ", ".join(prev.get("keystones") or []) or "none"
         new_k = ", ".join(curr.get("keystones") or []) or "none"
         changes.append(f"- Keystones: {old_k} → {new_k}")
+
+    prev_asc = set(prev.get("ascendancy_nodes") or [])
+    curr_asc = set(curr.get("ascendancy_nodes") or [])
+    if curr_asc != prev_asc:
+        added_asc = sorted(curr_asc - prev_asc)
+        removed_asc = sorted(prev_asc - curr_asc)
+        if added_asc:
+            changes.append("- Ascendancy passives added: " + ", ".join(added_asc))
+        if removed_asc:
+            changes.append("- Ascendancy passives removed: " + ", ".join(removed_asc))
+
+    prev_not = set(prev.get("notables") or [])
+    curr_not = set(curr.get("notables") or [])
+    if curr_not != prev_not:
+        added_not = sorted(curr_not - prev_not)
+        removed_not = sorted(prev_not - curr_not)
+        if added_not:
+            suffix = f" (+{len(added_not) - 12} more)" if len(added_not) > 12 else ""
+            changes.append("- Notables added: " + ", ".join(added_not[:12]) + suffix)
+        if removed_not:
+            suffix = f" (+{len(removed_not) - 12} more)" if len(removed_not) > 12 else ""
+            changes.append("- Notables removed: " + ", ".join(removed_not[:12]) + suffix)
+
+    if (nodes_changed or curr_asc != prev_asc or curr_not != prev_not) and (curr.get("tree_stats") or []) != (prev.get("tree_stats") or []):
+        ts = curr.get("tree_stats") or []
+        if ts:
+            changes.append("- Passive tree bonuses now: " + "; ".join(ts[:12]))
 
     if (curr.get("skills") or []) != (prev.get("skills") or []):
         sk_txt = ", ".join(f"{n} L{lv} ({sc} sup)" for n, lv, sc in (curr.get("skills") or [])[:6]) or "none"
@@ -210,13 +248,31 @@ def build_context(a: Analysis, budget: float, currency: str, league: str) -> str
 
     if a.tree_info:
         t = a.tree_info
+        asc_small = int(t.get("ascendancy_small") or 0)
+        asc_small_txt = f", {asc_small} ascendancy small" if asc_small else ""
         L += ["", "## Passive tree",
-              f"- Allocated: {len(b.nodes)} nodes ({t['small']} small, {t['jewel']} jewel sockets)",
-              "- Keystones: " + (", ".join(n.name for n in t["keystone"]) or "none"),
-              "- Ascendancy: " + (", ".join(n.name for n in t["ascendancy"]) or "none")]
+              f"- Allocated: {len(b.nodes)} nodes ({t['small']} small{asc_small_txt}, {t['jewel']} jewel sockets)"]
+        if t["keystone"]:
+            L.append("- Keystones:")
+            for n in t["keystone"]:
+                st_txt = f": {' / '.join(n.stats)}" if n.stats else ""
+                L.append(f"  - {n.name}{st_txt}")
+        else:
+            L.append("- Keystones: none")
+        if t["ascendancy"]:
+            L.append("- Ascendancy passives:")
+            for n in t["ascendancy"]:
+                st_txt = f": {' / '.join(n.stats)}" if n.stats else ""
+                L.append(f"  - {n.name}{st_txt}")
+        else:
+            L.append("- Ascendancy passives: none")
         L.append("- Notables:")
         for n in t["notable"]:
-            L.append(f"  - {n.name}: {' / '.join(n.stats)}")
+            st_txt = f": {' / '.join(n.stats)}" if n.stats else ""
+            L.append(f"  - {n.name}{st_txt}")
+        tree_stats = getattr(a, "tree_stats", None) or []
+        if tree_stats:
+            L.append("- Total passive tree bonuses: " + "; ".join(s["text"] for s in tree_stats[:20] if isinstance(s, dict) and s.get("text")))
         if a.nearby:
             L.append("- Nearby unallocated notables/keystones (distance in points):")
             for d, n in a.nearby:

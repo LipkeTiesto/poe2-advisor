@@ -6,7 +6,7 @@ import math
 import re
 import time
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import requests
 
@@ -18,6 +18,20 @@ CACHE_TTL = 7 * 86400  # 7 days
 DEFAULT_ORBIT_RADII = [0, 82, 164, 334, 488, 657, 839, 250, 1076, 1320]
 DEFAULT_SKILLS_PER_ORBIT = [1, 12, 24, 24, 72, 72, 72, 24, 72, 144]
 _NUM_RE = re.compile(r"([+-]?\d+(?:\.\d+)?)")
+
+
+def _get_variant(node_variants: dict | None, node_id: int) -> int | None:
+    if not node_variants:
+        return None
+    val = node_variants.get(node_id)
+    if val is None:
+        val = node_variants.get(str(node_id))
+    if val is None:
+        return None
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return None
 
 
 @dataclass
@@ -37,6 +51,11 @@ class Node:
     hidden: bool = False
     is_hide_connection: bool = False
     switch_options: dict = field(default_factory=dict)
+    is_anoint_only: bool = False
+    is_multiple_choice: bool = False
+    unlock_nodes: list = field(default_factory=list)
+    variant_req: dict | None = None
+    variant_options: list = field(default_factory=list)
 
 
 class Tree:
@@ -139,12 +158,40 @@ class Tree:
                         "ascendancy": str(opt_val.get("ascendancyName") or ""),
                     }
 
-            is_hidden = bool(
-                v.get("unlockConstraint")
-                or v.get("variantRequirement")
-                or v.get("sinister")
-                or v.get("isQuestReward")
-            )
+            sid_lower = str(v.get("stringId") or "").lower()
+            ov_unalloc = str((v.get("nodeOverlay") or {}).get("unalloc") or "").lower()
+            is_anoint_only = ("deliriumanoint" in sid_lower) or ("anoint" in ov_unalloc)
+
+            raw_uc = v.get("unlockConstraint")
+            unlock_nodes = [
+                int(x) for x in (raw_uc.get("nodes") or [])
+                if x is not None and str(x).isdigit()
+            ] if isinstance(raw_uc, dict) else []
+
+            raw_vr = v.get("variantRequirement")
+            variant_req = None
+            if isinstance(raw_vr, dict) and str(raw_vr.get("nodeId") or "").isdigit():
+                eff_raw = raw_vr.get("effectId")
+                variant_req = {
+                    "node_id": int(raw_vr["nodeId"]),
+                    "effect_id": int(eff_raw) if eff_raw is not None and str(eff_raw).isdigit() else None,
+                }
+
+            variant_options: list[dict] = []
+            if v.get("isMultipleChoiceVariant") and isinstance(v.get("options"), list):
+                for opt in v["options"]:
+                    if not isinstance(opt, dict):
+                        continue
+                    eid_raw = opt.get("effectId")
+                    if eid_raw is None or not str(eid_raw).isdigit():
+                        continue
+                    variant_options.append({
+                        "effect_id": int(eid_raw),
+                        "name": str(opt.get("name") or ""),
+                        "stats": list(opt.get("stats") or []),
+                    })
+
+            is_hidden = bool(v.get("sinister") or v.get("isQuestReward"))
 
             self.nodes[nid] = Node(
                 nid,
@@ -162,6 +209,11 @@ class Tree:
                 hidden=is_hidden,
                 is_hide_connection=bool(v.get("isHideConnection")),
                 switch_options=switch_options,
+                is_anoint_only=is_anoint_only,
+                is_multiple_choice=bool(v.get("isMultipleChoice")),
+                unlock_nodes=unlock_nodes,
+                variant_req=variant_req,
+                variant_options=variant_options,
             )
             self.adj.setdefault(nid, set())
 
@@ -186,6 +238,12 @@ class Tree:
                         continue
                     self.adj[nid].add(cid_int)
                     self.adj.setdefault(cid_int, set()).add(nid)
+
+        # Hide lineless anoint-only nodes (e.g. DeliriumAnoint_Paragon) from canvas/search/BFS
+        # while keeping them in self.nodes for PoB2/OAuth decode.
+        for n in self.nodes.values():
+            if n.is_anoint_only and not self.adj.get(n.id):
+                n.hidden = True
 
         # Deterministic fallback layout for minimal fixtures without group coordinates
         if self.nodes and all(n.x == 0.0 and n.y == 0.0 for n in self.nodes.values()):
@@ -352,7 +410,10 @@ class Tree:
                 "y": round(float(ay), 1),
             })
 
-        main_nodes = [n for n in self.nodes.values() if not n.ascendancy and not n.hidden]
+        main_nodes = [
+            n for n in self.nodes.values()
+            if not n.ascendancy and not n.hidden and not n.unlock_nodes and not n.variant_req
+        ]
         coord_nodes = main_nodes or [n for n in self.nodes.values() if not n.hidden] or list(self.nodes.values())
         if coord_nodes:
             xs = [n.x for n in coord_nodes]
@@ -379,10 +440,34 @@ class Tree:
                 "max_y": float(data.get("max_y") if data.get("max_y") is not None else 1000.0),
             }
 
-    def resolve_node(self, node: Node, class_name: str = "", ascendancy: str = "") -> tuple[str, list[str]]:
-        """Return effective (name, stats) applying isSwitchable overrides for class/ascendancy."""
+    def is_node_unlocked(self, node: Node, allocated_set: set[int]) -> bool:
+        if not node.unlock_nodes:
+            return True
+        return all(rid in allocated_set for rid in node.unlock_nodes)
+
+    def is_variant_visible(self, node: Node, allocated_set: set[int], node_variants: dict | None = None) -> bool:
+        if not node.variant_req:
+            return True
+        pid = node.variant_req["node_id"]
+        req_eff = node.variant_req["effect_id"]
+        chosen = _get_variant(node_variants, pid) if pid in allocated_set else None
+        if req_eff is None:
+            return chosen is None
+        return chosen == req_eff or node.id in allocated_set
+
+    def resolve_node(
+        self,
+        node: Node,
+        class_name: str = "",
+        ascendancy: str = "",
+        node_variants: dict | None = None,
+    ) -> tuple[str, list[str]]:
+        """Return effective (name, stats) applying isSwitchable and isMultipleChoiceVariant overrides."""
+        eff_name = node.name
+        eff_stats = list(node.stats)
         opts = node.switch_options
         if opts:
+            matched = False
             for candidate in (ascendancy, class_name):
                 cand = str(candidate or "").strip().lower()
                 if not cand:
@@ -390,9 +475,45 @@ class Tree:
                 for ok, ov in opts.items():
                     if ok.lower() == cand:
                         eff_name = ov.get("name") or node.name
-                        eff_stats = ov.get("stats") if ov.get("stats") is not None else node.stats
-                        return eff_name, list(eff_stats)
-        return node.name, list(node.stats)
+                        eff_stats = list(ov["stats"]) if ov.get("stats") is not None else list(node.stats)
+                        matched = True
+                        break
+                if matched:
+                    break
+
+        if node.variant_options:
+            chosen = _get_variant(node_variants, node.id)
+            if chosen is not None:
+                opt = next((o for o in node.variant_options if o["effect_id"] == chosen), None)
+                if opt is not None:
+                    eff_name = opt.get("name") or eff_name
+                    merged: list[str] = []
+                    for st in eff_stats:
+                        sl = str(st or "").strip()
+                        if not sl or sl.startswith("Select ") or sl.startswith("Enables a set of passives"):
+                            continue
+                        if sl not in merged:
+                            merged.append(sl)
+                    for st in opt.get("stats") or []:
+                        sl = str(st or "").strip()
+                        if sl and sl not in merged:
+                            merged.append(sl)
+                    eff_stats = merged
+            elif not eff_stats:
+                choices = [o["name"] for o in node.variant_options if o.get("name")]
+                if choices:
+                    eff_stats = [f"Choice: {' / '.join(choices)}"]
+        elif not eff_stats and node.is_multiple_choice:
+            choice_names: list[str] = []
+            for nb in sorted(self.adj.get(node.id, ())):
+                nb_node = self.nodes.get(nb)
+                if nb_node and not nb_node.hidden and nb_node.ascendancy and nb_node.name and nb_node.stats:
+                    if nb_node.name not in choice_names:
+                        choice_names.append(nb_node.name)
+            if choice_names:
+                eff_stats = [f"Choice: {' / '.join(choice_names)}"]
+
+        return eff_name, eff_stats
 
     def _node_belongs_to_asc(self, node: Node, ascendancy: str) -> bool:
         al = str(ascendancy or "").strip().lower()
@@ -423,27 +544,57 @@ class Tree:
                 return n.id
         return None
 
-    def describe(self, ids) -> dict:
-        out = {"keystone": [], "notable": [], "ascendancy": [], "jewel": 0, "small": 0}
+    def describe(
+        self,
+        ids,
+        class_name: str = "",
+        ascendancy: str = "",
+        node_variants: dict | None = None,
+    ) -> dict:
+        out = {
+            "keystone": [],
+            "notable": [],
+            "ascendancy": [],
+            "jewel": 0,
+            "small": 0,
+            "ascendancy_small": 0,
+        }
         for i in ids:
-            n = self.nodes.get(i)
+            n = self.nodes.get(int(i))
             if not n:
                 continue
+            eff_name, eff_stats = self.resolve_node(
+                n,
+                class_name=class_name,
+                ascendancy=ascendancy,
+                node_variants=node_variants,
+            )
+            rnode = replace(n, name=eff_name, stats=eff_stats)
             if n.ascendancy and n.kind in ("notable", "keystone"):
-                out["ascendancy"].append(n)
+                out["ascendancy"].append(rnode)
             elif n.kind == "keystone":
-                out["keystone"].append(n)
+                out["keystone"].append(rnode)
             elif n.kind == "notable":
-                out["notable"].append(n)
+                out["notable"].append(rnode)
             elif n.kind == "jewel":
                 out["jewel"] += 1
+            elif n.kind == "normal" and n.ascendancy:
+                out["ascendancy_small"] += 1
             elif n.kind == "normal" and not n.ascendancy:
                 out["small"] += 1
         return out
 
-    def nearby_unallocated(self, allocated, max_dist: int = 4, limit: int = 40) -> list:
+    def nearby_unallocated(
+        self,
+        allocated,
+        max_dist: int = 4,
+        limit: int = 40,
+        class_name: str = "",
+        ascendancy: str = "",
+        node_variants: dict | None = None,
+    ) -> list:
         """Notables/keystones reachable within max_dist steps from the allocated tree."""
-        alloc = set(allocated)
+        alloc = {int(x) for x in (allocated or []) if str(x).isdigit()}
         dist = {i: 0 for i in alloc if i in self.adj}
         q = deque(dist.keys())
         found = []
@@ -458,14 +609,31 @@ class Tree:
                 node = self.nodes.get(nb)
                 if not node or node.hidden or node.ascendancy or node.kind == "start":
                     continue
+                if not self.is_node_unlocked(node, alloc):
+                    continue
+                if not self.is_variant_visible(node, alloc, node_variants):
+                    continue
                 dist[nb] = d + 1
                 q.append(nb)
                 if node.kind in ("notable", "keystone"):
-                    found.append((d + 1, node))
+                    eff_name, eff_stats = self.resolve_node(
+                        node,
+                        class_name=class_name,
+                        ascendancy=ascendancy,
+                        node_variants=node_variants,
+                    )
+                    found.append((d + 1, replace(node, name=eff_name, stats=eff_stats)))
         found.sort(key=lambda x: x[0])
         return found[:limit]
 
-    def shortest_path(self, allocated, target_id: int, class_name: str = "", ascendancy: str = "") -> list[int]:
+    def shortest_path(
+        self,
+        allocated,
+        target_id: int,
+        class_name: str = "",
+        ascendancy: str = "",
+        node_variants: dict | None = None,
+    ) -> list[int]:
         """Return shortest sequence of unallocated node IDs connecting tree to target_id."""
         target_id = int(target_id)
         target = self.nodes.get(target_id)
@@ -511,6 +679,10 @@ class Tree:
                     continue
                 if node.hidden and nb != target_id and nb not in alloc:
                     continue
+                if not self.is_node_unlocked(node, alloc) and nb not in alloc:
+                    continue
+                if not self.is_variant_visible(node, alloc, node_variants) and nb not in alloc:
+                    continue
                 if not self._node_belongs_to_asc(node, eff_asc):
                     continue
                 parent[nb] = cur
@@ -529,15 +701,29 @@ class Tree:
         path.reverse()
         return path or [target_id]
 
-    def search(self, query: str, kind: str = "", ascendancy: str = "", limit: int = 60, class_name: str = "") -> list[Node]:
+    def search(
+        self,
+        query: str,
+        kind: str = "",
+        ascendancy: str = "",
+        limit: int = 60,
+        class_name: str = "",
+        allocated=None,
+        node_variants: dict | None = None,
+    ) -> list[Node]:
         q = str(query or "").strip().lower()
         k_filter = str(kind or "").strip().lower()
         asc_filter = str(ascendancy or "").strip().lower()
+        alloc_set = {int(x) for x in (allocated or []) if str(x).isdigit()}
         kind_rank = {"keystone": 0, "notable": 1, "jewel": 2, "normal": 3, "start": 4}
         hits: list[tuple[tuple, Node]] = []
 
         for n in self.nodes.values():
             if n.kind == "start" or n.hidden:
+                continue
+            if not self.is_node_unlocked(n, alloc_set) and n.id not in alloc_set:
+                continue
+            if not self.is_variant_visible(n, alloc_set, node_variants):
                 continue
             if asc_filter and not self._node_belongs_to_asc(n, asc_filter):
                 continue
@@ -547,10 +733,23 @@ class Tree:
                         continue
                 elif n.kind != k_filter:
                     continue
-            eff_name, eff_stats = self.resolve_node(n, class_name=class_name, ascendancy=ascendancy)
+            eff_name, eff_stats = self.resolve_node(
+                n,
+                class_name=class_name,
+                ascendancy=ascendancy,
+                node_variants=node_variants,
+            )
             name_l = eff_name.lower()
             stats_l = " ".join(eff_stats).lower()
-            if q and q not in name_l and q not in stats_l:
+            var_l = ""
+            if n.variant_options:
+                parts = []
+                for o in n.variant_options:
+                    if o.get("name"):
+                        parts.append(o["name"])
+                    parts.extend(o.get("stats") or [])
+                var_l = " ".join(parts).lower()
+            if q and q not in name_l and q not in stats_l and q not in var_l:
                 continue
             if not q:
                 match_rank = 3
@@ -569,17 +768,28 @@ class Tree:
         hits.sort(key=lambda x: x[0])
         return [n for _r, n in hits[:limit]]
 
-    def summarize_stats(self, ids, class_name: str = "", ascendancy: str = "") -> list[dict]:
+    def summarize_stats(
+        self,
+        ids,
+        class_name: str = "",
+        ascendancy: str = "",
+        node_variants: dict | None = None,
+    ) -> list[dict]:
         """Aggregate numeric passive stats across allocated nodes."""
         totals: dict[str, dict] = {}
         for i in ids:
             n = self.nodes.get(int(i))
             if not n or n.kind == "start":
                 continue
-            _eff_name, eff_stats = self.resolve_node(n, class_name=class_name, ascendancy=ascendancy)
+            _eff_name, eff_stats = self.resolve_node(
+                n,
+                class_name=class_name,
+                ascendancy=ascendancy,
+                node_variants=node_variants,
+            )
             for raw_stat in eff_stats:
                 s = str(raw_stat or "").strip()
-                if not s:
+                if not s or s.startswith("Choice: "):
                     continue
                 nums = _NUM_RE.findall(s)
                 if len(nums) == 1:
@@ -624,6 +834,21 @@ class Tree:
             for n in visible_nodes
             if n.switch_options
         }
+        unlock_reqs = {
+            str(n.id): list(n.unlock_nodes)
+            for n in visible_nodes
+            if n.unlock_nodes
+        }
+        variant_reqs = {
+            str(n.id): [n.variant_req["node_id"], n.variant_req["effect_id"]]
+            for n in visible_nodes
+            if n.variant_req
+        }
+        variant_opts = {
+            str(n.id): [[o["effect_id"], o["name"], o["stats"]] for o in n.variant_options]
+            for n in visible_nodes
+            if n.variant_options
+        }
         return {
             "version": self.version,
             "bounds": dict(self.bounds),
@@ -645,6 +870,9 @@ class Tree:
             ],
             "edges": [list(e) for e in self.connectors],
             "switch_opts": switch_opts,
+            "unlock_reqs": unlock_reqs,
+            "variant_reqs": variant_reqs,
+            "variant_opts": variant_opts,
         }
 
 

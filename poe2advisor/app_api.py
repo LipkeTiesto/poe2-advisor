@@ -315,6 +315,11 @@ class Bridge:
             "items": {slot: self._serialize_item(it) for slot, it in self._manual.items.items()},
             "skills": list(self._manual.skills),
             "nodes": [int(n) for n in (self._manual.nodes or []) if str(n).isdigit()],
+            "node_variants": {
+                str(k): int(v)
+                for k, v in (getattr(self._manual, "node_variants", None) or {}).items()
+                if str(k).isdigit() and str(v).isdigit()
+            },
             "tree_version": self._manual.tree_version,
             "notes": self._manual.notes,
             "gear_count": sum(1 for s in GEAR_SLOTS if s in self._manual.items),
@@ -336,23 +341,30 @@ class Bridge:
             })
         return out
 
-    def _serialize_tree_summary(self, t, nodes: list[int], class_name: str = "", ascendancy: str = "") -> dict:
+    def _serialize_tree_summary(
+        self,
+        t,
+        nodes: list[int],
+        class_name: str = "",
+        ascendancy: str = "",
+        node_variants: dict | None = None,
+    ) -> dict:
         clean_nodes = [int(n) for n in (nodes or []) if str(n).isdigit()]
-        ti = t.describe(clean_nodes)
-        nearby = t.nearby_unallocated(clean_nodes)
-        stats_summary = t.summarize_stats(clean_nodes, class_name=class_name, ascendancy=ascendancy)[:40]
+        nv = node_variants or {}
+        ti = t.describe(clean_nodes, class_name=class_name, ascendancy=ascendancy, node_variants=nv)
+        nearby = t.nearby_unallocated(clean_nodes, class_name=class_name, ascendancy=ascendancy, node_variants=nv)
+        stats_summary = t.summarize_stats(clean_nodes, class_name=class_name, ascendancy=ascendancy, node_variants=nv)[:40]
 
         def _fmt_node(n):
-            eff_name, eff_stats = t.resolve_node(n, class_name=class_name, ascendancy=ascendancy)
-            return {"id": n.id, "name": eff_name, "stats": eff_stats}
+            return {"id": n.id, "name": n.name, "stats": list(n.stats)}
 
         def _fmt_nearby(d, n):
-            eff_name, eff_stats = t.resolve_node(n, class_name=class_name, ascendancy=ascendancy)
-            return {"id": n.id, "dist": d, "name": eff_name, "stats": eff_stats}
+            return {"id": n.id, "dist": d, "name": n.name, "stats": list(n.stats)}
 
         return {
             "allocated": len(clean_nodes),
             "small": ti["small"],
+            "ascendancy_small": int(ti.get("ascendancy_small") or 0),
             "jewels": ti["jewel"],
             "keystones": [_fmt_node(n) for n in ti["keystone"]],
             "ascendancy": [_fmt_node(n) for n in ti["ascendancy"]],
@@ -424,11 +436,13 @@ class Bridge:
             tree_out = {
                 "allocated": len(b.nodes),
                 "small": ti["small"],
+                "ascendancy_small": int(ti.get("ascendancy_small") or 0),
                 "jewels": ti["jewel"],
                 "keystones": [{"id": n.id, "name": n.name, "stats": n.stats} for n in ti["keystone"]],
                 "ascendancy": [{"id": n.id, "name": n.name, "stats": n.stats} for n in ti["ascendancy"]],
                 "notables": [{"id": n.id, "name": n.name, "stats": n.stats} for n in ti["notable"]],
                 "nearby": [{"id": n.id, "dist": d, "name": n.name, "stats": n.stats} for d, n in a.nearby[:24]],
+                "stats_summary": list(getattr(a, "tree_stats", None) or [])[:40],
             }
         stats_map = {}
         for k in (
@@ -462,6 +476,11 @@ class Bridge:
             "weapon_swap": weapon_swap_out,
             "skills": skills_out,
             "nodes": [int(n) for n in (b.nodes or []) if str(n).isdigit()],
+            "node_variants": {
+                str(k): int(v)
+                for k, v in (getattr(b, "node_variants", None) or {}).items()
+                if str(k).isdigit() and str(v).isdigit()
+            },
             "tree_version": b.tree_version,
             "tree": tree_out,
             "notes": b.notes,
@@ -1205,7 +1224,22 @@ class Bridge:
                 self._chat_char_snap = prompts.character_snapshot(self._analysis)
             else:
                 curr_snap = prompts.character_snapshot(self._analysis)
-                delta = prompts.character_delta(self._chat_char_snap, curr_snap)
+                base_snap = self._chat_char_snap
+                if base_snap is None and self._analysis is not None and (self._analysis.build.nodes or []):
+                    base_snap = {
+                        "level": 0,
+                        "class_name": "",
+                        "ascendancy": "",
+                        "stats": {},
+                        "items": {},
+                        "nodes_count": 0,
+                        "keystones": [],
+                        "ascendancy_nodes": [],
+                        "notables": [],
+                        "tree_stats": [],
+                        "skills": [],
+                    }
+                delta = prompts.character_delta(base_snap, curr_snap)
                 if delta:
                     self._chat_history.append({"role": "user", "content": f"{delta}\n\n{q}", "display": q})
                     self._chat_char_snap = curr_snap
@@ -1558,26 +1592,32 @@ class Bridge:
         if payload is None:
             payload = t.to_canvas_payload()
             self._tree_payload_cache[t_ver] = payload
-        nodes = (
-            list(self._build.nodes or [])
-            if self._source in ("pob", "oauth") and self._build is not None
-            else list(self._manual.nodes or [])
+        if self._source in ("pob", "oauth") and self._build is not None:
+            nodes = list(self._build.nodes or [])
+            variants = dict(getattr(self._build, "node_variants", None) or {})
+            class_name = self._build.class_name
+            ascendancy = self._build.ascendancy
+        else:
+            nodes = list(self._manual.nodes or [])
+            variants = dict(getattr(self._manual, "node_variants", None) or {})
+            class_name = self._manual.class_name
+            ascendancy = self._manual.ascendancy
+        summary = self._serialize_tree_summary(
+            t,
+            nodes,
+            class_name=class_name,
+            ascendancy=ascendancy,
+            node_variants=variants,
         )
-        class_name = (
-            self._build.class_name
-            if self._source in ("pob", "oauth") and self._build is not None
-            else self._manual.class_name
-        )
-        ascendancy = (
-            self._build.ascendancy
-            if self._source in ("pob", "oauth") and self._build is not None
-            else self._manual.ascendancy
-        )
-        summary = self._serialize_tree_summary(t, nodes, class_name=class_name, ascendancy=ascendancy)
         return {
             "ok": True,
             "tree": payload,
             "allocated": [int(n) for n in nodes if str(n).isdigit()],
+            "node_variants": {
+                str(k): int(v)
+                for k, v in variants.items()
+                if str(k).isdigit() and str(v).isdigit()
+            },
             "source": self._source,
             "class_name": class_name,
             "ascendancy": ascendancy,
@@ -1598,19 +1638,35 @@ class Bridge:
 
         if self._source in ("pob", "oauth") and self._build is not None:
             cur = [int(x) for x in (self._build.nodes or []) if str(x).isdigit()]
+            variants = {
+                int(k): int(v)
+                for k, v in (getattr(self._build, "node_variants", None) or {}).items()
+                if str(k).isdigit() and str(v).isdigit()
+            }
             cls_name = self._build.class_name
             asc_name = self._build.ascendancy
         else:
             cur = [int(x) for x in (self._manual.nodes or []) if str(x).isdigit()]
+            variants = {
+                int(k): int(v)
+                for k, v in (getattr(self._manual, "node_variants", None) or {}).items()
+                if str(k).isdigit() and str(v).isdigit()
+            }
             cls_name = self._manual.class_name
             asc_name = self._manual.ascendancy
 
         cur_set = set(cur)
         if nid in cur_set:
             updated = [x for x in cur if x != nid]
+            variants.pop(nid, None)
+            # Drop child variantRequirement nodes that depended on the removed parent node
+            updated = [
+                x for x in updated
+                if not ((tn := t.nodes.get(x)) and tn.variant_req and tn.variant_req["node_id"] == nid)
+            ]
         else:
             if auto_path:
-                path = t.shortest_path(cur, nid, class_name=cls_name, ascendancy=asc_name)
+                path = t.shortest_path(cur, nid, class_name=cls_name, ascendancy=asc_name, node_variants=variants)
                 add_ids = path or [nid]
             else:
                 add_ids = [nid]
@@ -1619,14 +1675,19 @@ class Bridge:
                 if aid not in cur_set:
                     updated.append(aid)
                     cur_set.add(aid)
+                tn = t.nodes.get(aid)
+                if tn and tn.variant_options and aid not in variants:
+                    variants[aid] = tn.variant_options[0]["effect_id"]
 
         if self._source in ("pob", "oauth") and self._build is not None:
             self._build.nodes = updated
+            self._build.node_variants = variants
             if not self._build.tree_version:
                 self._build.tree_version = t.version or ver
             a_dict = self._set_active_build(self._build, self._source, pob_code=self._active_pob_code)
         else:
             self._manual.nodes = updated
+            self._manual.node_variants = variants
             self._manual.tree_version = t.version or ver
             self._save_manual()
             a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
@@ -1634,7 +1695,86 @@ class Bridge:
         return {
             "ok": True,
             "allocated": updated,
-            "summary": self._serialize_tree_summary(t, updated, class_name=cls_name, ascendancy=asc_name),
+            "node_variants": {str(k): int(v) for k, v in variants.items()},
+            "summary": self._serialize_tree_summary(t, updated, class_name=cls_name, ascendancy=asc_name, node_variants=variants),
+            "analysis": a_dict,
+            "manual": self._serialize_manual(),
+            "profiles": self._serialize_profiles(),
+        }
+
+    def set_passive_variant(self, node_id: int, effect_id: int) -> dict:
+        try:
+            nid = int(node_id)
+            eid = int(effect_id)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "Invalid node or variant ID"}
+        ver = self._active_tree_version()
+        t = tree_mod.load(ver)
+        if t is None:
+            return {"ok": False, "error": "Passive tree data unavailable"}
+        tn = t.nodes.get(nid)
+        if tn is None:
+            return {"ok": False, "error": "Node not found"}
+        valid_eids = {int(o["effect_id"]) for o in (tn.variant_options or [])}
+        if eid not in valid_eids:
+            return {"ok": False, "error": "Invalid variant option"}
+
+        if self._source in ("pob", "oauth") and self._build is not None:
+            cur = [int(x) for x in (self._build.nodes or []) if str(x).isdigit()]
+            variants = {
+                int(k): int(v)
+                for k, v in (getattr(self._build, "node_variants", None) or {}).items()
+                if str(k).isdigit() and str(v).isdigit()
+            }
+            cls_name = self._build.class_name
+            asc_name = self._build.ascendancy
+        else:
+            cur = [int(x) for x in (self._manual.nodes or []) if str(x).isdigit()]
+            variants = {
+                int(k): int(v)
+                for k, v in (getattr(self._manual, "node_variants", None) or {}).items()
+                if str(k).isdigit() and str(v).isdigit()
+            }
+            cls_name = self._manual.class_name
+            asc_name = self._manual.ascendancy
+
+        updated = list(cur)
+        if nid not in set(updated):
+            path = t.shortest_path(updated, nid, class_name=cls_name, ascendancy=asc_name, node_variants=variants)
+            for aid in (path or [nid]):
+                if aid not in updated:
+                    updated.append(aid)
+
+        variants[nid] = eid
+        # Remove allocated variantRequirement children belonging to a different option of this node
+        updated = [
+            x for x in updated
+            if not (
+                (cn := t.nodes.get(x))
+                and cn.variant_req
+                and cn.variant_req["node_id"] == nid
+                and cn.variant_req["effect_id"] != eid
+            )
+        ]
+
+        if self._source in ("pob", "oauth") and self._build is not None:
+            self._build.nodes = updated
+            self._build.node_variants = variants
+            if not self._build.tree_version:
+                self._build.tree_version = t.version or ver
+            a_dict = self._set_active_build(self._build, self._source, pob_code=self._active_pob_code)
+        else:
+            self._manual.nodes = updated
+            self._manual.node_variants = variants
+            self._manual.tree_version = t.version or ver
+            self._save_manual()
+            a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
+
+        return {
+            "ok": True,
+            "allocated": updated,
+            "node_variants": {str(k): int(v) for k, v in variants.items()},
+            "summary": self._serialize_tree_summary(t, updated, class_name=cls_name, ascendancy=asc_name, node_variants=variants),
             "analysis": a_dict,
             "manual": self._serialize_manual(),
             "profiles": self._serialize_profiles(),
@@ -1658,33 +1798,50 @@ class Bridge:
         t = tree_mod.load(ver)
 
         if self._source in ("pob", "oauth") and self._build is not None:
+            eff_cls = str(class_name).strip() if class_name is not None else self._build.class_name
+            eff_asc = str(ascendancy).strip() if ascendancy is not None else self._build.ascendancy
+            if eff_asc and not eff_cls and t is not None:
+                meta = next((a for a in t.ascendancies if a["name"].lower() == eff_asc.lower()), None)
+                if meta and meta.get("class_name"):
+                    eff_cls = meta["class_name"]
+            variants = {
+                int(k): int(v)
+                for k, v in (getattr(self._build, "node_variants", None) or {}).items()
+                if str(k).isdigit() and str(v).isdigit() and int(k) in seen
+            }
             self._build.nodes = clean
-            if class_name is not None:
-                self._build.class_name = str(class_name).strip()
-            if ascendancy is not None:
-                self._build.ascendancy = str(ascendancy).strip()
+            self._build.node_variants = variants
+            self._build.class_name = eff_cls
+            self._build.ascendancy = eff_asc
             if t is not None and not self._build.tree_version:
                 self._build.tree_version = t.version or ver
-            eff_cls = self._build.class_name
-            eff_asc = self._build.ascendancy
             a_dict = self._set_active_build(self._build, self._source, pob_code=self._active_pob_code)
         else:
+            eff_cls = str(class_name).strip() if class_name is not None else self._manual.class_name
+            eff_asc = str(ascendancy).strip() if ascendancy is not None else self._manual.ascendancy
+            if eff_asc and not eff_cls and t is not None:
+                meta = next((a for a in t.ascendancies if a["name"].lower() == eff_asc.lower()), None)
+                if meta and meta.get("class_name"):
+                    eff_cls = meta["class_name"]
+            variants = {
+                int(k): int(v)
+                for k, v in (getattr(self._manual, "node_variants", None) or {}).items()
+                if str(k).isdigit() and str(v).isdigit() and int(k) in seen
+            }
             self._manual.nodes = clean
-            if class_name is not None:
-                self._manual.class_name = str(class_name).strip()
-            if ascendancy is not None:
-                self._manual.ascendancy = str(ascendancy).strip()
+            self._manual.node_variants = variants
+            self._manual.class_name = eff_cls
+            self._manual.ascendancy = eff_asc
             if t is not None:
                 self._manual.tree_version = t.version or ver
-            eff_cls = self._manual.class_name
-            eff_asc = self._manual.ascendancy
             self._save_manual()
             a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
 
         return {
             "ok": True,
             "allocated": clean,
-            "summary": self._serialize_tree_summary(t, clean, class_name=eff_cls, ascendancy=eff_asc) if t else None,
+            "node_variants": {str(k): int(v) for k, v in variants.items()},
+            "summary": self._serialize_tree_summary(t, clean, class_name=eff_cls, ascendancy=eff_asc, node_variants=variants) if t else None,
             "analysis": a_dict,
             "manual": self._serialize_manual(),
             "profiles": self._serialize_profiles(),

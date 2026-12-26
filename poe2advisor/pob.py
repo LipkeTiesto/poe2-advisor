@@ -51,6 +51,7 @@ class Build:
     items: dict = field(default_factory=dict)  # slot -> Item
     tree_version: str = ""
     nodes: list = field(default_factory=list)
+    node_variants: dict = field(default_factory=dict)  # node_id -> effect_id
     notes: str = ""
 
     def stat(self, name: str, default: float = 0.0) -> float:
@@ -190,6 +191,13 @@ def parse(xml_text: str) -> Build:
             spec = specs[idx] if 0 <= idx < len(specs) else specs[0]
             b.tree_version = spec.get("treeVersion", "")
             b.nodes = [int(n) for n in (spec.get("nodes") or "").split(",") if n.strip().isdigit()]
+            ov_el = spec.find("Overrides")
+            if ov_el is not None:
+                for vo in ov_el.findall("VariantOverride"):
+                    nid_s = str(vo.get("nodeId") or "").strip()
+                    eid_s = str(vo.get("effectId") or "").strip()
+                    if nid_s.isdigit() and eid_s.isdigit():
+                        b.node_variants[int(nid_s)] = int(eid_s)
 
     ne = root.find("Notes")
     if ne is not None and ne.text:

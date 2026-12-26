@@ -879,7 +879,7 @@ Implicits: 0
                 self.assertNotIn("api_keys", ser)
                 self.assertTrue(ser["api_keys_configured"]["gemini"])
                 self.assertNotIn("AIzaSecret123456", ser["api_keys_masked"]["gemini"])
-                self.assertEqual(ser["version"], "0.6.1")
+                self.assertEqual(ser["version"], "0.6.2")
 
                 # Blank string preserves existing key
                 br.save_settings({"api_keys": {"gemini": ""}})
@@ -2910,11 +2910,21 @@ class TestV06Features(unittest.TestCase):
                 "11": {"name": "Orb Neg B", "stats": [], "x": 400.0, "y": 0.0, "connections": []},
                 # Decorative wheel-center icon — must be dropped completely
                 "10": {"name": "Lightning Mastery", "isOnlyImage": True, "group": 1, "orbit": 0, "orbitIndex": 0, "connections": [{"id": 4}]},
-                # Hidden nodes (must remain in t.nodes, hidden from canvas/search/nearby/default BFS)
-                "20": {"name": "Hidden Constraint", "isNotable": True, "unlockConstraint": {"type": "test"}, "stats": ["+50 to Life"], "x": 150.0, "y": 0.0, "connections": [{"id": 23}]},
+                # Hidden permanent nodes (must remain in t.nodes, hidden from canvas/search/nearby/default BFS)
+                "20": {"name": "Hidden Constraint", "isNotable": True, "unlockConstraint": {"nodes": [999]}, "stats": ["+50 to Life"], "x": 150.0, "y": 0.0, "connections": [{"id": 23}]},
                 "21": {"name": "Hidden Quest", "isNotable": True, "isQuestReward": True, "stats": ["+10% to Fire Resistance"], "x": 160.0, "y": 10.0, "connections": []},
                 "22": {"name": "Hidden Sinister", "isJewelSocket": True, "sinister": True, "x": 170.0, "y": 20.0, "connections": []},
                 "23": {"name": "Blocked Target", "isNotable": True, "stats": ["+5% to Crit"], "x": 220.0, "y": 0.0, "connections": []},
+                # Lineless DeliriumAnoint node (like Paragon 20686) — must be marked hidden
+                "20686": {
+                    "name": "Paragon",
+                    "isNotable": True,
+                    "stringId": "DeliriumAnoint_Paragon",
+                    "nodeOverlay": {"unalloc": "anointpassiveskillscreenframelargenormal.dds"},
+                    "stats": ["+5% to Quality of all Skills", "+5 to all Attributes"],
+                    "x": 4.3, "y": 2597.5,
+                    "connections": [],
+                },
                 # Abyssal Lich switchable node with omitted name/stats inheriting base values
                 "30": {
                     "name": "Lich Core",
@@ -2926,16 +2936,52 @@ class TestV06Features(unittest.TestCase):
                     "x": -1000.0, "y": -1000.0,
                     "connections": [],
                 },
+                # isMultipleChoiceVariant + variantRequirement nodes
+                "40": {
+                    "name": "War Style",
+                    "isNotable": True,
+                    "ascendancyName": "Lich",
+                    "isMultipleChoiceVariant": True,
+                    "stats": ["Select a style"],
+                    "options": [
+                        {"effectId": 101, "name": "Redblade", "stats": ["+15% to Fire Resistance"]},
+                        {"effectId": 102, "name": "Brinerot", "stats": ["+15% to Lightning Resistance"]},
+                    ],
+                    "x": -900.0, "y": -900.0,
+                    "connections": [],
+                },
+                "41": {
+                    "name": "Warband Placeholder",
+                    "isNotable": True,
+                    "ascendancyName": "Lich",
+                    "variantRequirement": {"nodeId": 40},
+                    "stats": ["Select a style first"],
+                    "x": -850.0, "y": -900.0,
+                    "connections": [],
+                },
+                "42": {
+                    "name": "Redblade Bonus",
+                    "isNotable": True,
+                    "ascendancyName": "Lich",
+                    "variantRequirement": {"nodeId": 40, "effectId": 101},
+                    "stats": ["+25% to Fire Damage"],
+                    "x": -800.0, "y": -900.0,
+                    "connections": [],
+                },
             },
         }
         t = tree.Tree(raw_tree)
         # isOnlyImage completely removed
         self.assertNotIn(10, t.nodes)
         self.assertTrue(all(10 not in (e[0], e[1]) for e in t.connectors))
-        # Hidden nodes kept in self.nodes but flagged hidden=True
-        for hid in (20, 21, 22):
+        # Permanent hidden nodes (quest, sinister, lineless anoint) kept in self.nodes but flagged hidden=True
+        for hid in (21, 22, 20686):
             self.assertIn(hid, t.nodes)
             self.assertTrue(t.nodes[hid].hidden)
+        # Dynamic unlockConstraint node stays non-hidden in self.nodes, gated by unlock_nodes
+        self.assertIn(20, t.nodes)
+        self.assertFalse(t.nodes[20].hidden)
+        self.assertEqual(t.nodes[20].unlock_nodes, [999])
         # classesStart hub omitted from connectors, retained in adj & class_starts
         self.assertTrue(all(1 not in (e[0], e[1]) for e in t.connectors))
         self.assertIn(2, t.adj[1])
@@ -2943,38 +2989,49 @@ class TestV06Features(unittest.TestCase):
         self.assertEqual(t.class_starts[0]["id"], 1)
         self.assertEqual(t.class_starts[0]["linked"], [2])
 
-        # Verify canvas payload hides hidden nodes and preserves switch_opts & ascendancies
+        # Verify canvas payload hides permanent hidden nodes & exposes unlock_reqs/variant_reqs/variant_opts
         payload = t.to_canvas_payload()
         payload_ids = {n[0] for n in payload["nodes"]}
-        for hid in (10, 20, 21, 22):
+        for hid in (10, 21, 22, 20686):
             self.assertNotIn(hid, payload_ids)
+        self.assertIn(20, payload_ids)
+        self.assertEqual(payload["unlock_reqs"]["20"], [999])
+        self.assertEqual(payload["variant_reqs"]["41"], [40, None])
+        self.assertEqual(payload["variant_reqs"]["42"], [40, 101])
+        self.assertEqual(len(payload["variant_opts"]["40"]), 2)
         self.assertIn("2", payload["switch_opts"])
         self.assertEqual(payload["switch_opts"]["2"]["Witch"], ["Dark Pact", ["+12 to Intelligence"]])
         self.assertEqual(len(payload["ascendancies"]), 3)
 
         # Verify curved connectors:
-        # 1) Same-group same-orbit (2 <-> 4) produces group center (0, 0)
         edge_map = {(e[0], e[1]): e for e in payload["edges"]}
         self.assertIn((2, 4), edge_map)
         self.assertEqual(len(edge_map[(2, 4)]), 7)
         self.assertAlmostEqual(edge_map[(2, 4)][2], 0.0, places=1)
         self.assertAlmostEqual(edge_map[(2, 4)][3], 0.0, places=1)
-        # 2) Positive vs negative directed orbit produce opposite-side arc centers
         e_pos = edge_map[(7, 8)]
         e_neg = edge_map[(9, 11)]
         self.assertEqual(len(e_pos), 7)
         self.assertEqual(len(e_neg), 7)
-        # Shift e_pos center by -300 to compare relative to identical (0,-100)->(100,0) segment
         self.assertNotAlmostEqual(e_pos[2] - 300.0, e_neg[2] - 300.0, places=1)
         self.assertNotAlmostEqual(e_pos[3], e_neg[3], places=1)
 
-        # Verify hidden nodes excluded from search, nearby_unallocated, and shortest_path traversal
+        # Verify locked/hidden nodes excluded from search, nearby_unallocated, and shortest_path traversal
+        self.assertEqual(t.search("Paragon"), [])
         self.assertEqual(t.search("Hidden"), [])
         near_ids = [n.id for _d, n in t.nearby_unallocated([3], max_dist=3)]
-        for hid in (20, 21, 22, 23):
+        for hid in (20, 21, 22, 23, 20686):
             self.assertNotIn(hid, near_ids)
-        # Node 23 is only reachable via hidden node 20 -> unreachable by BFS, falls back to [23]
+        # Node 23 is only reachable via locked node 20 -> unreachable by BFS, falls back to [23]
         self.assertEqual(t.shortest_path([3], 23, class_name="Witch"), [23])
+
+        # Verify variantRequirement visibility toggles cleanly when parent variant is selected
+        self.assertTrue(t.is_variant_visible(t.nodes[41], {40}, {}))
+        self.assertFalse(t.is_variant_visible(t.nodes[42], {40}, {}))
+        self.assertFalse(t.is_variant_visible(t.nodes[41], {40}, {40: 101}))
+        self.assertTrue(t.is_variant_visible(t.nodes[42], {40}, {40: 101}))
+        self.assertEqual([n.id for n in t.search("redblade")], [40])
+        self.assertEqual([n.id for n in t.search("Redblade Bonus", allocated=[40], node_variants={40: 101})], [42])
 
         # Verify isSwitchable overrides + Abyssal Lich fallback to base node
         self.assertEqual(t.resolve_node(t.nodes[2], class_name="Witch"), ("Dark Pact", ["+12 to Intelligence"]))
@@ -2986,6 +3043,117 @@ class TestV06Features(unittest.TestCase):
         sorc_stats = [s["text"] for s in t.summarize_stats([2], class_name="Sorceress")]
         self.assertIn("+12 to Intelligence", witch_stats)
         self.assertIn("15% increased Elemental Damage", sorc_stats)
+
+    def test_passive_tree_variants_unlock_and_ai_context_visibility(self):
+        import time
+
+        xml = SAMPLE_XML.replace(
+            '<Spec treeVersion="1_0" nodes="4,11578"/>',
+            '<Spec treeVersion="1_0" nodes="2,51"><Overrides><VariantOverride nodeId="51" effectId="1002"/></Overrides></Spec>',
+        )
+        pb = pob.parse(xml)
+        self.assertEqual(pb.node_variants, {51: 1002})
+
+        raw_tree = {
+            "constants": {"orbitRadii": [0, 80], "orbitAnglesByOrbit": [[0.0], [0.0, 1.57079632679]]},
+            "classes": [{"name": "Warrior", "ascendancies": [{"name": "Titan"}]}],
+            "groups": [
+                {"x": 0.0, "y": 0.0, "nodes": ["1", "2"]},
+                {"x": -1000.0, "y": 1000.0, "nodes": ["50", "51", "52"]},
+            ],
+            "nodes": {
+                "1": {"name": "Warrior Start", "classesStart": ["Warrior"], "group": 1, "orbit": 0, "orbitIndex": 0, "connections": [{"id": 2}]},
+                "2": {
+                    "name": "Base Might",
+                    "isNotable": True,
+                    "isSwitchable": True,
+                    "options": {"Warrior": {"name": "Brute Might", "stats": ["+15 to Strength"]}},
+                    "stats": ["+5 to Strength"],
+                    "group": 1, "orbit": 1, "orbitIndex": 0,
+                    "connections": [],
+                },
+                "50": {"name": "Titan", "isAscendancyStart": True, "ascendancyName": "Titan", "group": 2, "orbit": 0, "orbitIndex": 0, "connections": [{"id": 51}]},
+                "51": {
+                    "name": "Titan Choice",
+                    "isNotable": True,
+                    "ascendancyName": "Titan",
+                    "isMultipleChoiceVariant": True,
+                    "stats": ["Select a blessing"],
+                    "options": [
+                        {"effectId": 1001, "name": "Choice Alpha", "stats": ["+20 to Armour"]},
+                        {"effectId": 1002, "name": "Choice Beta", "stats": ["+30 to Life"]},
+                    ],
+                    "group": 2, "orbit": 1, "orbitIndex": 0,
+                    "connections": [{"id": 52}],
+                },
+                "52": {
+                    "name": "Alpha Child",
+                    "isNotable": True,
+                    "ascendancyName": "Titan",
+                    "variantRequirement": {"nodeId": 51, "effectId": 1001},
+                    "stats": ["+10% to Fire Resistance"],
+                    "group": 2, "orbit": 1, "orbitIndex": 1,
+                    "connections": [],
+                },
+            },
+        }
+        t = tree.Tree(raw_tree)
+        t.version = "1_0"
+
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            with mock.patch.object(config, "_path", return_value=tdp / "c.json"), \
+                 mock.patch.object(config, "manual_profile_path", return_value=tdp / "m.json"), \
+                 mock.patch.object(config, "goals_path", return_value=tdp / "g.json"), \
+                 mock.patch.object(config, "chat_path", return_value=tdp / "ch.json"), \
+                 mock.patch.object(tree, "load", return_value=t):
+                br = app_api.Bridge(config.Settings(language="en", provider="gemini", api_keys={"gemini": "k"}))
+                br.set_passive_nodes([], "Warrior", "Titan")
+                # Allocate 51 via toggle -> defaults to first variant (1001)
+                tog = br.toggle_passive_node(51, True)
+                self.assertTrue(tog["ok"])
+                self.assertEqual(br._manual.node_variants, {51: 1001})
+                # Allocate child 52 belonging to 1001
+                br.toggle_passive_node(52, False)
+                self.assertIn(52, br._manual.nodes)
+                # Switching 51 to 1002 drops child 52 and persists on ManualCharacter
+                sw = br.set_passive_variant(51, 1002)
+                self.assertTrue(sw["ok"])
+                self.assertEqual(br._manual.node_variants, {51: 1002})
+                self.assertNotIn(52, br._manual.nodes)
+                self.assertIn("Choice Beta", [n["name"] for n in sw["analysis"]["tree"]["ascendancy"]])
+
+                # Verify full context emitted for AI Advice
+                br.toggle_passive_node(2, False)
+                ctx = prompts.build_context(br._analysis, 10, "exalted", "Standard")
+                self.assertIn("Brute Might", ctx)
+                self.assertIn("Choice Beta", ctx)
+                self.assertIn("+30 to Life", ctx)
+                self.assertIn("Total passive tree bonuses:", ctx)
+                self.assertIn("+15 to Strength", ctx)
+
+                # Verify legacy chat thread with _chat_char_snap=None receives full passive delta
+                br._chat_history = [{"role": "assistant", "content": "Old reply."}]
+                br._chat_char_snap = None
+                seen = {}
+                events = []
+                br._emit = lambda kind, data=None: events.append((kind, data))
+
+                def _ok_chat(_s, _sys, msgs, **_kw):
+                    seen["msgs"] = msgs
+                    return "Got your passives!"
+
+                with mock.patch.object(llm, "chat", side_effect=_ok_chat):
+                    br.send_chat("Check my tree?")
+                    for _ in range(40):
+                        if any(k == "chat_done" for k, _ in events):
+                            break
+                        time.sleep(0.03)
+                sent = seen["msgs"][-1]["content"]
+                self.assertIn("[Character updated since last message]", sent)
+                self.assertIn("Brute Might", sent)
+                self.assertIn("Choice Beta", sent)
+                self.assertIn("+15 to Strength", sent)
 
 
 if __name__ == "__main__":

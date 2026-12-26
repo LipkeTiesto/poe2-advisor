@@ -163,6 +163,7 @@ class Bridge:
         if not self._s.watch_client_log:
             return
         name_l = name.strip().lower()
+        norm_cls, norm_asc = tree_mod.normalize_class_ascendancy(cls, "")
         # Match active profile (manual or imported PoB2/OAuth build) first
         if (
             self._source in ("pob", "oauth")
@@ -170,46 +171,66 @@ class Bridge:
             and self._build.name
             and self._build.name.strip().lower() == name_l
         ):
-            if level <= int(self._build.level or 1):
+            changed = False
+            if level > int(self._build.level or 1):
+                self._build.level = int(level)
+                changed = True
+            if norm_asc and (not self._build.ascendancy or self._build.class_name == norm_asc):
+                if self._build.class_name != norm_cls or self._build.ascendancy != norm_asc:
+                    self._build.class_name = norm_cls
+                    self._build.ascendancy = norm_asc
+                    changed = True
+            elif norm_cls and (not self._build.class_name or self._build.class_name.lower() == "exile"):
+                self._build.class_name = norm_cls
+                changed = True
+            if not changed:
                 return
-            self._build.level = int(level)
-            if cls and not self._build.class_name:
-                self._build.class_name = cls
             a_dict = self._set_active_build(self._build, self._source, pob_code=self._active_pob_code)
             self._emit("level_up", {
                 "name": name,
-                "class_name": cls,
-                "level": level,
+                "class_name": self._build.class_name,
+                "ascendancy": self._build.ascendancy,
+                "level": self._build.level,
                 "manual": self._serialize_manual(),
                 "analysis": a_dict,
                 "profiles": self._serialize_profiles(),
             })
             if self._toast and self._s.show_popup:
-                title = f"↑ {name}: Lv {level}"
+                title = f"↑ {name}: Lv {self._build.level}"
                 sub = "Рівень оновлено з Client.txt" if self._s.language == "uk" else "Level updated from Client.txt"
                 self._toast.show_message(title, sub, "#e6c656", 3000)
             return
 
         if self._manual.name and self._manual.name.strip().lower() == name_l:
-            if level <= int(self._manual.level or 1):
+            changed = False
+            if level > int(self._manual.level or 1):
+                self._manual.level = int(level)
+                changed = True
+            if norm_asc and (not self._manual.ascendancy or self._manual.class_name == norm_asc):
+                if self._manual.class_name != norm_cls or self._manual.ascendancy != norm_asc:
+                    self._manual.class_name = norm_cls
+                    self._manual.ascendancy = norm_asc
+                    changed = True
+            elif norm_cls and (not self._manual.class_name or self._manual.class_name.lower() == "exile"):
+                self._manual.class_name = norm_cls
+                changed = True
+            if not changed:
                 return
-            self._manual.level = int(level)
-            if cls and not self._manual.class_name:
-                self._manual.class_name = cls
             self._save_manual()
             a_dict = None
             if self._source == "manual" or not self._build:
                 a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
             self._emit("level_up", {
                 "name": name,
-                "class_name": cls,
-                "level": level,
+                "class_name": self._manual.class_name,
+                "ascendancy": self._manual.ascendancy,
+                "level": self._manual.level,
                 "manual": self._serialize_manual(),
                 "analysis": a_dict,
                 "profiles": self._serialize_profiles(),
             })
             if self._toast and self._s.show_popup:
-                title = f"↑ {name}: Lv {level}"
+                title = f"↑ {name}: Lv {self._manual.level}"
                 sub = "Рівень оновлено з Client.txt" if self._s.language == "uk" else "Level updated from Client.txt"
                 self._toast.show_message(title, sub, "#5b9a62", 3000)
             return
@@ -219,13 +240,22 @@ class Bridge:
             if entry["id"] == self._active_profile_id:
                 continue
             if entry.get("name") and entry["name"].strip().lower() == name_l:
-                if level <= int(entry.get("level") or 1):
-                    return
                 m_path, _, _ = profiles_mod.profile_paths(entry["id"])
                 other = manual.load(m_path)
-                other.level = int(level)
-                if cls and not other.class_name:
-                    other.class_name = cls
+                changed = False
+                if level > int(entry.get("level") or 1) or level > int(other.level or 1):
+                    other.level = max(int(level), int(other.level or 1))
+                    changed = True
+                if norm_asc and (not other.ascendancy or other.class_name == norm_asc):
+                    if other.class_name != norm_cls or other.ascendancy != norm_asc:
+                        other.class_name = norm_cls
+                        other.ascendancy = norm_asc
+                        changed = True
+                elif norm_cls and (not other.class_name or other.class_name.lower() == "exile"):
+                    other.class_name = norm_cls
+                    changed = True
+                if not changed:
+                    return
                 manual.save(other, m_path)
                 profiles_mod.update_profile_meta(
                     self._profiles_index,
@@ -240,6 +270,62 @@ class Bridge:
                     "active_profile_id": self._active_profile_id,
                 })
                 return
+
+    def _sync_char_from_client_log(self, recent: list[dict]) -> bool:
+        if not recent:
+            return False
+        if self._source in ("pob", "oauth") and self._build is not None and self._build.name:
+            name_l = self._build.name.strip().lower()
+            entry = next((c for c in recent if str(c.get("name") or "").strip().lower() == name_l), None)
+            if not entry:
+                return False
+            n_cls, n_asc = tree_mod.normalize_class_ascendancy(
+                entry.get("raw_class") or entry.get("class_name") or "",
+                entry.get("ascendancy") or "",
+            )
+            changed = False
+            if n_asc and (not self._build.ascendancy or self._build.class_name == n_asc or self._build.class_name.lower() in ("", "exile")):
+                if self._build.class_name != n_cls or self._build.ascendancy != n_asc:
+                    self._build.class_name = n_cls
+                    self._build.ascendancy = n_asc
+                    changed = True
+            elif n_cls and self._build.class_name.lower() in ("", "exile"):
+                self._build.class_name = n_cls
+                changed = True
+            if int(entry.get("level") or 1) > int(self._build.level or 1):
+                self._build.level = int(entry["level"])
+                changed = True
+            if changed:
+                self._set_active_build(self._build, self._source, pob_code=self._active_pob_code)
+            return changed
+
+        if self._manual.name:
+            name_l = self._manual.name.strip().lower()
+            entry = next((c for c in recent if str(c.get("name") or "").strip().lower() == name_l), None)
+            if not entry:
+                return False
+            n_cls, n_asc = tree_mod.normalize_class_ascendancy(
+                entry.get("raw_class") or entry.get("class_name") or "",
+                entry.get("ascendancy") or "",
+            )
+            changed = False
+            if n_asc and (not self._manual.ascendancy or self._manual.class_name == n_asc or self._manual.class_name.lower() in ("", "exile")):
+                if self._manual.class_name != n_cls or self._manual.ascendancy != n_asc:
+                    self._manual.class_name = n_cls
+                    self._manual.ascendancy = n_asc
+                    changed = True
+            elif n_cls and self._manual.class_name.lower() in ("", "exile"):
+                self._manual.class_name = n_cls
+                changed = True
+            if int(entry.get("level") or 1) > int(self._manual.level or 1):
+                self._manual.level = int(entry["level"])
+                changed = True
+            if changed:
+                self._save_manual()
+                if self._source == "manual" or not self._build:
+                    self._set_active_build(manual.to_build(self._manual), "manual")
+            return changed
+        return False
 
     def _check_updates_bg(self) -> None:
         info = updater.check_latest_release()
@@ -701,6 +787,7 @@ class Bridge:
     def get_init_state(self) -> dict:
         log_path = self._resolve_client_log()
         recent = client_log.scan_recent_characters(log_path) if log_path else []
+        self._sync_char_from_client_log(recent)
         with self._lock:
             chat_view = self._build_chat_view()
         return {
@@ -826,15 +913,27 @@ class Bridge:
     def scan_client_log(self) -> dict:
         p = self._resolve_client_log()
         chars = client_log.scan_recent_characters(p) if p else []
-        return {"ok": True, "path": str(p) if p else "", "characters": chars}
+        synced = self._sync_char_from_client_log(chars)
+        out = {"ok": True, "path": str(p) if p else "", "characters": chars, "synced": synced}
+        if synced:
+            out["manual"] = self._serialize_manual()
+            out["analysis"] = self._serialize_analysis(self._analysis)
+            out["profiles"] = self._serialize_profiles()
+        return out
 
     def apply_client_character(self, name: str, class_name: str, level: int) -> dict:
-        self._manual.name = str(name or "").strip()
+        prev_name = self._manual.name.strip().lower()
+        new_name = str(name or "").strip()
+        self._manual.name = new_name
         if class_name:
-            cls = str(class_name).strip()
-            self._manual.class_name = cls
-            if self._manual.ascendancy == cls:
-                self._manual.ascendancy = ""
+            norm_cls, norm_asc = tree_mod.normalize_class_ascendancy(str(class_name or ""), "")
+            self._manual.class_name = norm_cls
+            if norm_asc:
+                self._manual.ascendancy = norm_asc
+            elif self._manual.ascendancy:
+                asc_parent, _ = tree_mod.normalize_class_ascendancy("", self._manual.ascendancy)
+                if prev_name != new_name.lower() or asc_parent != norm_cls:
+                    self._manual.ascendancy = ""
         try:
             self._manual.level = max(1, int(level or 1))
         except (TypeError, ValueError):
@@ -923,6 +1022,11 @@ class Bridge:
             self._manual.class_name = str(meta["class_name"]).strip()
         if "ascendancy" in meta:
             self._manual.ascendancy = str(meta["ascendancy"]).strip()
+        if "class_name" in meta or "ascendancy" in meta:
+            self._manual.class_name, self._manual.ascendancy = tree_mod.normalize_class_ascendancy(
+                self._manual.class_name,
+                self._manual.ascendancy,
+            )
         if "level" in meta:
             try:
                 self._manual.level = max(1, int(meta["level"] or 1))
@@ -1595,13 +1699,14 @@ class Bridge:
         if self._source in ("pob", "oauth") and self._build is not None:
             nodes = list(self._build.nodes or [])
             variants = dict(getattr(self._build, "node_variants", None) or {})
-            class_name = self._build.class_name
-            ascendancy = self._build.ascendancy
+            raw_cls = self._build.class_name
+            raw_asc = self._build.ascendancy
         else:
             nodes = list(self._manual.nodes or [])
             variants = dict(getattr(self._manual, "node_variants", None) or {})
-            class_name = self._manual.class_name
-            ascendancy = self._manual.ascendancy
+            raw_cls = self._manual.class_name
+            raw_asc = self._manual.ascendancy
+        class_name, ascendancy = tree_mod.normalize_class_ascendancy(raw_cls, raw_asc, tree=t, nodes=nodes)
         summary = self._serialize_tree_summary(
             t,
             nodes,
@@ -1643,8 +1748,9 @@ class Bridge:
                 for k, v in (getattr(self._build, "node_variants", None) or {}).items()
                 if str(k).isdigit() and str(v).isdigit()
             }
-            cls_name = self._build.class_name
-            asc_name = self._build.ascendancy
+            cls_name, asc_name = tree_mod.normalize_class_ascendancy(
+                self._build.class_name, self._build.ascendancy, tree=t, nodes=cur
+            )
         else:
             cur = [int(x) for x in (self._manual.nodes or []) if str(x).isdigit()]
             variants = {
@@ -1652,19 +1758,26 @@ class Bridge:
                 for k, v in (getattr(self._manual, "node_variants", None) or {}).items()
                 if str(k).isdigit() and str(v).isdigit()
             }
-            cls_name = self._manual.class_name
-            asc_name = self._manual.ascendancy
+            cls_name, asc_name = tree_mod.normalize_class_ascendancy(
+                self._manual.class_name, self._manual.ascendancy, tree=t, nodes=cur
+            )
 
         cur_set = set(cur)
         if nid in cur_set:
-            updated = [x for x in cur if x != nid]
-            variants.pop(nid, None)
+            drop_ids = {nid}
+            drop_ids.update(t.choice_group_children(nid))
+            updated = [x for x in cur if x not in drop_ids]
+            for did in drop_ids:
+                variants.pop(did, None)
             # Drop child variantRequirement nodes that depended on the removed parent node
             updated = [
                 x for x in updated
-                if not ((tn := t.nodes.get(x)) and tn.variant_req and tn.variant_req["node_id"] == nid)
+                if not ((tn := t.nodes.get(x)) and tn.variant_req and tn.variant_req["node_id"] in drop_ids)
             ]
         else:
+            target_node = t.nodes.get(nid)
+            if target_node and target_node.ascendancy and not asc_name:
+                cls_name, asc_name = tree_mod.normalize_class_ascendancy(cls_name, target_node.ascendancy, tree=t)
             if auto_path:
                 path = t.shortest_path(cur, nid, class_name=cls_name, ascendancy=asc_name, node_variants=variants)
                 add_ids = path or [nid]
@@ -1672,22 +1785,35 @@ class Bridge:
                 add_ids = [nid]
             updated = list(cur)
             for aid in add_ids:
+                tn = t.nodes.get(aid)
+                if tn and tn.is_multiple_choice_option:
+                    sibs = set(t.choice_group_siblings(aid))
+                    if sibs:
+                        updated = [x for x in updated if x not in sibs]
+                        cur_set -= sibs
+                        for sid in sibs:
+                            variants.pop(sid, None)
                 if aid not in cur_set:
                     updated.append(aid)
                     cur_set.add(aid)
-                tn = t.nodes.get(aid)
                 if tn and tn.variant_options and aid not in variants:
                     variants[aid] = tn.variant_options[0]["effect_id"]
+                if tn and tn.ascendancy and not asc_name:
+                    cls_name, asc_name = tree_mod.normalize_class_ascendancy(cls_name, tn.ascendancy, tree=t)
 
         if self._source in ("pob", "oauth") and self._build is not None:
             self._build.nodes = updated
             self._build.node_variants = variants
+            self._build.class_name = cls_name
+            self._build.ascendancy = asc_name
             if not self._build.tree_version:
                 self._build.tree_version = t.version or ver
             a_dict = self._set_active_build(self._build, self._source, pob_code=self._active_pob_code)
         else:
             self._manual.nodes = updated
             self._manual.node_variants = variants
+            self._manual.class_name = cls_name
+            self._manual.ascendancy = asc_name
             self._manual.tree_version = t.version or ver
             self._save_manual()
             a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
@@ -1702,7 +1828,7 @@ class Bridge:
             "profiles": self._serialize_profiles(),
         }
 
-    def set_passive_variant(self, node_id: int, effect_id: int) -> dict:
+    def set_passive_variant(self, node_id: int, effect_id: int, auto_path: bool = True) -> dict:
         try:
             nid = int(node_id)
             eid = int(effect_id)
@@ -1726,8 +1852,9 @@ class Bridge:
                 for k, v in (getattr(self._build, "node_variants", None) or {}).items()
                 if str(k).isdigit() and str(v).isdigit()
             }
-            cls_name = self._build.class_name
-            asc_name = self._build.ascendancy
+            cls_name, asc_name = tree_mod.normalize_class_ascendancy(
+                self._build.class_name, self._build.ascendancy, tree=t, nodes=cur
+            )
         else:
             cur = [int(x) for x in (self._manual.nodes or []) if str(x).isdigit()]
             variants = {
@@ -1735,13 +1862,21 @@ class Bridge:
                 for k, v in (getattr(self._manual, "node_variants", None) or {}).items()
                 if str(k).isdigit() and str(v).isdigit()
             }
-            cls_name = self._manual.class_name
-            asc_name = self._manual.ascendancy
+            cls_name, asc_name = tree_mod.normalize_class_ascendancy(
+                self._manual.class_name, self._manual.ascendancy, tree=t, nodes=cur
+            )
+
+        if tn.ascendancy and (not asc_name or not t._node_belongs_to_asc(tn, asc_name)):
+            cls_name, asc_name = tree_mod.normalize_class_ascendancy(cls_name, tn.ascendancy, tree=t)
 
         updated = list(cur)
         if nid not in set(updated):
-            path = t.shortest_path(updated, nid, class_name=cls_name, ascendancy=asc_name, node_variants=variants)
-            for aid in (path or [nid]):
+            add_ids = (
+                t.shortest_path(updated, nid, class_name=cls_name, ascendancy=asc_name, node_variants=variants)
+                if auto_path
+                else [nid]
+            )
+            for aid in (add_ids or [nid]):
                 if aid not in updated:
                     updated.append(aid)
 
@@ -1760,12 +1895,16 @@ class Bridge:
         if self._source in ("pob", "oauth") and self._build is not None:
             self._build.nodes = updated
             self._build.node_variants = variants
+            self._build.class_name = cls_name
+            self._build.ascendancy = asc_name
             if not self._build.tree_version:
                 self._build.tree_version = t.version or ver
             a_dict = self._set_active_build(self._build, self._source, pob_code=self._active_pob_code)
         else:
             self._manual.nodes = updated
             self._manual.node_variants = variants
+            self._manual.class_name = cls_name
+            self._manual.ascendancy = asc_name
             self._manual.tree_version = t.version or ver
             self._save_manual()
             a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
@@ -1798,12 +1937,11 @@ class Bridge:
         t = tree_mod.load(ver)
 
         if self._source in ("pob", "oauth") and self._build is not None:
-            eff_cls = str(class_name).strip() if class_name is not None else self._build.class_name
-            eff_asc = str(ascendancy).strip() if ascendancy is not None else self._build.ascendancy
-            if eff_asc and not eff_cls and t is not None:
-                meta = next((a for a in t.ascendancies if a["name"].lower() == eff_asc.lower()), None)
-                if meta and meta.get("class_name"):
-                    eff_cls = meta["class_name"]
+            raw_cls = str(class_name).strip() if class_name is not None else self._build.class_name
+            raw_asc = str(ascendancy).strip() if ascendancy is not None else self._build.ascendancy
+            eff_cls, eff_asc = tree_mod.normalize_class_ascendancy(
+                raw_cls, raw_asc, tree=t, nodes=None if ascendancy is not None else clean
+            )
             variants = {
                 int(k): int(v)
                 for k, v in (getattr(self._build, "node_variants", None) or {}).items()
@@ -1817,12 +1955,11 @@ class Bridge:
                 self._build.tree_version = t.version or ver
             a_dict = self._set_active_build(self._build, self._source, pob_code=self._active_pob_code)
         else:
-            eff_cls = str(class_name).strip() if class_name is not None else self._manual.class_name
-            eff_asc = str(ascendancy).strip() if ascendancy is not None else self._manual.ascendancy
-            if eff_asc and not eff_cls and t is not None:
-                meta = next((a for a in t.ascendancies if a["name"].lower() == eff_asc.lower()), None)
-                if meta and meta.get("class_name"):
-                    eff_cls = meta["class_name"]
+            raw_cls = str(class_name).strip() if class_name is not None else self._manual.class_name
+            raw_asc = str(ascendancy).strip() if ascendancy is not None else self._manual.ascendancy
+            eff_cls, eff_asc = tree_mod.normalize_class_ascendancy(
+                raw_cls, raw_asc, tree=t, nodes=None if ascendancy is not None else clean
+            )
             variants = {
                 int(k): int(v)
                 for k, v in (getattr(self._manual, "node_variants", None) or {}).items()

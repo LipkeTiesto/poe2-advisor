@@ -323,7 +323,8 @@ class TestOAuth(unittest.TestCase):
         }
         b = oauth.parse_ggg_character(payload)
         self.assertEqual(b.level, 48)
-        self.assertEqual(b.class_name, "Titan")
+        self.assertEqual(b.class_name, "Warrior")
+        self.assertEqual(b.ascendancy, "Titan")
         self.assertIn("Helmet", b.items)
         self.assertEqual(b.items["Helmet"].rarity, "Rare")
         self.assertEqual(b.items["Helmet"].implicits[0], "+10% to Fire Resistance")
@@ -847,12 +848,12 @@ Implicits: 0
         }
         b_ggg = oauth.parse_ggg_character(ggg_2h)
         self.assertEqual(b_ggg.name, "Bonker")
-        self.assertEqual(b_ggg.class_name, "Titan")
-        self.assertEqual(b_ggg.ascendancy, "")
+        self.assertEqual(b_ggg.class_name, "Warrior")
+        self.assertEqual(b_ggg.ascendancy, "Titan")
         a_ggg = analysis.analyze(b_ggg)
         self.assertIn("Weapon 2", a_ggg.blocked_slots)
         ctx = prompts.build_context(a_ggg, 10, "exalted", "Standard")
-        self.assertIn("Bonker — level 60 Titan", ctx)
+        self.assertIn("Bonker — level 60 Titan (Warrior)", ctx)
         self.assertNotIn("Titan (Titan)", ctx)
 
     def test_secret_masking_save_preserve_clear_and_legacy_plaintext(self):
@@ -879,7 +880,7 @@ Implicits: 0
                 self.assertNotIn("api_keys", ser)
                 self.assertTrue(ser["api_keys_configured"]["gemini"])
                 self.assertNotIn("AIzaSecret123456", ser["api_keys_masked"]["gemini"])
-                self.assertEqual(ser["version"], "0.6.2")
+                self.assertEqual(ser["version"], "0.6.3")
 
                 # Blank string preserves existing key
                 br.save_settings({"api_keys": {"gemini": ""}})
@@ -889,9 +890,17 @@ Implicits: 0
                 br.save_settings({"api_keys": {"gemini": None}})
                 self.assertNotIn("gemini", br._s.api_keys)
 
-                # apply_client_character does not duplicate class into ascendancy
+                # apply_client_character auto-resolves ascendancy and parent base class
                 br.apply_client_character("Hero", "Titan", 50)
-                self.assertEqual(br._manual.class_name, "Titan")
+                self.assertEqual(br._manual.class_name, "Warrior")
+                self.assertEqual(br._manual.ascendancy, "Titan")
+                # Same character with older base-class line preserves matching ascendancy
+                br.apply_client_character("Hero", "Warrior", 50)
+                self.assertEqual(br._manual.class_name, "Warrior")
+                self.assertEqual(br._manual.ascendancy, "Titan")
+                # Different character with base class alone does not duplicate or leak ascendancy
+                br.apply_client_character("BaseHero", "Warrior", 50)
+                self.assertEqual(br._manual.class_name, "Warrior")
                 self.assertEqual(br._manual.ascendancy, "")
 
     def test_bridge_concurrency_guard_goal_trade_clipboard_and_screenshot_resize(self):
@@ -3154,6 +3163,111 @@ class TestV06Features(unittest.TestCase):
                 self.assertIn("Brute Might", sent)
                 self.assertIn("Choice Beta", sent)
                 self.assertIn("+15 to Strength", sent)
+
+    def test_class_ascendancy_auto_normalization_and_choice_groups(self):
+        import json
+
+        # 1. Canonical normalization across all PoE2 cases
+        self.assertEqual(tree.normalize_class_ascendancy("Titan", ""), ("Warrior", "Titan"))
+        self.assertEqual(tree.normalize_class_ascendancy("Master at Arms", ""), ("Duelist", "Master at Arms"))
+        self.assertEqual(tree.normalize_class_ascendancy("stormweaver", ""), ("Sorceress", "Stormweaver"))
+        self.assertEqual(tree.normalize_class_ascendancy("", "Infernalist"), ("Witch", "Infernalist"))
+        self.assertEqual(tree.normalize_class_ascendancy("Witch", "Witch"), ("Witch", ""))
+        self.assertEqual(tree.normalize_class_ascendancy("CustomClass", ""), ("CustomClass", ""))
+
+        # 2. Duplicate-name variant disambiguation (Target: Cadigan's Forge pattern)
+        dup_opts = [
+            {"effect_id": 1, "name": "Target: Cadigan's Forge", "stats": ["Shared mod", "Grants Skill: Leylines"]},
+            {"effect_id": 2, "name": "Target: Cadigan's Forge", "stats": ["Shared mod", "Grants Skill: Remnants of Kalguur"]},
+        ]
+        self.assertEqual(tree.format_variant_option_label(dup_opts[0], dup_opts), "Target: Cadigan's Forge — Leylines")
+        self.assertEqual(tree.format_variant_option_label(dup_opts[1], dup_opts), "Target: Cadigan's Forge — Remnants of Kalguur")
+
+        # 3. Client.txt scan, legacy manual.load() repair, screenshot merge normalization
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            lp = tdp / "Client.txt"
+            lp.write_text(
+                "2026/12/26 12:00:00 100 abc [INFO Client 1] : AscHero (Titan) is now level 62\n",
+                encoding="utf-8",
+            )
+            recent = client_log.scan_recent_characters(lp)
+            self.assertEqual(recent[0]["class_name"], "Warrior")
+            self.assertEqual(recent[0]["ascendancy"], "Titan")
+            self.assertEqual(recent[0]["raw_class"], "Titan")
+
+            legacy_path = tdp / "manual.json"
+            legacy_path.write_text(
+                json.dumps({"name": "AscHero", "level": 40, "class_name": "Titan", "ascendancy": ""}),
+                encoding="utf-8",
+            )
+            loaded = manual.load(legacy_path)
+            self.assertEqual(loaded.class_name, "Warrior")
+            self.assertEqual(loaded.ascendancy, "Titan")
+
+            mc = manual.ManualCharacter()
+            manual.merge_extracted(mc, {"class_name": "Stormweaver", "level": 55})
+            self.assertEqual(mc.class_name, "Sorceress")
+            self.assertEqual(mc.ascendancy, "Stormweaver")
+
+            # 4. Bridge level-up upgrades Warrior -> Titan, and get_init_state auto-syncs from Client.txt
+            raw_tree = {
+                "constants": {"orbitRadii": [0, 80], "orbitAnglesByOrbit": [[0.0], [0.0, 1.5708, 3.1416]]},
+                "classes": [{"name": "Warrior", "ascendancies": [{"name": "Titan", "background": {"x": -1000.0, "y": 1000.0}}]}],
+                "groups": [
+                    {"x": 0.0, "y": 0.0, "nodes": ["1"]},
+                    {"x": -1000.0, "y": 1000.0, "nodes": ["50", "60", "61", "62"]},
+                ],
+                "nodes": {
+                    "1": {"name": "Warrior Start", "classesStart": ["Warrior"], "group": 1, "orbit": 0, "orbitIndex": 0, "connections": []},
+                    "50": {"name": "Titan", "isAscendancyStart": True, "ascendancyName": "Titan", "group": 2, "orbit": 0, "orbitIndex": 0, "connections": [{"id": 60}]},
+                    "60": {"name": "Combat Choice Hub", "isNotable": True, "isMultipleChoice": True, "ascendancyName": "Titan", "group": 2, "orbit": 1, "orbitIndex": 0, "connections": [{"id": 61}, {"id": 62}]},
+                    "61": {"name": "Option One", "isNotable": True, "isMultipleChoiceOption": True, "ascendancyName": "Titan", "stats": ["+10 to Strength"], "group": 2, "orbit": 1, "orbitIndex": 1, "connections": []},
+                    "62": {"name": "Option Two", "isNotable": True, "isMultipleChoiceOption": True, "ascendancyName": "Titan", "stats": ["+10 to Dexterity"], "group": 2, "orbit": 1, "orbitIndex": 2, "connections": []},
+                },
+            }
+            t = tree.Tree(raw_tree)
+            t.version = "1_0"
+            self.assertEqual(tree.normalize_class_ascendancy("", "", tree=t, nodes=[61]), ("Warrior", "Titan"))
+            payload = t.to_canvas_payload()
+            self.assertEqual(payload["choice_groups"]["60"], [61, 62])
+
+            m_path = tdp / "m.json"
+            m_path.write_text(
+                json.dumps({"name": "AscHero", "level": 50, "class_name": "Warrior", "ascendancy": ""}),
+                encoding="utf-8",
+            )
+            with mock.patch.object(config, "_path", return_value=tdp / "c.json"), \
+                 mock.patch.object(config, "manual_profile_path", return_value=m_path), \
+                 mock.patch.object(config, "goals_path", return_value=tdp / "g.json"), \
+                 mock.patch.object(config, "chat_path", return_value=tdp / "ch.json"), \
+                 mock.patch.object(tree, "load", return_value=t):
+                br = app_api.Bridge(config.Settings(language="en", watch_client_log=True, client_log_path=str(lp)))
+                # get_init_state auto-syncs Titan & Lv 62 from Client.txt
+                br.get_init_state()
+                self.assertEqual(br._manual.class_name, "Warrior")
+                self.assertEqual(br._manual.ascendancy, "Titan")
+                self.assertEqual(br._manual.level, 62)
+
+                # _on_client_level_up upgrades class-only character to ascendancy
+                br.apply_client_character("NewWarrior", "Warrior", 62)
+                self.assertEqual(br._manual.ascendancy, "")
+                br._on_client_level_up("NewWarrior", "Titan", 63)
+                self.assertEqual(br._manual.class_name, "Warrior")
+                self.assertEqual(br._manual.ascendancy, "Titan")
+                self.assertEqual(br._manual.level, 63)
+
+                # isMultipleChoice mutual exclusion & parent-removal cascade
+                br.toggle_passive_node(61, True)
+                self.assertIn(60, br._manual.nodes)
+                self.assertIn(61, br._manual.nodes)
+                br.toggle_passive_node(62, True)
+                self.assertIn(60, br._manual.nodes)
+                self.assertIn(62, br._manual.nodes)
+                self.assertNotIn(61, br._manual.nodes)
+                br.toggle_passive_node(60, False)
+                self.assertNotIn(60, br._manual.nodes)
+                self.assertNotIn(62, br._manual.nodes)
 
 
 if __name__ == "__main__":

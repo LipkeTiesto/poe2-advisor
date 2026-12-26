@@ -1,8 +1,8 @@
 # PoE2 Advisor Roadmap
 
-**Current release:** `v0.6.2` (2026-12-26)  
+**Current release:** `v0.6.3` (2026-12-26)  
 **Platform:** Windows 10/11 desktop companion (Python 3.12 + WebView2 / `pywebview`, Inno Setup installer)  
-**CI & Tests:** 68 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
+**CI & Tests:** 69 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
 
 > **How to maintain this file**
 > - Update `ROADMAP.md` in **every** feature PR or release commit.
@@ -28,7 +28,7 @@ Focus: smoother workflows during long play sessions (strictly GGG ToS read-only)
   - Configure toast duration, placement (cursor-anchored vs fixed screen corner), font scale, and opacity.
 - [ ] **Complete GGG OAuth 2.1 integration**
   - Bundle the approved public `client_id` once GGG approves registration (one-click sign-in without emailing GGG manually).
-  - Extend `poe2advisor/oauth.py:parse_ggg_character()` to detect ascendancy, parse Flasks / Charms / Jewels, and apply campaign resistance penalties.
+  - Extend `poe2advisor/oauth.py:parse_ggg_character()` to parse Flasks / Charms / Jewels and apply campaign resistance penalties (ascendancy auto-detection shipped in `v0.6.3`).
 
 ---
 
@@ -51,6 +51,14 @@ Focus: long-term maintainability, user diagnostics, and trusted Windows distribu
 ---
 
 ## Completed Milestones
+
+### `v0.6.3` (2026-12-26)
+
+Interactive multi-choice Ascendancy picker popover, automatic Class ↔ Ascendancy detection across every character source, and high-contrast allocated Ascendancy rendering.
+
+- [x] **Interactive canvas & sidebar multi-option picker (`#tree-variant-popover`)** — Click any `isMultipleChoiceVariant` node (all 14 Ascendancy nodes, incl. 3–5 option skills like `Lessons in War`, `Brew Concoction`, `Implanted Gems`, `Bannerlord`, `Lucid Dreaming`, `Threads of Chaos`, `Target: Cadigan's Forge`) or `isMultipleChoice` hub (`Path Seeker`, `Traditions of Combat`) directly on the canvas to pick options with full stats and unallocate controls. Added duplicate-name label disambiguation (`format_variant_option_label()`), mutual exclusion via `choice_groups`, sky-blue dashed choice indicators on the canvas, and dropdowns on unallocated sidebar search rows.
+- [x] **Automatic Class & Ascendancy detection across all sources** — Added canonical PoE2 `1.0` `CLASS_ASCENDANCIES` + `normalize_class_ascendancy()` resolving ascendancy-in-class payloads across `client_log.py`, `manual.py` (including repairing legacy saved profiles on load), `oauth.py`, `pob.py`, `profiles.py`, and `app_api.py` (auto-syncing on startup, `scan_client_log()`, and `Client.txt` level-ups after ascending). Auto-selects and centers the character's Ascendancy on the Passives canvas.
+- [x] **High-contrast Ascendancy node & path icons** — Muted unallocated Ascendancy nodes/connectors (`#282c44`/`#363b5e`, `rgba(116,122,174,0.28)`) vs. luminous allocated nodes & paths (golden outer halo, `#ffd859`/`#ffe066` fill, thick white border, inner specular pip on allocated notables/keystones/choice nodes, bright active bridge spoke, and bold warm labels).
 
 ### `v0.6.2` (2026-12-26)
 

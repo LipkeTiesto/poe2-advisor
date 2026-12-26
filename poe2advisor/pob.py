@@ -202,6 +202,8 @@ def parse(xml_text: str) -> Build:
     ne = root.find("Notes")
     if ne is not None and ne.text:
         b.notes = ne.text.strip()[:2000]
+    from .tree import normalize_class_ascendancy
+    b.class_name, b.ascendancy = normalize_class_ascendancy(b.class_name, b.ascendancy)
     return b
 
 

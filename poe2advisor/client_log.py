@@ -7,6 +7,8 @@ import threading
 import time
 from pathlib import Path
 
+from .tree import normalize_class_ascendancy
+
 LEVEL_UP_RE = re.compile(r"\]\s*:\s*([^\(\r\n:]+?)\s*\(([^)\r\n]+)\)\s+is now level\s+(\d+)\b")
 
 
@@ -115,13 +117,22 @@ def scan_recent_characters(path: Path, max_bytes: int = 512_000) -> list[dict]:
             continue
         name, cls, lvl = parsed
         key = name.lower()
+        norm_cls, norm_asc = normalize_class_ascendancy(cls, "")
         prev = latest.get(key)
         if prev is None:
-            latest[key] = {"name": name, "class_name": cls, "level": lvl}
+            latest[key] = {
+                "name": name,
+                "class_name": norm_cls,
+                "ascendancy": norm_asc,
+                "raw_class": cls,
+                "level": lvl,
+            }
             order.append(key)
         else:
             prev["name"] = name
-            prev["class_name"] = cls
+            prev["class_name"] = norm_cls
+            prev["ascendancy"] = norm_asc
+            prev["raw_class"] = cls
             prev["level"] = max(prev["level"], lvl)
             order.remove(key)
             order.append(key)

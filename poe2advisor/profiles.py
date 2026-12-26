@@ -136,6 +136,8 @@ def load_build_snapshot(path: Path) -> dict | None:
             } if isinstance(raw_b.get("node_variants"), dict) else {},
             notes=str(raw_b.get("notes") or ""),
         )
+        from .tree import normalize_class_ascendancy
+        b.class_name, b.ascendancy = normalize_class_ascendancy(b.class_name, b.ascendancy)
         return {
             "source": source,
             "pob_code": str(data.get("pob_code") or ""),

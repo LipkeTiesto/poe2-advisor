@@ -122,12 +122,12 @@ class TestWebUIE2E(unittest.TestCase):
                             page.evaluate(f"window.onAppEvent && window.onAppEvent({payload});")
 
                         # 1. Version badge + update pill opens Settings update box + check/progress UI
-                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.6.2")
+                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.6.3")
                         self.assertTrue(page.locator("#btn-update-pill").is_hidden())
                         emit("update_available", {
                             "available": True,
                             "latest": "v0.7.0",
-                            "current": "0.6.2",
+                            "current": "0.6.3",
                             "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.7.0",
                             "notes": "Updater release notes",
                             "is_installer": True,
@@ -144,7 +144,7 @@ class TestWebUIE2E(unittest.TestCase):
                             "update_info": {
                                 "available": True,
                                 "latest": "v0.7.1",
-                                "current": "0.6.2",
+                                "current": "0.6.3",
                                 "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.7.1",
                                 "is_installer": True,
                             },
@@ -442,7 +442,7 @@ class TestWebUIE2E(unittest.TestCase):
                         emit("ai_cancelled", {"full_chat": []})
                         self.assertTrue(page.locator("#btn-ai-stop").is_hidden())
 
-                        # 9. Passive Skill Tree tab: curved arc, filter isOnlyImage & Paragon, switchable node, ascendancy variant & AI pill
+                        # 9. Passive Skill Tree tab: auto class/ascendancy sync, hidden Paragon, 3-option canvas variant popover & AI pill
                         synth_tree = tree_mod.Tree({
                             "constants": {"orbitRadii": [0, 80], "orbitAnglesByOrbit": [[0.0], [0.0, 1.57079632679]]},
                             "classes": [{"name": "Warrior", "ascendancies": [{"name": "Titan", "background": {"x": -1000.0, "y": 1000.0}}]}],
@@ -480,38 +480,62 @@ class TestWebUIE2E(unittest.TestCase):
                                     "options": [
                                         {"effectId": 1001, "name": "Choice Alpha", "stats": ["+20 to Armour"]},
                                         {"effectId": 1002, "name": "Choice Beta", "stats": ["+30 to Life"]},
+                                        {"effectId": 1003, "name": "Choice Gamma", "stats": ["+40 to Mana"]},
                                     ],
                                     "group": 2, "orbit": 1, "orbitIndex": 0, "connections": [],
                                 },
                             },
                         })
                         synth_tree.version = "1_0"
+                        applied = br.apply_client_character("IronHero", "Titan", 60)
+                        emit("level_up", {
+                            "name": "IronHero",
+                            "level": 60,
+                            "manual": applied["manual"],
+                            "analysis": applied["analysis"],
+                            "profiles": applied["profiles"],
+                        })
                         with mock.patch.object(tree_mod, "load", return_value=synth_tree):
                             page.click(".nav-item[data-view='passives']")
                             page.wait_for_selector("#view-passives.active #tree-canvas")
                             page.wait_for_function("document.querySelector('#tree-search-results').textContent.includes(\"Giant's Blood\")")
+                            # Auto-detected Warrior / Titan without manually touching dropdowns
+                            self.assertEqual(page.locator("#tree-class").input_value(), "Warrior")
+                            self.assertEqual(page.locator("#tree-ascendancy").input_value(), "Titan")
                             res_txt = page.locator("#tree-search-results").inner_text()
                             self.assertNotIn("Hidden Mastery Icon", res_txt)
                             self.assertNotIn("Paragon", res_txt)
-                            page.select_option("#tree-class", "Warrior")
-                            page.wait_for_function("document.querySelector('#tree-hud-stats').textContent.includes('Warrior')")
+                            page.wait_for_function("document.querySelector('#tree-hud-stats').textContent.includes('Titan (Warrior)')")
                             page.wait_for_function("document.querySelector('#tree-search-results').textContent.includes('Warrior Brute Strength')")
+
+                            # Click node 51 directly on canvas to open 3-option #tree-variant-popover
+                            cbox = page.locator("#tree-canvas").bounding_box()
+                            c_scale = max(0.010, min(0.45, (min(cbox["width"], cbox["height"]) * 0.78) / 3300.0))
+                            page.mouse.click(cbox["x"] + cbox["width"] / 2.0, cbox["y"] + cbox["height"] / 2.0 - 80.0 * c_scale)
+                            page.wait_for_selector("#tree-variant-popover:not([hidden])")
+                            self.assertEqual(page.locator("#tree-variant-popover .tree-vp-opt").count(), 3)
+                            page.locator("#tree-variant-popover .tree-vp-opt[data-vp-eid='1003']").click()
+                            page.wait_for_selector("#tree-variant-popover", state="hidden")
+                            page.wait_for_function("document.querySelector('#nav-tree-pill').textContent.includes('(1)')")
+                            self.assertIn("Choice Gamma", page.locator("#tree-allocated-body").inner_text())
+                            self.assertIn("+40 to Mana", page.locator("#tree-stats-body").inner_text())
+
+                            # Re-open popover on canvas -> Choice Gamma marked active + Unallocate button visible -> switch to Choice Beta
+                            page.mouse.click(cbox["x"] + cbox["width"] / 2.0, cbox["y"] + cbox["height"] / 2.0 - 80.0 * c_scale)
+                            page.wait_for_selector("#tree-variant-popover:not([hidden])")
+                            self.assertIn("Choice Gamma", page.locator("#tree-variant-popover .tree-vp-opt.active").inner_text())
+                            self.assertTrue(page.locator("#btn-vp-unalloc").is_visible())
+                            page.locator("#tree-variant-popover .tree-vp-opt[data-vp-eid='1002']").click()
+                            page.wait_for_function("document.querySelector('#tree-allocated-body').textContent.includes('Choice Beta')")
+                            self.assertIn("+30 to Life", page.locator("#tree-stats-body").inner_text())
+
+                            # Allocate Giant's Blood via search -> auto-path adds Warrior Brute Strength (2) -> total 3
                             page.fill("#tree-search", "Giant")
                             page.wait_for_function("document.querySelectorAll('#tree-search-results .tree-node-row').length === 1")
                             page.locator("#tree-search-results .tree-toggle-btn").first.click()
-                            page.wait_for_function("document.querySelector('#nav-tree-pill').textContent.includes('(2)')")
+                            page.wait_for_function("document.querySelector('#nav-tree-pill').textContent.includes('(3)')")
                             self.assertIn("Giant's Blood", page.locator("#tree-allocated-body").inner_text())
                             self.assertIn("+10 to Strength", page.locator("#tree-stats-body").inner_text())
-                            self.assertEqual(br._manual.nodes, [2, 3])
-                            # Select Titan ascendancy (auto-centered), allocate variant notable, switch variant
-                            page.select_option("#tree-ascendancy", "Titan")
-                            page.fill("#tree-search", "Titan Choice")
-                            page.wait_for_function("document.querySelector('#tree-search-results').textContent.includes('Titan Choice')")
-                            page.locator("#tree-search-results .tree-toggle-btn").first.click()
-                            page.wait_for_function("document.querySelector('#nav-tree-pill').textContent.includes('(3)')")
-                            page.locator("#tree-allocated-body .tree-variant-sel").select_option("1002")
-                            page.wait_for_function("document.querySelector('#tree-allocated-body').textContent.includes('Choice Beta')")
-                            self.assertIn("+30 to Life", page.locator("#tree-stats-body").inner_text())
                             # Verify AI Advice tab shows active passive context indicator
                             page.click(".nav-item[data-view='ai']")
                             page.wait_for_selector("#view-ai.active #ai-ctx-pill:not([hidden])")

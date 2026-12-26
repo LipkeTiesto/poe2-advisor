@@ -267,12 +267,17 @@ def _gem_level(raw_gem: dict) -> int:
 
 def parse_ggg_character(data: dict) -> pob.Build:
     """Convert raw GET /character/poe2/<name> JSON payload into a pob.Build."""
+    from .tree import normalize_class_ascendancy
     char = data.get("character") if isinstance(data.get("character"), dict) else data
+    cls_name, asc_name = normalize_class_ascendancy(
+        str(char.get("class") or ""),
+        str(char.get("ascendancyClass") or ""),
+    )
     b = pob.Build(
         name=str(char.get("name") or ""),
         level=int(char.get("level") or 1),
-        class_name=str(char.get("class") or ""),
-        ascendancy="",
+        class_name=cls_name,
+        ascendancy=asc_name,
         main_group_index=1,
     )
 

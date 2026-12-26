@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass, field
 
 from . import config, llm, pob
 from .items import ITEM_CLASS_MAP, WEAPON_SWAP_SLOTS, Item, extract_stats, parse_game_item
+from .tree import normalize_class_ascendancy
 
 STAT_KEYS = (
     "Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "CombinedDPS",
@@ -139,11 +140,12 @@ def add_clipboard_item(
 
 def to_build(char: ManualCharacter) -> pob.Build:
     """Convert ManualCharacter to a pob.Build for analysis, trade, and AI advice."""
+    cls_name, asc_name = normalize_class_ascendancy(char.class_name, char.ascendancy)
     b = pob.Build(
         name=char.name or "",
         level=max(1, int(char.level or 1)),
-        class_name=char.class_name or "Exile",
-        ascendancy=char.ascendancy or "",
+        class_name=cls_name or "Exile",
+        ascendancy=asc_name,
         stats={},
         items=dict(char.items),
         main_group_index=1,
@@ -241,11 +243,14 @@ def load(path=None) -> ManualCharacter:
             for k, v in raw_vars.items()
             if isinstance(raw_vars, dict) and str(k).isdigit() and str(v).isdigit()
         } if isinstance(raw_vars, dict) else {}
+        raw_cls = str(data.get("class_name") or "")
+        raw_asc = str(data.get("ascendancy") or "")
+        cls_name, asc_name = normalize_class_ascendancy(raw_cls, raw_asc)
         return ManualCharacter(
             name=str(data.get("name") or ""),
             level=max(1, int(data.get("level") or 1)),
-            class_name=str(data.get("class_name") or ""),
-            ascendancy=str(data.get("ascendancy") or ""),
+            class_name=cls_name,
+            ascendancy=asc_name,
             stats=dict(data.get("stats") or {}),
             items=loaded_items,
             skills=list(data.get("skills") or []),
@@ -293,7 +298,7 @@ Return strictly this JSON structure:
     {"active": "Skill Name", "level": 1, "supports": ["Support Name"]}
   ]
 }
-If resistances show e.g. "45% (75%)" use the effective value (45). If no skills are visible return "skills": []."""
+If resistances show e.g. "45% (75%)" use the effective value (45). If only an Ascendancy (e.g. Titan, Stormweaver, Lich) is visible, put it in "ascendancy" (or "class_name"). If no skills are visible return "skills": []."""
 
 
 def _parse_json_reply(text: str) -> dict:
@@ -330,6 +335,13 @@ def merge_extracted(char: ManualCharacter, data: dict) -> list[str]:
         if isinstance(val, str) and val.strip():
             setattr(char, field_name, val.strip())
             updated.append(field_name)
+    if "class_name" in updated or "ascendancy" in updated:
+        prev_cls, prev_asc = char.class_name, char.ascendancy
+        char.class_name, char.ascendancy = normalize_class_ascendancy(char.class_name, char.ascendancy)
+        if char.class_name != prev_cls and "class_name" not in updated:
+            updated.append("class_name")
+        if char.ascendancy != prev_asc and "ascendancy" not in updated:
+            updated.append("ascendancy")
     lvl = data.get("level")
     if isinstance(lvl, (int, float)) and lvl >= 1:
         char.level = int(lvl)

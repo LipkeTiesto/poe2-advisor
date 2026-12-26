@@ -214,6 +214,10 @@
       tree_no_results: "Нічого не знайдено",
       ai_ctx_passives: "Пасивки в AI: {n}",
       tree_variant_pick: "Варіант:",
+      tree_variant_choose: "Обери варіант",
+      tree_variant_click_hint: "Клікни по ноді, щоб обрати варіант ({n})",
+      tree_variant_unalloc: "Зняти ноду",
+      tree_variant_placeholder: "Обрати варіант…",
       pc_floor: "Поріг",
       pc_recheck: "Оновити ціну",
       pc_source_eco: "Кеш ринку",
@@ -436,6 +440,10 @@
       tree_no_results: "No matching nodes",
       ai_ctx_passives: "AI sees: {n} passives",
       tree_variant_pick: "Choice:",
+      tree_variant_choose: "Choose variant",
+      tree_variant_click_hint: "Click node to choose variant ({n})",
+      tree_variant_unalloc: "Unallocate node",
+      tree_variant_placeholder: "Select variant…",
       pc_floor: "Floor",
       pc_recheck: "Re-check",
       pc_source_eco: "Market cache",
@@ -656,6 +664,8 @@
         resizeTreeCanvas();
         drawTreeCanvas();
       });
+    } else {
+      closeVariantPicker();
     }
   }
 
@@ -1072,8 +1082,12 @@
     const chars = state.recentClientChars || [];
     listEl.innerHTML = chars.map((c) => {
       const isCur = state.manual?.name && state.manual.name.toLowerCase() === c.name.toLowerCase();
-      return `<button class="chip ${isCur ? "active" : ""}" data-clog-name="${esc(c.name)}" data-clog-cls="${esc(c.class_name)}" data-clog-lvl="${c.level}">
-        <b>${esc(c.name)}</b> <span class="muted">${esc(c.class_name)} · Lv ${c.level}</span>
+      const clsLbl = c.ascendancy && c.class_name
+        ? `${c.ascendancy} (${c.class_name})`
+        : (c.ascendancy || c.class_name || "");
+      const rawCls = c.raw_class || c.ascendancy || c.class_name || "";
+      return `<button class="chip ${isCur ? "active" : ""}" data-clog-name="${esc(c.name)}" data-clog-cls="${esc(rawCls)}" data-clog-lvl="${c.level}">
+        <b>${esc(c.name)}</b> <span class="muted">${esc(clsLbl)} · Lv ${c.level}</span>
       </button>`;
     }).join("");
     listEl.querySelectorAll("[data-clog-name]").forEach((b) => {
@@ -1082,6 +1096,10 @@
         if (res.ok) {
           state.manual = res.manual;
           state.analysis = res.analysis;
+          if (res.profiles) state.profiles = res.profiles;
+          treeView.fitted = false;
+          treeView.lastSyncedAsc = "";
+          treeView.lastSyncedCls = "";
           renderAll();
           toast(`✓ ${b.dataset.clogName} (Lv ${b.dataset.clogLvl})`, "ok");
         }
@@ -1428,6 +1446,9 @@
     startX: 0,
     startY: 0,
     hoverId: null,
+    pickerNodeId: null,
+    lastSyncedAsc: "",
+    lastSyncedCls: "",
     nodeMap: new Map(),
     nodeList: [],
     adj: new Map(),
@@ -1435,6 +1456,7 @@
     unlockReqs: {},
     variantReqs: {},
     variantOpts: {},
+    choiceGroups: {},
     ascMeta: [],
     ascMetaMap: new Map(),
     classStarts: [],
@@ -1460,12 +1482,96 @@
     return state.analysis?.node_variants || state.manual?.node_variants || {};
   }
 
+  function resolveActiveClassAsc() {
+    const placeholders = new Set(["", "exile", "none", "unknown", "-", "—"]);
+    const clean = (v) => {
+      const s = String(v || "").trim();
+      return placeholders.has(s.toLowerCase()) ? "" : s;
+    };
+    const stCls = clean(state.analysis?.class_name) || clean(state.manual?.class_name);
+    const stAsc = clean(state.analysis?.ascendancy) || clean(state.manual?.ascendancy);
+    let rawCls = stCls;
+    let rawAsc = stAsc;
+    if (!rawCls && !rawAsc) {
+      rawCls = clean($("tree-class")?.value);
+      rawAsc = clean($("tree-ascendancy")?.value);
+    }
+
+    const ascByLower = new Map();
+    for (const a of treeView.ascMeta || []) {
+      if (a?.name) ascByLower.set(a.name.toLowerCase(), a);
+    }
+    const clsByLower = new Map();
+    for (const c of Object.keys(treeView.ascByClass || {})) {
+      clsByLower.set(c.toLowerCase(), c);
+    }
+
+    let cls = rawCls;
+    let asc = rawAsc;
+    let cl = cls.toLowerCase();
+    let al = asc.toLowerCase();
+
+    if (al && clsByLower.has(al) && !ascByLower.has(al)) {
+      if (!cl || cl === al) cls = clsByLower.get(al);
+      asc = "";
+      al = "";
+      cl = cls.toLowerCase();
+    }
+    if (cl && ascByLower.has(cl)) {
+      const metaCls = ascByLower.get(cl);
+      if (al && ascByLower.has(al) && al !== cl) {
+        const metaAsc = ascByLower.get(al);
+        asc = metaAsc.name;
+        cls = metaAsc.class_name || "";
+      } else {
+        asc = metaCls.name;
+        cls = metaCls.class_name || "";
+      }
+    } else if (al && ascByLower.has(al)) {
+      const metaAsc = ascByLower.get(al);
+      asc = metaAsc.name;
+      if (metaAsc.class_name) cls = metaAsc.class_name;
+    } else if (cl && clsByLower.has(cl)) {
+      cls = clsByLower.get(cl);
+    }
+
+    return { cls, asc };
+  }
+
   function activeTreeClass() {
-    return ($("tree-class")?.value || state.analysis?.class_name || state.manual?.class_name || "").trim();
+    return resolveActiveClassAsc().cls;
   }
 
   function activeTreeAsc() {
-    return ($("tree-ascendancy")?.value || state.analysis?.ascendancy || state.manual?.ascendancy || "").trim();
+    return resolveActiveClassAsc().asc;
+  }
+
+  function formatVariantLabel(opt, allOpts) {
+    const name = String(opt?.name || "").trim();
+    if (!Array.isArray(allOpts) || allOpts.length <= 1) return name;
+    const dupCount = allOpts.filter((o) => String(o?.name || "").trim() === name).length;
+    if (dupCount <= 1) return name;
+    const optStats = (opt?.stats || []).map((s) => String(s || "").trim()).filter(Boolean);
+    const otherSets = allOpts
+      .filter((o) => o !== opt)
+      .map((o) => new Set((o?.stats || []).map((s) => String(s || "").trim()).filter(Boolean)));
+    const uniqueStats = optStats.filter((st) => !otherSets.every((set) => set.has(st)));
+    for (const st of uniqueStats) {
+      if (st.startsWith("Grants Skill:")) {
+        const skill = st.slice("Grants Skill:".length).trim();
+        if (skill) return name ? `${name} — ${skill}` : skill;
+      }
+    }
+    if (uniqueStats.length) {
+      return name ? `${name} — ${uniqueStats[0]}` : uniqueStats[0];
+    }
+    return name;
+  }
+
+  function nodeHasChoices(n) {
+    if (!n) return false;
+    const nid = String(n.id);
+    return (treeView.variantOpts[nid] || []).length > 0 || (treeView.choiceGroups[nid] || []).length > 0;
   }
 
   function effectiveAscName(n) {
@@ -1498,10 +1604,14 @@
       }
     }
     const rawVars = treeView.variantOpts[String(n.id)] || [];
-    const variantOptions = rawVars.map((v) => ({
+    const baseOpts = rawVars.map((v) => ({
       effectId: Number(v[0]),
       name: String(v[1] || ""),
       stats: Array.isArray(v[2]) ? v[2] : [],
+    }));
+    const variantOptions = baseOpts.map((o) => ({
+      ...o,
+      label: formatVariantLabel(o, baseOpts),
     }));
     const varMap = activeNodeVariants();
     const rawSel = varMap[String(n.id)];
@@ -1512,7 +1622,7 @@
       if (selectedEffectId !== null) {
         const chosen = variantOptions.find((o) => o.effectId === selectedEffectId);
         if (chosen) {
-          effName = chosen.name || effName;
+          effName = chosen.label || chosen.name || effName;
           const merged = [];
           for (const st of effStats) {
             const sl = String(st || "").trim();
@@ -1526,7 +1636,7 @@
           effStats = merged;
         }
       } else if (!effStats.length) {
-        const names = variantOptions.map((o) => o.name).filter(Boolean);
+        const names = variantOptions.map((o) => o.label || o.name).filter(Boolean);
         if (names.length) effStats = [`${tr("tree_variant_pick")} ${names.join(" / ")}`];
       }
     }
@@ -1632,6 +1742,7 @@
     treeView.unlockReqs = payload?.unlock_reqs || {};
     treeView.variantReqs = payload?.variant_reqs || {};
     treeView.variantOpts = payload?.variant_opts || {};
+    treeView.choiceGroups = payload?.choice_groups || {};
     treeView.ascMeta = Array.isArray(payload?.ascendancies) ? payload.ascendancies : [];
     treeView.ascMetaMap = new Map(treeView.ascMeta.map((a) => [a.name, a]));
     treeView.classStarts = Array.isArray(payload?.class_starts) ? payload.class_starts : [];
@@ -1685,8 +1796,7 @@
     const clsSel = $("tree-class");
     const ascSel = $("tree-ascendancy");
     if (!clsSel || !ascSel) return;
-    const activeCls = state.analysis?.class_name || state.manual?.class_name || "";
-    const activeAsc = state.analysis?.ascendancy || state.manual?.ascendancy || "";
+    const { cls: activeCls, asc: activeAsc } = resolveActiveClassAsc();
     const classes = Object.keys(treeView.ascByClass);
     if (!classes.length) {
       clsSel.innerHTML = `<option value="">${esc(tr("tree_class_any"))}</option>`;
@@ -1698,9 +1808,10 @@
       clsOpts.push(`<option value="${esc(cn)}">${esc(cn)}</option>`);
     }
     clsSel.innerHTML = clsOpts.join("");
-    if (activeCls && classes.includes(activeCls)) clsSel.value = activeCls;
+    const matchedCls = classes.find((c) => c.toLowerCase() === activeCls.toLowerCase()) || "";
+    clsSel.value = matchedCls;
 
-    const chosenCls = clsSel.value || activeCls;
+    const chosenCls = matchedCls || activeCls;
     let ascList = chosenCls && treeView.ascByClass[chosenCls] ? treeView.ascByClass[chosenCls] : [];
     if (!ascList.length) {
       ascList = Array.from(new Set(Object.values(treeView.ascByClass).flat()));
@@ -1710,7 +1821,8 @@
       ascOpts.push(`<option value="${esc(an)}">${esc(an)}</option>`);
     }
     ascSel.innerHTML = ascOpts.join("");
-    if (activeAsc && ascList.includes(activeAsc)) ascSel.value = activeAsc;
+    const matchedAsc = ascList.find((a) => a.toLowerCase() === activeAsc.toLowerCase()) || "";
+    ascSel.value = matchedAsc;
   }
 
   function setTreeOverlay(msg) {
@@ -1745,13 +1857,19 @@
       state.treeData = res.tree;
       state.treeSummary = res.summary || null;
       if (res.node_variants && state.manual) state.manual.node_variants = res.node_variants;
+      if (res.class_name && state.manual && !state.manual.class_name) state.manual.class_name = res.class_name;
+      if (res.ascendancy && state.manual && !state.manual.ascendancy) state.manual.ascendancy = res.ascendancy;
       indexTreePayload(res.tree);
       setTreeOverlay("");
       renderPassives();
       resizeTreeCanvas();
       if (!treeView.fitted) {
-        fitTreeView();
+        const curAsc = activeTreeAsc();
+        if (curAsc) fitCenterAscendancy();
+        else fitTreeView();
         treeView.fitted = true;
+        treeView.lastSyncedAsc = curAsc;
+        treeView.lastSyncedCls = activeTreeClass();
       }
       drawTreeCanvas();
     } catch (e) {
@@ -2133,8 +2251,18 @@
       ctx.stroke();
     };
     const baseW = Math.max(0.75, Math.min(2.6, s * 13));
+    let hasAllocInCurAsc = false;
+    if (curAsc) {
+      for (const id of alloc) {
+        const an = treeView.nodeMap.get(id);
+        if (an && an.asc && nodeBelongsToAsc(an, curAsc)) {
+          hasAllocInCurAsc = true;
+          break;
+        }
+      }
+    }
     strokeLayer(layerMain, "#3a3a46", baseW);
-    strokeLayer(layerAscAct, "rgba(143, 147, 240, 0.56)", baseW * 1.15);
+    strokeLayer(layerAscAct, "rgba(116, 122, 174, 0.28)", baseW);
 
     // Optional hover/allocated connectors for Master at Arms Weapon Mastery (isHideConnection) nodes
     if (curAsc === "Master at Arms" && treeView.nodeMap.has(50042)) {
@@ -2151,8 +2279,8 @@
         ctx.beginPath();
         ctx.moveTo(toSx(mp.x), toSy(mp.y));
         ctx.lineTo(toSx(np.x), toSy(np.y));
-        ctx.strokeStyle = alloc.has(nbId) ? "rgba(164, 168, 255, 0.72)" : "rgba(143, 147, 240, 0.36)";
-        ctx.lineWidth = Math.max(1.0, baseW);
+        ctx.strokeStyle = alloc.has(nbId) ? "rgba(255, 224, 102, 0.85)" : "rgba(143, 147, 240, 0.34)";
+        ctx.lineWidth = Math.max(1.2, baseW * (alloc.has(nbId) ? 1.5 : 1.0));
         ctx.stroke();
       }
       ctx.restore();
@@ -2173,8 +2301,8 @@
         ctx.moveTo(hx, hy);
         ctx.lineTo(toSx(ln.x), toSy(ln.y));
         if (isAllocSpoke) {
-          ctx.strokeStyle = "#e6c656";
-          ctx.lineWidth = Math.max(1.8, Math.min(3.8, s * 24));
+          ctx.strokeStyle = "#ffe066";
+          ctx.lineWidth = Math.max(2.0, Math.min(4.0, s * 26));
         } else if (isHoverSpoke) {
           ctx.strokeStyle = "#38bdf8";
           ctx.lineWidth = Math.max(1.6, Math.min(3.4, s * 22));
@@ -2195,16 +2323,20 @@
         ctx.beginPath();
         ctx.moveTo(toSx(activeHub.x), toSy(activeHub.y));
         ctx.lineTo(toSx(asp.x), toSy(asp.y));
-        ctx.strokeStyle = "rgba(164, 168, 255, 0.65)";
-        ctx.lineWidth = Math.max(1.5, Math.min(3.0, s * 20));
+        ctx.strokeStyle = hasAllocInCurAsc ? "#ffe066" : "rgba(143, 147, 240, 0.40)";
+        ctx.lineWidth = hasAllocInCurAsc
+          ? Math.max(2.2, Math.min(4.2, s * 28))
+          : Math.max(1.4, Math.min(2.6, s * 18));
         ctx.stroke();
         ctx.restore();
       }
     }
 
     strokeLayer(layerHover, "#38bdf8", Math.max(1.8, Math.min(3.8, s * 24)));
-    strokeLayer(layerAllocMain, "#e6c656", Math.max(1.9, Math.min(4.0, s * 26)));
-    strokeLayer(layerAllocAsc, "#a4a8ff", Math.max(1.9, Math.min(4.0, s * 26)));
+    strokeLayer(layerAllocMain, "#f0cf5e", Math.max(2.0, Math.min(4.0, s * 26)));
+    // High-contrast golden glow + crisp luminous core on allocated Ascendancy paths
+    strokeLayer(layerAllocAsc, "rgba(255, 216, 89, 0.30)", Math.max(5.0, Math.min(9.5, s * 62)));
+    strokeLayer(layerAllocAsc, "#ffe066", Math.max(2.4, Math.min(4.6, s * 30)));
 
     // Draw the 6 central class-pair start medallions
     for (const cs of treeView.classStarts) {
@@ -2241,11 +2373,13 @@
       const pos = getNodeRenderPos(n, curAsc);
       const sx = toSx(pos.x);
       const sy = toSy(pos.y);
-      if (sx < -24 || sx > w + 24 || sy < -24 || sy > h + 24) continue;
+      if (sx < -28 || sx > w + 28 || sy < -28 || sy > h + 28) continue;
       const isNear = near.has(n.id);
       const isHit = matches.has(n.id);
       const isHover = hoverId === n.id;
+      const isPicked = treeView.pickerNodeId === n.id;
       const isOnHoverPath = hpNodes.has(n.id);
+      const hasChoices = nodeHasChoices(n);
       const isUnseenPreview = !isAlloc && hoverId === 5571 && (treeView.unlockReqs[String(n.id)] || []).includes(5571);
 
       let r = 18 * s;
@@ -2259,6 +2393,12 @@
       ctx.save();
       if (isUnseenPreview) ctx.globalAlpha = 0.72;
 
+      if (isAlloc && n.kind !== "start") {
+        ctx.beginPath();
+        ctx.arc(sx, sy, r + Math.max(n.asc ? 3.5 : 2.5, r * (n.asc ? 0.45 : 0.35)), 0, Math.PI * 2);
+        ctx.fillStyle = n.asc ? "rgba(255, 216, 89, 0.34)" : "rgba(230, 198, 86, 0.24)";
+        ctx.fill();
+      }
       if (isHit && !isHover) {
         ctx.beginPath();
         ctx.arc(sx, sy, r + 3.5, 0, Math.PI * 2);
@@ -2283,6 +2423,16 @@
         ctx.stroke();
         ctx.restore();
       }
+      if (hasChoices && s >= 0.025) {
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.arc(sx, sy, r + 3.2, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.85)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+      }
 
       ctx.beginPath();
       if (n.kind === "jewel") {
@@ -2296,35 +2446,111 @@
       }
 
       if (isAlloc) {
-        ctx.fillStyle = n.kind === "keystone" ? "#d9813a" : n.asc ? "#8f93f0" : n.kind === "jewel" ? "#4db6ac" : "#e6c656";
-        ctx.fill();
-        ctx.lineWidth = Math.max(1.2, Math.min(2.2, r * 0.25));
-        ctx.strokeStyle = "#fff4cc";
-        ctx.stroke();
-      } else if (n.kind === "start") {
-        ctx.fillStyle = "#2c2f44";
-        ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = "#a4a8ff";
-        ctx.stroke();
-      } else {
-        if (n.kind === "keystone") ctx.fillStyle = "#b56a30";
-        else if (n.kind === "notable") ctx.fillStyle = n.asc ? "#7c80c8" : "#8d7e4a";
-        else if (n.kind === "jewel") ctx.fillStyle = "#3a8f87";
-        else if (n.isAttr) ctx.fillStyle = "#505060";
-        else ctx.fillStyle = n.asc ? "#5a5e8f" : "#3e3e4a";
-        ctx.fill();
-        if (r >= 2.2) {
-          ctx.lineWidth = 0.8;
-          ctx.strokeStyle = "#16161a";
+        if (n.asc) {
+          ctx.fillStyle = n.kind === "keystone" ? "#ff9f43" : "#ffd859";
+          ctx.fill();
+          ctx.lineWidth = Math.max(2.0, Math.min(3.4, r * 0.32));
+          ctx.strokeStyle = "#ffffff";
           ctx.stroke();
+        } else {
+          ctx.fillStyle = n.kind === "keystone" ? "#e5893d" : n.kind === "jewel" ? "#4db6ac" : "#f0cf5e";
+          ctx.fill();
+          ctx.lineWidth = Math.max(1.6, Math.min(2.6, r * 0.26));
+          ctx.strokeStyle = "#fff6d6";
+          ctx.stroke();
+        }
+        if (n.asc && r >= 4 && (n.kind === "notable" || n.kind === "keystone" || hasChoices)) {
+          ctx.beginPath();
+          ctx.arc(sx, sy, Math.max(1.6, r * 0.30), 0, Math.PI * 2);
+          ctx.fillStyle = "#fffbe6";
+          ctx.fill();
+        }
+      } else if (n.kind === "start") {
+        ctx.fillStyle = "#23263a";
+        ctx.fill();
+        ctx.lineWidth = hasAllocInCurAsc ? 2.4 : 1.6;
+        ctx.strokeStyle = hasAllocInCurAsc ? "#ffe066" : "#8f95d6";
+        ctx.stroke();
+      } else if (n.asc) {
+        if (n.kind === "keystone") {
+          ctx.fillStyle = "#59361f";
+          ctx.fill();
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = "#b56a30";
+          ctx.stroke();
+        } else if (n.kind === "notable") {
+          ctx.fillStyle = "#363b5e";
+          ctx.fill();
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = "#7c83be";
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = "#282c44";
+          ctx.fill();
+          if (r >= 2.0) {
+            ctx.lineWidth = 1.2;
+            ctx.strokeStyle = "#5a6190";
+            ctx.stroke();
+          }
+        }
+      } else {
+        if (n.kind === "keystone") {
+          ctx.fillStyle = "#8f5425";
+          ctx.fill();
+          if (r >= 2.2) {
+            ctx.lineWidth = 1.0;
+            ctx.strokeStyle = "#c2783c";
+            ctx.stroke();
+          }
+        } else if (n.kind === "notable") {
+          ctx.fillStyle = "#6d6138";
+          ctx.fill();
+          if (r >= 2.2) {
+            ctx.lineWidth = 0.9;
+            ctx.strokeStyle = "#9a8a52";
+            ctx.stroke();
+          }
+        } else if (n.kind === "jewel") {
+          ctx.fillStyle = "#2e6e68";
+          ctx.fill();
+          if (r >= 2.2) {
+            ctx.lineWidth = 0.9;
+            ctx.strokeStyle = "#4da49b";
+            ctx.stroke();
+          }
+        } else if (n.isAttr) {
+          ctx.fillStyle = "#464656";
+          ctx.fill();
+          if (r >= 2.2) {
+            ctx.lineWidth = 0.8;
+            ctx.strokeStyle = "#16161a";
+            ctx.stroke();
+          }
+        } else {
+          ctx.fillStyle = "#383844";
+          ctx.fill();
+          if (r >= 2.2) {
+            ctx.lineWidth = 0.8;
+            ctx.strokeStyle = "#16161a";
+            ctx.stroke();
+          }
         }
       }
 
-      if (isHover) {
+      if (hasChoices && s >= 0.03) {
+        ctx.beginPath();
+        ctx.arc(sx + r * 0.78, sy + r * 0.78, Math.max(2.4, Math.min(4.0, r * 0.28)), 0, Math.PI * 2);
+        ctx.fillStyle = "#38bdf8";
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = "#121215";
+        ctx.stroke();
+      }
+
+      if (isHover || isPicked) {
         ctx.globalAlpha = 1;
         ctx.beginPath();
-        ctx.arc(sx, sy, r + 4.5, 0, Math.PI * 2);
+        ctx.arc(sx, sy, r + (isPicked ? 5.5 : 4.5), 0, Math.PI * 2);
         ctx.strokeStyle = "#ffffff";
         ctx.lineWidth = 2;
         ctx.stroke();
@@ -2333,26 +2559,35 @@
 
       if (
         isHover
+        || isPicked
         || (n.kind === "keystone" && s >= 0.045)
+        || (n.asc && isAlloc && n.kind !== "normal" && s >= 0.045)
         || (n.kind === "notable" && ((isAlloc && s >= 0.055) || (n.asc && s >= 0.085) || s >= 0.14))
         || (isHit && s >= 0.05)
       ) {
         const eff = resolveTreeNode(n);
         if (eff.name) {
-          labelsToDraw.push({ sx, sy: sy - r - 5, name: eff.name, highlight: isHover || isHit });
+          labelsToDraw.push({
+            sx,
+            sy: sy - r - 5,
+            name: eff.name,
+            highlight: isHover || isPicked || isHit,
+            isAlloc,
+            isAsc: !!n.asc,
+          });
         }
       }
     }
 
     if (labelsToDraw.length) {
-      ctx.font = '500 11px "Inter", "Segoe UI", sans-serif';
       ctx.textAlign = "center";
       ctx.textBaseline = "bottom";
       for (const lbl of labelsToDraw.slice(0, 80)) {
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = "rgba(18, 18, 21, 0.9)";
+        ctx.font = `${lbl.isAlloc || lbl.highlight ? "600" : "500"} 11px "Inter", "Segoe UI", sans-serif`;
+        ctx.lineWidth = lbl.isAlloc ? 3.5 : 3;
+        ctx.strokeStyle = "rgba(18, 18, 21, 0.94)";
         ctx.strokeText(lbl.name, lbl.sx, lbl.sy);
-        ctx.fillStyle = lbl.highlight ? "#fff" : "#e5e5ea";
+        ctx.fillStyle = lbl.highlight ? "#ffffff" : lbl.isAlloc ? "#fff8dc" : lbl.isAsc ? "#a9b0cc" : "#e5e5ea";
         ctx.fillText(lbl.name, lbl.sx, lbl.sy);
       }
     }
@@ -2382,11 +2617,122 @@
     return best;
   }
 
+  function closeVariantPicker() {
+    treeView.pickerNodeId = null;
+    const pop = $("tree-variant-popover");
+    if (pop) {
+      pop.hidden = true;
+      pop.innerHTML = "";
+    }
+    if ($("view-passives")?.classList.contains("active")) drawTreeCanvas();
+  }
+
+  function openVariantPicker(node, px, py) {
+    const pop = $("tree-variant-popover");
+    const card = pop?.parentElement;
+    if (!pop || !card || !node) return;
+    const tip = $("tree-tooltip");
+    if (tip) tip.hidden = true;
+
+    const alloc = getAllocatedSet();
+    const curAsc = activeTreeAsc();
+    const eff = resolveTreeNode(node);
+    const effAsc = effectiveAscName(node);
+    const isAlloc = alloc.has(node.id);
+    const choiceIds = treeView.choiceGroups[String(node.id)] || [];
+    const choiceKids = choiceIds.map((id) => treeView.nodeMap.get(Number(id))).filter(Boolean);
+    const isVarNode = eff.variantOptions.length > 0;
+    const isHubNode = !isVarNode && choiceKids.length > 0;
+    if (!isVarNode && !isHubNode) return;
+
+    treeView.pickerNodeId = node.id;
+    let bodyHtml = "";
+    let count = 0;
+    let canUnalloc = isAlloc;
+
+    if (isVarNode) {
+      count = eff.variantOptions.length;
+      bodyHtml = eff.variantOptions.map((o) => {
+        const isSel = isAlloc && o.effectId === eff.selectedEffectId;
+        const stHtml = (o.stats || []).length
+          ? `<div class="tree-vp-opt-stats">${esc(o.stats.slice(0, 6).join(" · "))}</div>`
+          : "";
+        return `<button type="button" class="tree-vp-opt${isSel ? " active" : ""}" data-vp-eid="${o.effectId}">
+          <div class="tree-vp-opt-title"><span>${esc(o.label || o.name || `#${o.effectId}`)}</span>${isSel ? `<span class="tree-vp-opt-check">✓</span>` : ""}</div>
+          ${stHtml}
+        </button>`;
+      }).join("");
+    } else {
+      count = choiceKids.length;
+      if (choiceKids.some((k) => alloc.has(k.id))) canUnalloc = true;
+      bodyHtml = choiceKids.map((kid) => {
+        const keff = resolveTreeNode(kid);
+        const isSel = alloc.has(kid.id);
+        const stHtml = (keff.stats || []).length
+          ? `<div class="tree-vp-opt-stats">${esc(keff.stats.slice(0, 6).join(" · "))}</div>`
+          : "";
+        return `<button type="button" class="tree-vp-opt${isSel ? " active" : ""}" data-vp-kid="${kid.id}">
+          <div class="tree-vp-opt-title"><span>${esc(keff.name || `#${kid.id}`)}</span>${isSel ? `<span class="tree-vp-opt-check">✓</span>` : ""}</div>
+          ${stHtml}
+        </button>`;
+      }).join("");
+    }
+
+    const headTitle = node.name || eff.name || `#${node.id}`;
+    const subTxt = `${effAsc ? `${effAsc} · ` : ""}${tr("tree_variant_choose")} (${count})`;
+    const footHtml = canUnalloc
+      ? `<div class="tree-vp-foot"><button type="button" class="btn-ghost small danger" id="btn-vp-unalloc">${esc(tr("tree_variant_unalloc"))}</button></div>`
+      : "";
+
+    pop.innerHTML = `<div class="tree-vp-head">
+      <div><div class="tree-vp-title">${esc(headTitle)}</div><div class="tree-vp-sub">${esc(subTxt)}</div></div>
+      <button type="button" class="tree-vp-close" id="btn-vp-close" aria-label="Close">×</button>
+    </div>
+    <div class="tree-vp-list">${bodyHtml}</div>${footHtml}`;
+    pop.hidden = false;
+
+    const p = getNodeRenderPos(node, curAsc);
+    const sx = Number.isFinite(px) ? px : p.x * treeView.scale + treeView.tx;
+    const sy = Number.isFinite(py) ? py : p.y * treeView.scale + treeView.ty;
+    const cw = card.clientWidth;
+    const ch = card.clientHeight;
+    const pw = 272;
+    const left = sx + 18 + pw <= cw - 8 ? sx + 18 : Math.max(8, sx - pw - 18);
+    const clampedLeft = Math.min(Math.max(8, left), Math.max(8, cw - pw - 8));
+    const popH = Math.min(pop.offsetHeight || 240, ch - 20);
+    const clampedTop = Math.min(Math.max(8, sy - 24), Math.max(8, ch - popH - 8));
+    pop.style.left = `${clampedLeft}px`;
+    pop.style.top = `${clampedTop}px`;
+
+    const closeBtn = $("btn-vp-close");
+    if (closeBtn) closeBtn.onclick = () => closeVariantPicker();
+    const unallocBtn = $("btn-vp-unalloc");
+    if (unallocBtn) {
+      unallocBtn.onclick = async () => {
+        await togglePassiveNode(node.id, false);
+        closeVariantPicker();
+      };
+    }
+    pop.querySelectorAll("[data-vp-eid]").forEach((btn) => {
+      btn.onclick = async () => {
+        await setPassiveVariant(node.id, btn.dataset.vpEid, state.treeAutoPath);
+        closeVariantPicker();
+      };
+    });
+    pop.querySelectorAll("[data-vp-kid]").forEach((btn) => {
+      btn.onclick = async () => {
+        await togglePassiveNode(btn.dataset.vpKid, true);
+        closeVariantPicker();
+      };
+    });
+    drawTreeCanvas();
+  }
+
   function showTreeTooltip(node, px, py) {
     const tip = $("tree-tooltip");
     const card = tip?.parentElement;
     if (!tip || !card) return;
-    if (!node) {
+    if (!node || treeView.pickerNodeId !== null) {
       tip.hidden = true;
       return;
     }
@@ -2396,9 +2742,15 @@
     const statsHtml = eff.stats.length
       ? `<ul class="tree-tooltip-stats">${eff.stats.slice(0, 6).map((st) => `<li>${esc(st)}</li>`).join("")}</ul>`
       : "";
-    const choicesHtml = eff.variantOptions.length
-      ? `<div class="tree-tooltip-meta" style="margin-top:4px">${esc(tr("tree_variant_pick"))} ${esc(eff.variantOptions.map((o) => o.name).filter(Boolean).join(" / "))}</div>`
-      : "";
+    const choiceKids = (treeView.choiceGroups[String(node.id)] || []).map((id) => treeView.nodeMap.get(Number(id))).filter(Boolean);
+    let choicesHtml = "";
+    if (eff.variantOptions.length) {
+      const hint = tr("tree_variant_click_hint").replace("{n}", String(eff.variantOptions.length));
+      choicesHtml = `<div class="tree-tooltip-meta" style="margin-top:4px;color:#38bdf8">${esc(hint)}</div><div class="tree-tooltip-meta">${esc(eff.variantOptions.map((o) => o.label || o.name).filter(Boolean).join(" / "))}</div>`;
+    } else if (choiceKids.length) {
+      const hint = tr("tree_variant_click_hint").replace("{n}", String(choiceKids.length));
+      choicesHtml = `<div class="tree-tooltip-meta" style="margin-top:4px;color:#38bdf8">${esc(hint)}</div><div class="tree-tooltip-meta">${esc(choiceKids.map((k) => resolveTreeNode(k).name).filter(Boolean).join(" / "))}</div>`;
+    }
     tip.innerHTML = `<div class="tree-tooltip-title">${esc(eff.name || `#${node.id}`)}</div><div class="tree-tooltip-meta">${esc(kindLbl)}</div>${statsHtml}${choicesHtml}`;
     tip.hidden = false;
     const cw = card.clientWidth;
@@ -2417,7 +2769,7 @@
     if (node && node.asc && (!curAsc || !nodeBelongsToAsc(node, curAsc)) && !getAllocatedSet().has(nid)) {
       const targetAsc = node.asc;
       const meta = treeView.ascMetaMap.get(targetAsc);
-      const targetCls = activeTreeClass() || meta?.class_name || "";
+      const targetCls = meta?.class_name || activeTreeClass() || "";
       await setPassiveNodes(getAllocatedIds(), targetCls, targetAsc);
       switchedAsc = true;
     }
@@ -2436,8 +2788,8 @@
     if (switchedAsc) fitCenterAscendancy();
   }
 
-  async function setPassiveVariant(nodeId, effectId) {
-    const res = await api().set_passive_variant(Number(nodeId), Number(effectId));
+  async function setPassiveVariant(nodeId, effectId, autoPath = state.treeAutoPath) {
+    const res = await api().set_passive_variant(Number(nodeId), Number(effectId), !!autoPath);
     if (!res?.ok) {
       toast(res?.error || "Failed to update variant", "err");
       return;
@@ -2486,8 +2838,8 @@
           const effAsc = effectiveAscName(n);
           const badgeKind = effAsc ? "ascendancy" : n.kind;
           const badgeTxt = effAsc || n.kind;
-          const varSel = (isAlloc && eff.variantOptions.length)
-            ? `<select class="tree-variant-sel" data-var-nid="${n.id}" aria-label="${esc(tr("tree_variant_pick"))}">${eff.variantOptions.map((o) => `<option value="${o.effectId}"${o.effectId === eff.selectedEffectId ? " selected" : ""}>${esc(o.name)}</option>`).join("")}</select>`
+          const varSel = eff.variantOptions.length
+            ? `<select class="tree-variant-sel" data-var-nid="${n.id}" aria-label="${esc(tr("tree_variant_pick"))}">${!isAlloc || eff.selectedEffectId === null ? `<option value="" selected disabled>${esc(tr("tree_variant_placeholder"))}</option>` : ""}${eff.variantOptions.map((o) => `<option value="${o.effectId}"${isAlloc && o.effectId === eff.selectedEffectId ? " selected" : ""}>${esc(o.label || o.name)}</option>`).join("")}</select>`
             : "";
           return `<div class="tree-node-row${isAlloc ? " is-alloc" : ""}">
             <div class="tree-node-info" data-focus-nid="${n.id}">
@@ -2510,7 +2862,8 @@
         listEl.querySelectorAll("[data-var-nid]").forEach((sel) => {
           sel.onchange = (e) => {
             e.stopPropagation();
-            setPassiveVariant(sel.dataset.varNid, sel.value);
+            if (!sel.value) return;
+            setPassiveVariant(sel.dataset.varNid, sel.value, state.treeAutoPath);
           };
         });
       }
@@ -2549,7 +2902,7 @@
         if (smallCount) chips.push(`<span class="chip">Small: ${smallCount}</span>`);
         const varPickers = varNodes.map((n) => {
           const eff = resolveTreeNode(n);
-          return `<select class="tree-variant-sel" data-alloc-var-nid="${n.id}" aria-label="${esc(eff.name)}">${eff.variantOptions.map((o) => `<option value="${o.effectId}"${o.effectId === eff.selectedEffectId ? " selected" : ""}>${esc(o.name)}</option>`).join("")}</select>`;
+          return `<select class="tree-variant-sel" data-alloc-var-nid="${n.id}" aria-label="${esc(eff.name)}">${eff.variantOptions.map((o) => `<option value="${o.effectId}"${o.effectId === eff.selectedEffectId ? " selected" : ""}>${esc(o.label || o.name)}</option>`).join("")}</select>`;
         }).join("");
         allocEl.innerHTML = `<div class="chip-list">${chips.join("")}</div>${varPickers}`;
         allocEl.querySelectorAll("[data-focus-nid]").forEach((el) => {
@@ -2565,7 +2918,7 @@
           };
         });
         allocEl.querySelectorAll("[data-alloc-var-nid]").forEach((sel) => {
-          sel.onchange = () => setPassiveVariant(sel.dataset.allocVarNid, sel.value);
+          sel.onchange = () => setPassiveVariant(sel.dataset.allocVarNid, sel.value, state.treeAutoPath);
         });
       }
     }
@@ -2608,6 +2961,15 @@
   function renderPassives() {
     updateTreeNavPill();
     populateTreeClassSelects();
+    const { cls: activeCls, asc: activeAsc } = resolveActiveClassAsc();
+    if (state.treeData && (!treeView.fitted || (activeAsc && treeView.lastSyncedAsc !== activeAsc))) {
+      resizeTreeCanvas();
+      if (activeAsc) fitCenterAscendancy();
+      else fitTreeView();
+      treeView.fitted = true;
+      treeView.lastSyncedAsc = activeAsc;
+      treeView.lastSyncedCls = activeCls;
+    }
     const alloc = getAllocatedSet();
     let keyCnt = 0;
     let notCnt = 0;
@@ -2620,13 +2982,15 @@
     const hud = $("tree-hud-stats");
     if (hud) {
       const src = state.analysis?.source || "manual";
-      const cls = state.analysis?.ascendancy || state.analysis?.class_name || "";
+      const clsLbl = activeAsc && activeCls && activeAsc !== activeCls
+        ? `${activeAsc} (${activeCls})`
+        : (activeAsc || activeCls || "");
       const pills = [
         `<span class="tree-hud-pill"><b>${alloc.size}</b> ${esc(tr("tree_points"))}</span>`,
         `<span class="tree-hud-pill">Keystones: <b>${keyCnt}</b></span>`,
         `<span class="tree-hud-pill">Notables: <b>${notCnt}</b></span>`,
       ];
-      if (cls) pills.push(`<span class="tree-hud-pill">${esc(cls)}</span>`);
+      if (clsLbl) pills.push(`<span class="tree-hud-pill">${esc(clsLbl)}</span>`);
       pills.push(`<span class="tree-hud-pill">${esc(tr(`tree_src_${src}`))}</span>`);
       hud.innerHTML = pills.join("");
     }
@@ -2651,7 +3015,10 @@
         if (treeView.dragging) {
           const dx = e.clientX - treeView.startX;
           const dy = e.clientY - treeView.startY;
-          if (Math.hypot(dx, dy) > 3) treeView.moved = true;
+          if (Math.hypot(dx, dy) > 3) {
+            treeView.moved = true;
+            if (treeView.pickerNodeId !== null) closeVariantPicker();
+          }
           treeView.tx += dx;
           treeView.ty += dy;
           treeView.startX = e.clientX;
@@ -2695,11 +3062,23 @@
       canvas.addEventListener("click", (e) => {
         if (treeView.moved) return;
         const rect = canvas.getBoundingClientRect();
-        const hit = findHitNode(e.clientX - rect.left, e.clientY - rect.top);
-        if (hit) togglePassiveNode(hit.id, state.treeAutoPath);
+        const px = e.clientX - rect.left;
+        const py = e.clientY - rect.top;
+        const hit = findHitNode(px, py);
+        if (!hit) {
+          if (treeView.pickerNodeId !== null) closeVariantPicker();
+          return;
+        }
+        if (nodeHasChoices(hit)) {
+          openVariantPicker(hit, px, py);
+          return;
+        }
+        if (treeView.pickerNodeId !== null) closeVariantPicker();
+        togglePassiveNode(hit.id, state.treeAutoPath);
       });
       canvas.addEventListener("wheel", (e) => {
         e.preventDefault();
+        if (treeView.pickerNodeId !== null) closeVariantPicker();
         const rect = canvas.getBoundingClientRect();
         const px = e.clientX - rect.left;
         const py = e.clientY - rect.top;
@@ -2712,7 +3091,18 @@
         drawTreeCanvas();
       }, { passive: false });
     }
+    document.addEventListener("mousedown", (e) => {
+      if (treeView.pickerNodeId === null) return;
+      if (e.target.closest("#tree-variant-popover") || e.target.closest("#tree-canvas")) return;
+      closeVariantPicker();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && treeView.pickerNodeId !== null) {
+        closeVariantPicker();
+      }
+    });
     const zoomAtCenter = (factor) => {
+      if (treeView.pickerNodeId !== null) closeVariantPicker();
       const c = $("tree-canvas");
       if (!c) return;
       const rect = c.getBoundingClientRect();
@@ -2727,9 +3117,10 @@
     };
     if ($("btn-tree-zin")) $("btn-tree-zin").onclick = () => zoomAtCenter(1.3);
     if ($("btn-tree-zout")) $("btn-tree-zout").onclick = () => zoomAtCenter(1 / 1.3);
-    if ($("btn-tree-fit")) $("btn-tree-fit").onclick = () => fitTreeView();
+    if ($("btn-tree-fit")) $("btn-tree-fit").onclick = () => { closeVariantPicker(); fitTreeView(); };
     if ($("btn-tree-clear")) {
       $("btn-tree-clear").onclick = () => {
+        closeVariantPicker();
         if (!getAllocatedSet().size) return;
         if (!window.confirm(tr("tree_confirm_clear"))) return;
         setPassiveNodes([]);
@@ -2760,7 +3151,10 @@
     }
     if ($("tree-class")) {
       $("tree-class").onchange = async () => {
+        closeVariantPicker();
         const cls = $("tree-class").value || "";
+        treeView.lastSyncedCls = cls;
+        treeView.lastSyncedAsc = "";
         await setPassiveNodes(getAllocatedIds(), cls, "");
         if (cls && !getAllocatedSet().size) {
           const hub = findActiveClassStart();
@@ -2770,12 +3164,15 @@
     }
     if ($("tree-ascendancy")) {
       $("tree-ascendancy").onchange = async () => {
+        closeVariantPicker();
         const asc = $("tree-ascendancy").value || "";
         let cls = $("tree-class")?.value || state.analysis?.class_name || "";
-        if (asc && !cls) {
+        if (asc) {
           const meta = treeView.ascMetaMap.get(asc);
           if (meta?.class_name) cls = meta.class_name;
         }
+        treeView.lastSyncedAsc = asc;
+        treeView.lastSyncedCls = cls;
         await setPassiveNodes(getAllocatedIds(), cls, asc);
         if (asc) {
           fitCenterAscendancy();
@@ -2887,14 +3284,24 @@
       renderGoals();
       renderOverview();
     } else if (type === "level_up") {
+      const prevCls = state.analysis?.class_name || state.manual?.class_name || "";
+      const prevAsc = state.analysis?.ascendancy || state.manual?.ascendancy || "";
       state.manual = data.manual;
       if (data.analysis) state.analysis = data.analysis;
       if (data.profiles) state.profiles = data.profiles;
+      const nextCls = state.analysis?.class_name || state.manual?.class_name || "";
+      const nextAsc = state.analysis?.ascendancy || state.manual?.ascendancy || "";
+      if (prevCls !== nextCls || prevAsc !== nextAsc) {
+        treeView.fitted = false;
+        treeView.lastSyncedAsc = "";
+        treeView.lastSyncedCls = "";
+      }
       renderProfiles();
       renderBadge();
       renderManual();
       renderClientLog();
       renderOverview();
+      if ($("view-passives")?.classList.contains("active")) renderPassives();
       toast(`↑ ${data.name}: Lv ${data.level}`, "ok");
     } else if (type === "ai_chunk") {
       state.aiThinking = true;
@@ -3052,9 +3459,19 @@
     try {
       const res = await api().import_screenshot_data_url(dataUrl);
       if (res.ok) {
+        const prevCls = state.analysis?.class_name || state.manual?.class_name || "";
+        const prevAsc = state.analysis?.ascendancy || state.manual?.ascendancy || "";
         state.manual = res.manual;
         state.analysis = res.analysis;
         if (res.profiles) state.profiles = res.profiles;
+        if (
+          prevCls !== (state.analysis?.class_name || state.manual?.class_name || "")
+          || prevAsc !== (state.analysis?.ascendancy || state.manual?.ascendancy || "")
+        ) {
+          treeView.fitted = false;
+          treeView.lastSyncedAsc = "";
+          treeView.lastSyncedCls = "";
+        }
         renderAll();
         $("shot-status").textContent = `${tr("shot_updated")} ${(res.updated || []).join(", ")}`;
         toast(tr("saved"), "ok");
@@ -3155,6 +3572,9 @@
         state.selectedSlot = null;
         state.treeSummary = null;
         treeView.fitted = false;
+        treeView.lastSyncedAsc = "";
+        treeView.lastSyncedCls = "";
+        closeVariantPicker();
         $("pob-code").value = res.pob_code || (res.active_profile_id === "default" ? state.settings?.last_pob_code || "" : "");
         renderAll();
         if ($("view-passives")?.classList.contains("active")) ensureTreeLoaded(true);
@@ -3181,6 +3601,9 @@
         state.selectedSlot = null;
         state.treeSummary = null;
         treeView.fitted = false;
+        treeView.lastSyncedAsc = "";
+        treeView.lastSyncedCls = "";
+        closeVariantPicker();
         $("pob-code").value = res.pob_code || (res.active_profile_id === "default" ? state.settings?.last_pob_code || "" : "");
         renderAll();
         if ($("view-passives")?.classList.contains("active")) ensureTreeLoaded(true);
@@ -3206,6 +3629,9 @@
         state.selectedSlot = null;
         state.treeSummary = null;
         treeView.fitted = false;
+        treeView.lastSyncedAsc = "";
+        treeView.lastSyncedCls = "";
+        closeVariantPicker();
         $("pob-code").value = res.pob_code || (res.active_profile_id === "default" ? state.settings?.last_pob_code || "" : "");
         renderAll();
         if ($("view-passives")?.classList.contains("active")) ensureTreeLoaded(true);
@@ -3370,7 +3796,17 @@
       if (res.ok) {
         state.detectedClientLog = res.path || "";
         state.recentClientChars = res.characters || [];
-        renderClientLog();
+        if (res.synced) {
+          if (res.manual) state.manual = res.manual;
+          if (res.analysis) state.analysis = res.analysis;
+          if (res.profiles) state.profiles = res.profiles;
+          treeView.fitted = false;
+          treeView.lastSyncedAsc = "";
+          treeView.lastSyncedCls = "";
+          renderAll();
+        } else {
+          renderClientLog();
+        }
         toast(res.path ? `${tr("chars_found")} ${res.characters.length}` : tr("client_log_missing"), res.path ? "ok" : "err");
       }
     };
@@ -3395,6 +3831,8 @@
       if (res.ok) { state.manual = res.manual; state.analysis = res.analysis; renderAll(); }
     };
     $("btn-save-meta").onclick = async () => {
+      const prevCls = state.analysis?.class_name || state.manual?.class_name || "";
+      const prevAsc = state.analysis?.ascendancy || state.manual?.ascendancy || "";
       const stats = {};
       MANUAL_STAT_KEYS.forEach((k) => {
         const inp = $(`m-${k}`);
@@ -3407,7 +3845,21 @@
         level: Number($("m-level").value) || 1,
         stats,
       });
-      if (res.ok) { state.manual = res.manual; state.analysis = res.analysis; renderAll(); toast(tr("saved"), "ok"); }
+      if (res.ok) {
+        state.manual = res.manual;
+        state.analysis = res.analysis;
+        if (res.profiles) state.profiles = res.profiles;
+        if (
+          prevCls !== (state.analysis?.class_name || state.manual?.class_name || "")
+          || prevAsc !== (state.analysis?.ascendancy || state.manual?.ascendancy || "")
+        ) {
+          treeView.fitted = false;
+          treeView.lastSyncedAsc = "";
+          treeView.lastSyncedCls = "";
+        }
+        renderAll();
+        toast(tr("saved"), "ok");
+      }
     };
 
     // Screenshot paste / clipboard / file
@@ -3417,8 +3869,19 @@
       try {
         const res = await api().import_screenshot_clipboard();
         if (res.ok) {
+          const prevCls = state.analysis?.class_name || state.manual?.class_name || "";
+          const prevAsc = state.analysis?.ascendancy || state.manual?.ascendancy || "";
           state.manual = res.manual;
           state.analysis = res.analysis;
+          if (res.profiles) state.profiles = res.profiles;
+          if (
+            prevCls !== (state.analysis?.class_name || state.manual?.class_name || "")
+            || prevAsc !== (state.analysis?.ascendancy || state.manual?.ascendancy || "")
+          ) {
+            treeView.fitted = false;
+            treeView.lastSyncedAsc = "";
+            treeView.lastSyncedCls = "";
+          }
           renderAll();
           $("shot-status").textContent = `${tr("shot_updated")} ${(res.updated || []).join(", ")}`;
           toast(tr("saved"), "ok");
@@ -3492,6 +3955,9 @@
         if (res.profiles) state.profiles = res.profiles;
         state.treeSummary = null;
         treeView.fitted = false;
+        treeView.lastSyncedAsc = "";
+        treeView.lastSyncedCls = "";
+        closeVariantPicker();
         renderAll();
         switchView("overview");
         toast(name, "ok");
@@ -3522,6 +3988,9 @@
         if (res.profiles) state.profiles = res.profiles;
         state.treeSummary = null;
         treeView.fitted = false;
+        treeView.lastSyncedAsc = "";
+        treeView.lastSyncedCls = "";
+        closeVariantPicker();
         renderAll();
         switchView("overview");
         toast("PoB2 OK", "ok");

@@ -19,6 +19,138 @@ DEFAULT_ORBIT_RADII = [0, 82, 164, 334, 488, 657, 839, 250, 1076, 1320]
 DEFAULT_SKILLS_PER_ORBIT = [1, 12, 24, 24, 72, 72, 72, 24, 72, 144]
 _NUM_RE = re.compile(r"([+-]?\d+(?:\.\d+)?)")
 
+CLASS_ASCENDANCIES: dict[str, tuple[str, ...]] = {
+    "Ranger": ("Deadeye", "Pathfinder"),
+    "Huntress": ("Amazon", "Spirit Walker", "Ritualist"),
+    "Warrior": ("Titan", "Warbringer", "Smith of Kitava"),
+    "Duelist": ("Master at Arms", "Knight"),
+    "Mercenary": ("Tactician", "Witchhunter", "Gemling Legionnaire"),
+    "Druid": ("Oracle", "Shaman"),
+    "Witch": ("Infernalist", "Blood Mage", "Lich", "Abyssal Lich"),
+    "Sorceress": ("Stormweaver", "Chronomancer", "Disciple of Varashta"),
+    "Shadow": ("Assassin", "Infiltrator"),
+    "Monk": ("Martial Artist", "Invoker", "Acolyte of Chayula"),
+}
+_PLACEHOLDER_CLASS_NAMES = {"", "exile", "none", "unknown", "-", "—"}
+
+
+def _build_class_maps(tree: "Tree | None" = None) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
+    class_canon: dict[str, str] = {}
+    asc_canon: dict[str, str] = {}
+    asc_to_class: dict[str, str] = {}
+    for cls, ascs in CLASS_ASCENDANCIES.items():
+        class_canon[cls.lower()] = cls
+        for asc in ascs:
+            asc_canon[asc.lower()] = asc
+            asc_to_class[asc.lower()] = cls
+    if tree is not None:
+        for c in getattr(tree, "classes", None) or []:
+            cname = str((c or {}).get("name") or "").strip()
+            if cname:
+                class_canon.setdefault(cname.lower(), cname)
+                for an in (c or {}).get("ascendancies") or []:
+                    aname = str(an or "").strip()
+                    if aname:
+                        asc_canon.setdefault(aname.lower(), aname)
+                        asc_to_class.setdefault(aname.lower(), class_canon[cname.lower()])
+        for a in getattr(tree, "ascendancies", None) or []:
+            aname = str((a or {}).get("name") or "").strip()
+            cname = str((a or {}).get("class_name") or "").strip()
+            if aname:
+                asc_canon.setdefault(aname.lower(), aname)
+                if cname:
+                    class_canon.setdefault(cname.lower(), cname)
+                    asc_to_class.setdefault(aname.lower(), class_canon[cname.lower()])
+    return class_canon, asc_canon, asc_to_class
+
+
+def normalize_class_ascendancy(
+    class_name: str = "",
+    ascendancy: str = "",
+    tree: "Tree | None" = None,
+    nodes: list[int] | None = None,
+) -> tuple[str, str]:
+    """Return canonical (class_name, ascendancy), handling ascendancy-in-class from Client.txt/OAuth/screenshots."""
+    class_canon, asc_canon, asc_to_class = _build_class_maps(tree)
+    raw_cls = str(class_name or "").strip()
+    raw_asc = str(ascendancy or "").strip()
+    cls_clean = "" if raw_cls.lower() in _PLACEHOLDER_CLASS_NAMES else raw_cls
+    asc_clean = "" if raw_asc.lower() in _PLACEHOLDER_CLASS_NAMES else raw_asc
+
+    cls_l = cls_clean.lower()
+    asc_l = asc_clean.lower()
+    eff_cls = cls_clean
+    eff_asc = asc_clean
+
+    # 1. If ascendancy is actually a base class name, move/clear it
+    if asc_l and asc_l in class_canon and asc_l not in asc_canon:
+        if not eff_cls or cls_l == asc_l:
+            eff_cls = class_canon[asc_l]
+        eff_asc = ""
+        asc_l = ""
+        cls_l = eff_cls.lower()
+
+    # 2. If class_name is actually a known Ascendancy (e.g. Client.txt / GGG API puts "Titan" in class)
+    if cls_l and cls_l in asc_canon:
+        canon_cls_as_asc = asc_canon[cls_l]
+        if asc_l and asc_l in asc_canon and asc_l != cls_l:
+            eff_asc = asc_canon[asc_l]
+            eff_cls = asc_to_class.get(asc_l, "")
+        else:
+            eff_asc = canon_cls_as_asc
+            eff_cls = asc_to_class.get(cls_l, "")
+    elif asc_l and asc_l in asc_canon:
+        # 3. Canonicalize ascendancy and derive its parent base class
+        eff_asc = asc_canon[asc_l]
+        parent = asc_to_class.get(asc_l, "")
+        if parent:
+            eff_cls = parent
+    elif cls_l and cls_l in class_canon:
+        # 4. Canonicalize base class
+        eff_cls = class_canon[cls_l]
+
+    # 5. Infer ascendancy from allocated ascendancy nodes if still unset
+    if not eff_asc and tree is not None and nodes:
+        for raw_nid in nodes:
+            if not str(raw_nid).isdigit():
+                continue
+            node = tree.nodes.get(int(raw_nid))
+            if node and node.ascendancy:
+                na_l = node.ascendancy.lower()
+                eff_asc = asc_canon.get(na_l, node.ascendancy)
+                parent = asc_to_class.get(na_l, "")
+                if parent:
+                    eff_cls = parent
+                break
+
+    return eff_cls, eff_asc
+
+
+def format_variant_option_label(opt: dict, all_opts: list[dict]) -> str:
+    """Return a unique display label for a variant option, disambiguating duplicate names."""
+    name = str((opt or {}).get("name") or "").strip()
+    if not all_opts:
+        return name
+    same_name_count = sum(1 for o in all_opts if str((o or {}).get("name") or "").strip() == name)
+    if same_name_count <= 1:
+        return name
+    opt_stats = [str(s or "").strip() for s in ((opt or {}).get("stats") or []) if str(s or "").strip()]
+    other_stats_sets = [
+        {str(s or "").strip() for s in ((o or {}).get("stats") or []) if str(s or "").strip()}
+        for o in all_opts
+        if o is not opt
+    ]
+    shared_by_all = set.intersection(*([set(opt_stats)] + other_stats_sets)) if other_stats_sets else set()
+    unique_stats = [s for s in opt_stats if s not in shared_by_all]
+    for s in unique_stats:
+        if s.startswith("Grants Skill:"):
+            skill_name = s.split(":", 1)[1].strip()
+            if skill_name:
+                return f"{name} — {skill_name}" if name else skill_name
+    if unique_stats:
+        return f"{name} — {unique_stats[0]}" if name else unique_stats[0]
+    return name
+
 
 def _get_variant(node_variants: dict | None, node_id: int) -> int | None:
     if not node_variants:
@@ -53,6 +185,7 @@ class Node:
     switch_options: dict = field(default_factory=dict)
     is_anoint_only: bool = False
     is_multiple_choice: bool = False
+    is_multiple_choice_option: bool = False
     unlock_nodes: list = field(default_factory=list)
     variant_req: dict | None = None
     variant_options: list = field(default_factory=list)
@@ -211,6 +344,7 @@ class Tree:
                 switch_options=switch_options,
                 is_anoint_only=is_anoint_only,
                 is_multiple_choice=bool(v.get("isMultipleChoice")),
+                is_multiple_choice_option=bool(v.get("isMultipleChoiceOption")),
                 unlock_nodes=unlock_nodes,
                 variant_req=variant_req,
                 variant_options=variant_options,
@@ -486,7 +620,7 @@ class Tree:
             if chosen is not None:
                 opt = next((o for o in node.variant_options if o["effect_id"] == chosen), None)
                 if opt is not None:
-                    eff_name = opt.get("name") or eff_name
+                    eff_name = format_variant_option_label(opt, node.variant_options) or eff_name
                     merged: list[str] = []
                     for st in eff_stats:
                         sl = str(st or "").strip()
@@ -500,7 +634,11 @@ class Tree:
                             merged.append(sl)
                     eff_stats = merged
             elif not eff_stats:
-                choices = [o["name"] for o in node.variant_options if o.get("name")]
+                choices = [
+                    format_variant_option_label(o, node.variant_options)
+                    for o in node.variant_options
+                    if o.get("name")
+                ]
                 if choices:
                     eff_stats = [f"Choice: {' / '.join(choices)}"]
         elif not eff_stats and node.is_multiple_choice:
@@ -514,6 +652,33 @@ class Tree:
                 eff_stats = [f"Choice: {' / '.join(choice_names)}"]
 
         return eff_name, eff_stats
+
+    def choice_group_children(self, node_id: int) -> list[int]:
+        """Return sorted visible isMultipleChoiceOption neighbor IDs for an isMultipleChoice hub node."""
+        node = self.nodes.get(int(node_id))
+        if not node or not node.is_multiple_choice:
+            return []
+        out: list[int] = []
+        for nb in sorted(self.adj.get(node.id, ())):
+            nb_node = self.nodes.get(nb)
+            if nb_node and not nb_node.hidden and nb_node.is_multiple_choice_option:
+                out.append(nb_node.id)
+        return out
+
+    def choice_group_siblings(self, node_id: int) -> list[int]:
+        """Return other visible option IDs sharing an isMultipleChoice parent with node_id."""
+        node = self.nodes.get(int(node_id))
+        if not node or not node.is_multiple_choice_option:
+            return []
+        siblings: set[int] = set()
+        for parent_id in self.adj.get(node.id, ()):
+            parent = self.nodes.get(parent_id)
+            if not parent or not parent.is_multiple_choice:
+                continue
+            for child_id in self.choice_group_children(parent.id):
+                if child_id != node.id:
+                    siblings.add(child_id)
+        return sorted(siblings)
 
     def _node_belongs_to_asc(self, node: Node, ascendancy: str) -> bool:
         al = str(ascendancy or "").strip().lower()
@@ -849,6 +1014,11 @@ class Tree:
             for n in visible_nodes
             if n.variant_options
         }
+        choice_groups = {
+            str(n.id): kids
+            for n in visible_nodes
+            if n.is_multiple_choice and (kids := self.choice_group_children(n.id))
+        }
         return {
             "version": self.version,
             "bounds": dict(self.bounds),
@@ -873,6 +1043,7 @@ class Tree:
             "unlock_reqs": unlock_reqs,
             "variant_reqs": variant_reqs,
             "variant_opts": variant_opts,
+            "choice_groups": choice_groups,
         }
 
 

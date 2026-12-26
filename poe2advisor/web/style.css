@@ -114,12 +114,14 @@ small { font-size: 11px; line-height: 15px; }
 .view { display: none; }
 .view.active, .itab.active { display: flex; flex-direction: column; gap: var(--gap); }
 .itab { display: none; }
-.dashboard { display: grid; grid-template-columns: minmax(0, 1.38fr) minmax(300px, 1fr); gap: var(--gap); align-items: start; }
+.dashboard { display: grid; grid-template-columns: minmax(0, 1.38fr) minmax(300px, 1fr); gap: var(--gap); }
 .col, .slot { min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
 .slot:empty { display: none; }
-.grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); align-items: start; }
-/* Cards of one row end on the same line; the shorter list spreads over the spare height */
-.grid-2.even { align-items: stretch; }
+.grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); }
+/* Cards side by side end on the same line: the last card of the shorter column takes the spare height */
+.dashboard > .col > .card:not(:has(~ .card, ~ * > .card)),
+.dashboard > .col > :has(> .card):not(:has(~ .card, ~ * > .card)),
+.dashboard > .col > .slot > .card:not(:has(~ .card)) { flex: 1 0 auto; }
 .grid-2.even > .card { display: flex; flex-direction: column; }
 .grid-2.even .res-list { flex: 1; justify-content: space-between; }
 .card { min-width: 0; padding: 18px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); }
@@ -225,8 +227,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .sev2 { background: var(--warn); }
 
 /* Gear */
-.gear-list { display: flex; flex-direction: column; gap: 8px; }
-.gear-slot { width: 100%; height: 56px; display: flex; align-items: center; gap: 12px; padding: 7px 12px; border: 1px solid transparent; border-radius: var(--r-field); background: var(--gear); color: inherit; text-align: left; }
+.gear-panel { display: flex; flex-direction: column; }
+.gear-list { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.gear-slot { width: 100%; flex: 1 0 56px; max-height: 84px; display: flex; align-items: center; gap: 12px; padding: 7px 12px; border: 1px solid transparent; border-radius: var(--r-field); background: var(--gear); color: inherit; text-align: left; }
 .gear-slot:hover, .gear-slot[aria-expanded="true"] { border-color: var(--hover); background: var(--analyze); }
 .gear-slot.weakest { border-color: rgba(207, 82, 85, 0.45); }
 .gear-slot.weakest small { color: var(--bad-text); }
@@ -246,8 +249,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .verdict { display: flex; flex-direction: column; gap: 2px; }
 .verdict b { display: flex; align-items: center; gap: 6px; font-size: 16px; line-height: 22px; font-weight: 600; }
 .verdict small { font-size: 12px; color: var(--text-2); }
-.history-list { display: flex; flex-direction: column; gap: 2px; max-height: 360px; margin: 0 -8px; overflow-y: auto; }
-.history-row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border: 0; border-radius: var(--r-btn); background: none; color: var(--text); text-align: left; cursor: pointer; }
+.history-card { display: flex; flex-direction: column; }
+.history-list { flex: 1 0 min(360px, var(--rows) * 50px); height: 0; display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; overflow-y: auto; }
+.history-row { flex: none; display: flex; align-items: center; gap: 10px; padding: 7px 8px; border: 0; border-radius: var(--r-btn); background: none; color: var(--text); text-align: left; cursor: pointer; }
 .history-row:hover, .history-row.active { background: var(--control); }
 .history-icon { flex: none; display: flex; color: var(--text-2); }
 .history-name { flex: 1; min-width: 0; color: var(--text-2); }

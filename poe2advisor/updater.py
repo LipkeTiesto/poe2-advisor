@@ -229,7 +229,7 @@ def download_installer(
 
 
 def launch_installer(installer_path: Path) -> None:
-    """Start the installer without its wizard: it waits for this process, updates the app and reopens it."""
+    """Start the installer without any window: it waits for this process, updates the app and reopens it."""
     path = installer_path if isinstance(installer_path, Path) else Path(installer_path)
     if not path.is_file():
         raise UpdateError("Installer file not found.")
@@ -237,7 +237,7 @@ def launch_installer(installer_path: Path) -> None:
         raise UpdateError("Automatic installer launch is only supported on Windows.")
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     subprocess.Popen(
-        [str(path), "/SILENT", "/CLOSEAPPLICATIONS", "/NORESTART", f"/UPDATEPID={os.getpid()}"],
+        [str(path), "/VERYSILENT", "/CLOSEAPPLICATIONS", "/NORESTART", f"/UPDATEPID={os.getpid()}"],
         # The installer starts the new exe: PyInstaller must not take it for a child of this one.
         env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"},
         creationflags=flags,

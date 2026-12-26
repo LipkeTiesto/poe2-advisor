@@ -1,6 +1,6 @@
 # PoE2 Advisor Roadmap
 
-**Current release:** `v0.7.1` (2026-12-27)  
+**Current release:** `v0.7.2` (2026-12-27)  
 **Platform:** Windows 10/11 desktop companion (Python 3.12 + WebView2 / `pywebview`, Inno Setup installer)  
 **CI & Tests:** 83 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
 
@@ -50,9 +50,14 @@ Focus: long-term maintainability, user diagnostics, and trusted Windows distribu
 
 ## Completed Milestones
 
+### `v0.7.2` (2026-12-27)
+
+- [x] **Updates without any installer window** — The app now updates with `/VERYSILENT`; the installer also hides its progress window when `v0.7.0` or `v0.7.1` starts it with `/SILENT`.
+- [x] **Aligned cards everywhere** — Cards that stand side by side (Overview, Compare, Import) end on the same line.
+
 ### `v0.7.1` (2026-12-27)
 
-`Ctrl+C` loot history and Overview alignment. First release that installed `v0.7.0` apps receive without the setup wizard.
+`Ctrl+C` loot history and Overview alignment.
 
 - [x] **`Ctrl+C` Loot History** — The Compare tab lists the last 30 copied items of the session with a live verdict against current gear and the last known price; a click opens the item again. A price that arrives after the next `Ctrl+C` is kept on its own item.
 - [x] **Aligned Overview cards** — Resistances and Stats end on the same line.

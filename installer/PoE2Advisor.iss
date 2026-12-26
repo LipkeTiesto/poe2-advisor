@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.7.1"
+  #define AppVersion "0.7.2"
 #endif
 
 #define AppName "PoE2 Advisor"
@@ -54,7 +54,7 @@ Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(
 Filename: "{app}\{#AppExeName}"; Flags: nowait; Check: IsInAppUpdate
 
 [Code]
-// The app updates itself with "/SILENT /UPDATEPID=<its process id>" (poe2advisor/updater.py).
+// The app updates itself with "/VERYSILENT /UPDATEPID=<its process id>" (poe2advisor/updater.py).
 function OpenProcess(Access: LongWord; Inherit: BOOL; Pid: LongWord): THandle; external 'OpenProcess@kernel32.dll stdcall';
 function WaitForSingleObject(Handle: THandle; Milliseconds: LongWord): LongWord; external 'WaitForSingleObject@kernel32.dll stdcall';
 function CloseHandle(Handle: THandle): BOOL; external 'CloseHandle@kernel32.dll stdcall';
@@ -67,6 +67,18 @@ end;
 function IsInAppUpdate: Boolean;
 begin
   Result := WizardSilent and (UpdatePid > 0);
+end;
+
+// v0.7.0 and v0.7.1 pass /SILENT, which still shows the progress window. Inno Setup ignores
+// Hide and off-screen positions there, but an empty borderless window is not visible.
+procedure InitializeWizard;
+begin
+  if UpdatePid > 0 then
+  begin
+    WizardForm.BorderStyle := bsNone;
+    WizardForm.ClientWidth := 0;
+    WizardForm.ClientHeight := 0;
+  end;
 end;
 
 function InitializeSetup: Boolean;

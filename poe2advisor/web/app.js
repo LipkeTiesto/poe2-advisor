@@ -1350,8 +1350,8 @@
   function renderCompareHistory() {
     const el = $("compare-history");
     const items = state.compareHistory || [];
-    el.innerHTML = items.length ? `<section class="card">${sectionHead(tr("cmp_history"), `<span class="note">${items.length}</span>`)}
-      <div class="history-list">${items.map((h) => `
+    el.innerHTML = items.length ? `<section class="card history-card">${sectionHead(tr("cmp_history"), `<span class="note">${items.length}</span>`)}
+      <div class="history-list" style="--rows:${items.length}">${items.map((h) => `
         <button type="button" class="history-row${h.active ? " active" : ""}" data-history-id="${Number(h.id)}">
           <span class="history-icon">${icon(h.slot || h.category)}</span>
           <span class="history-name"><b class="rarity-${esc(h.rarity || "Normal")}">${esc(h.name)}</b>
@@ -1421,7 +1421,7 @@
         <thead><tr><th><small>${esc(tr("stat"))}</small></th>${col(tr("compare_new"), c.new)}${col(tr("compare_cur"), c.current)}<th class="num"><small>${esc(tr("compare_diff"))}</small></th></tr></thead>
         <tbody>${diff.map((d) => `<tr><td>${esc(d.label)}</td><td class="num">${fmtStatVal(d.new)}</td><td class="num worn">${fmtStatVal(d.cur)}</td><td class="num ${d.delta > 0 ? "pos" : d.delta < 0 ? "neg" : "muted"}">${d.delta > 0 ? "+" : ""}${fmtStatVal(d.delta)}</td></tr>`).join("")}</tbody>
       </table></section>` : ""}
-      ${texts.length ? `<div class="${texts.length > 1 ? "grid-2" : "slot"}">${texts.map((it) => `<details class="item-card"><summary><span>${span(it)}<small>${esc(tr("full_text"))}</small></span>${icon("chevron")}</summary><pre class="item-text">${esc(it.text)}</pre></details>`).join("")}</div>` : ""}`;
+      ${texts.length ? `<div class="${texts.length > 1 ? "grid-2" : "slot"}">${texts.map((it) => `<details class="item-card"><summary><span>${span(it)}<small>${esc(tr("full_text"))}</small></span>${icon("chevron")}</summary><pre class="item-text">${esc(it.text)}</pre></details>`).join("")}</div>` : ""}`.trim();
 
     const pc = state.priceCheck;
     let price = "";

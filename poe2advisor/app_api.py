@@ -2187,7 +2187,7 @@ class Bridge:
                     "latest": info.get("latest"),
                     "path": str(exe_path),
                 })
-                t = threading.Timer(0.6, self._exit_for_update)
+                t = threading.Timer(2.0, self._exit_for_update)  # time to read that the app will reopen
                 t.daemon = True
                 t.start()
             except Exception as e:

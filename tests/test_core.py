@@ -882,7 +882,7 @@ Implicits: 0
                 self.assertNotIn("api_keys", ser)
                 self.assertTrue(ser["api_keys_configured"]["gemini"])
                 self.assertNotIn("AIzaSecret123456", ser["api_keys_masked"]["gemini"])
-                self.assertEqual(ser["version"], "0.7.1")
+                self.assertEqual(ser["version"], "0.7.2")
 
                 # Blank string preserves existing key
                 br.save_settings({"api_keys": {"gemini": ""}})
@@ -1984,7 +1984,7 @@ class TestInAppUpdater(unittest.TestCase):
                 updater.launch_installer(out)
             self.assertEqual(
                 mp_pop.call_args.args[0],
-                [str(out), "/SILENT", "/CLOSEAPPLICATIONS", "/NORESTART", f"/UPDATEPID={updater.os.getpid()}"],
+                [str(out), "/VERYSILENT", "/CLOSEAPPLICATIONS", "/NORESTART", f"/UPDATEPID={updater.os.getpid()}"],
             )
             self.assertEqual(mp_pop.call_args.kwargs["env"]["PYINSTALLER_RESET_ENVIRONMENT"], "1")
             self.assertTrue(mp_pop.call_args.kwargs["close_fds"])
@@ -2054,7 +2054,7 @@ class TestInAppUpdater(unittest.TestCase):
                     self.assertTrue(any(k == "update_progress" for k, _ in events))
                     self.assertTrue(any(k == "update_ready" for k, _ in events))
                     mp_launch.assert_called_once_with(fake_exe)
-                    time.sleep(0.75)
+                    time.sleep(2.2)
                     mp_exit.assert_called_once()
 
 

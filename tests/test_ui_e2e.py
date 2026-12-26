@@ -23,6 +23,12 @@ except ImportError:
 _REQUIRE_PW = os.environ.get("CI_REQUIRE_PLAYWRIGHT") == "1"
 
 
+# Lowest card edge of every column of the visible two-column layout
+_COLUMN_BOTTOMS = """() => [...document.querySelector('.view.active .dashboard').children].map((col) =>
+  Math.max(...[col, ...col.querySelectorAll('.card, .item-card')].filter((e) => e.matches('.card, .item-card') && e.offsetHeight)
+    .map((e) => e.getBoundingClientRect().bottom)))"""
+
+
 class _QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
@@ -122,12 +128,12 @@ class TestWebUIE2E(unittest.TestCase):
                             page.evaluate(f"window.onAppEvent && window.onAppEvent({payload});")
 
                         # 1. Version badge + update pill opens Settings update box + check/progress UI
-                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.7.1")
+                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.7.2")
                         self.assertTrue(page.locator("#btn-update-pill").is_hidden())
                         emit("update_available", {
                             "available": True,
                             "latest": "v9.9.9",
-                            "current": "0.7.1",
+                            "current": "0.7.2",
                             "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v9.9.9",
                             "notes": "Updater release notes",
                             "is_installer": True,
@@ -144,7 +150,7 @@ class TestWebUIE2E(unittest.TestCase):
                             "update_info": {
                                 "available": True,
                                 "latest": "v9.9.9",
-                                "current": "0.7.1",
+                                "current": "0.7.2",
                                 "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v9.9.9",
                                 "is_installer": True,
                             },
@@ -437,6 +443,8 @@ class TestWebUIE2E(unittest.TestCase):
                         mp_open.assert_called_once_with(3)
                         self.assertIn("Doom Crown", page.locator("#compare-title").inner_text())
                         self.assertEqual(page.locator(".history-row.active").count(), 1)
+                        left, right = page.evaluate(_COLUMN_BOTTOMS)
+                        self.assertAlmostEqual(left, right, delta=1)
 
                         # Topbar instant persistence on league/budget/currency change
                         page.fill("#budget-input", "25")
@@ -472,6 +480,8 @@ class TestWebUIE2E(unittest.TestCase):
                         boxes = [c.bounding_box() for c in page.locator("#view-overview .grid-2.even > .card").all()]
                         self.assertEqual(len(boxes), 2)
                         self.assertAlmostEqual(boxes[0]["height"], boxes[1]["height"], delta=0.5)
+                        left, right = page.evaluate(_COLUMN_BOTTOMS)
+                        self.assertAlmostEqual(left, right, delta=1)
                         self.assertNotIn("Old character advice", page.locator("#view-ai").text_content())
 
                         # 9. Passive Skill Tree tab: auto class/ascendancy sync, hidden Paragon, 3-option canvas variant popover & AI route

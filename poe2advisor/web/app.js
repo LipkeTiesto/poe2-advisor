@@ -1406,7 +1406,7 @@
   const treeView = {
     tx: 0,
     ty: 0,
-    scale: 0.04,
+    scale: 0.024,
     dragging: false,
     moved: false,
     startX: 0,
@@ -1414,9 +1414,16 @@
     hoverId: null,
     nodeMap: new Map(),
     nodeList: [],
+    adj: new Map(),
+    switchOpts: {},
+    ascMeta: [],
+    ascMetaMap: new Map(),
+    classStarts: [],
     ascByClass: {},
     nearbyIds: new Set(),
     matchIds: new Set(),
+    hoverPathNodes: new Set(),
+    hoverPathEdgeKeys: new Set(),
     fitted: false,
     wired: false,
   };
@@ -1430,6 +1437,60 @@
     return new Set(getAllocatedIds());
   }
 
+  function activeTreeClass() {
+    return ($("tree-class")?.value || state.analysis?.class_name || state.manual?.class_name || "").trim();
+  }
+
+  function activeTreeAsc() {
+    return ($("tree-ascendancy")?.value || state.analysis?.ascendancy || state.manual?.ascendancy || "").trim();
+  }
+
+  function resolveTreeNode(n) {
+    if (!n) return { name: "", stats: [] };
+    const opts = treeView.switchOpts[String(n.id)];
+    if (opts) {
+      const cands = [activeTreeAsc(), activeTreeClass()];
+      for (const c of cands) {
+        if (!c) continue;
+        const cl = c.toLowerCase();
+        for (const [ok, ov] of Object.entries(opts)) {
+          if (ok.toLowerCase() === cl && Array.isArray(ov)) {
+            return {
+              name: ov[0] || n.name,
+              stats: Array.isArray(ov[1]) ? ov[1] : n.stats,
+            };
+          }
+        }
+      }
+    }
+    return { name: n.name, stats: n.stats };
+  }
+
+  function isAscHidden(ascName) {
+    if (!ascName) return false;
+    const meta = treeView.ascMetaMap.get(ascName);
+    if (!meta) return false;
+    const curAsc = activeTreeAsc();
+    if (meta.replace && curAsc !== ascName) return true;
+    if (meta.replace_by && curAsc === meta.replace_by) return true;
+    return false;
+  }
+
+  function nodeBelongsToAsc(n, ascName) {
+    const al = String(ascName || "").trim().toLowerCase();
+    if (!al) return !n.asc;
+    if (n.asc && n.asc.toLowerCase() === al) return true;
+    const opts = treeView.switchOpts[String(n.id)];
+    if (opts) {
+      return Object.keys(opts).some((k) => k.toLowerCase() === al);
+    }
+    return false;
+  }
+
+  function edgeKey(a, b) {
+    return a < b ? `${a}:${b}` : `${b}:${a}`;
+  }
+
   function updateTreeNavPill() {
     const pill = $("nav-tree-pill");
     if (!pill) return;
@@ -1441,6 +1502,11 @@
   function indexTreePayload(payload) {
     treeView.nodeMap = new Map();
     treeView.nodeList = [];
+    treeView.adj = new Map();
+    treeView.switchOpts = payload?.switch_opts || {};
+    treeView.ascMeta = Array.isArray(payload?.ascendancies) ? payload.ascendancies : [];
+    treeView.ascMetaMap = new Map(treeView.ascMeta.map((a) => [a.name, a]));
+    treeView.classStarts = Array.isArray(payload?.class_starts) ? payload.class_starts : [];
     const ascByClass = {};
     for (const cls of payload?.classes || []) {
       const cname = cls?.name || "";
@@ -1450,18 +1516,39 @@
     treeView.ascByClass = ascByClass;
 
     for (const row of payload?.nodes || []) {
-      const [id, x, y, kIdx, name, asc, stats] = row;
+      const [id, x, y, kIdx, name, asc, stats, isAttr] = row;
+      const nid = Number(id);
       const node = {
-        id: Number(id),
+        id: nid,
         x: Number(x),
         y: Number(y),
         kind: TREE_KIND_NAME[kIdx] || "normal",
         name: String(name || ""),
         asc: String(asc || ""),
         stats: Array.isArray(stats) ? stats : [],
+        isAttr: Boolean(isAttr),
       };
-      treeView.nodeMap.set(node.id, node);
+      treeView.nodeMap.set(nid, node);
       treeView.nodeList.push(node);
+      treeView.adj.set(nid, []);
+    }
+    for (const e of payload?.edges || []) {
+      const a = Number(e[0]);
+      const b = Number(e[1]);
+      if (treeView.adj.has(a) && treeView.adj.has(b)) {
+        treeView.adj.get(a).push(b);
+        treeView.adj.get(b).push(a);
+      }
+    }
+    for (const cs of treeView.classStarts) {
+      const hubId = Number(cs.id);
+      if (!treeView.adj.has(hubId)) treeView.adj.set(hubId, []);
+      for (const lid of cs.linked || []) {
+        const lNum = Number(lid);
+        if (!treeView.adj.has(lNum)) continue;
+        treeView.adj.get(hubId).push(lNum);
+        treeView.adj.get(lNum).push(hubId);
+      }
     }
     populateTreeClassSelects();
   }
@@ -1571,28 +1658,64 @@
     const alloc = getAllocatedSet();
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     const useAlloc = alloc.size > 0;
-    for (const n of treeView.nodeList) {
-      if (useAlloc ? !alloc.has(n.id) : !!n.asc) continue;
-      if (n.x < minX) minX = n.x;
-      if (n.x > maxX) maxX = n.x;
-      if (n.y < minY) minY = n.y;
-      if (n.y > maxY) maxY = n.y;
+    if (useAlloc) {
+      for (const id of alloc) {
+        const n = treeView.nodeMap.get(id);
+        if (!n) continue;
+        if (n.x < minX) minX = n.x;
+        if (n.x > maxX) maxX = n.x;
+        if (n.y < minY) minY = n.y;
+        if (n.y > maxY) maxY = n.y;
+      }
+      if (alloc.size < 4) {
+        const hub = findActiveClassStart();
+        if (hub) {
+          minX = Math.min(minX, hub.x);
+          maxX = Math.max(maxX, hub.x);
+          minY = Math.min(minY, hub.y);
+          maxY = Math.max(maxY, hub.y);
+        }
+      }
+    } else {
+      for (const n of treeView.nodeList) {
+        if (n.asc) continue;
+        if (n.x < minX) minX = n.x;
+        if (n.x > maxX) maxX = n.x;
+        if (n.y < minY) minY = n.y;
+        if (n.y > maxY) maxY = n.y;
+      }
     }
     if (!Number.isFinite(minX)) {
       const b = state.treeData.bounds || {};
-      minX = b.min_x ?? -1000;
-      maxX = b.max_x ?? 1000;
-      minY = b.min_y ?? -1000;
-      maxY = b.max_y ?? 1000;
+      minX = b.min_x ?? -12000;
+      maxX = b.max_x ?? 12000;
+      minY = b.min_y ?? -12000;
+      maxY = b.max_y ?? 12000;
     }
-    const spanX = Math.max(120, maxX - minX);
-    const spanY = Math.max(120, maxY - minY);
-    const pad = useAlloc ? 0.65 : 0.86;
+    const spanX = Math.max(400, maxX - minX);
+    const spanY = Math.max(400, maxY - minY);
+    const pad = useAlloc ? 0.65 : 0.88;
     let scale = Math.min((cw * pad) / spanX, (ch * pad) / spanY);
-    scale = Math.max(0.015, Math.min(1.6, scale));
+    scale = Math.max(0.010, Math.min(useAlloc ? 0.24 : 0.90, scale));
     treeView.scale = scale;
     treeView.tx = cw / 2 - ((minX + maxX) / 2) * scale;
     treeView.ty = ch / 2 - ((minY + maxY) / 2) * scale;
+    drawTreeCanvas();
+  }
+
+  function findActiveClassStart() {
+    const cls = activeTreeClass().toLowerCase();
+    if (!cls) return null;
+    return treeView.classStarts.find((cs) => (cs.classes || []).some((c) => c.toLowerCase() === cls)) || null;
+  }
+
+  function panToCoords(x, y, targetScale) {
+    const canvas = $("tree-canvas");
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    treeView.scale = Math.max(0.010, Math.min(0.90, targetScale));
+    treeView.tx = rect.width / 2 - x * treeView.scale;
+    treeView.ty = rect.height / 2 - y * treeView.scale;
     drawTreeCanvas();
   }
 
@@ -1600,12 +1723,76 @@
     const node = treeView.nodeMap.get(Number(nodeId));
     const canvas = $("tree-canvas");
     if (!node || !canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    treeView.scale = Math.max(treeView.scale, 0.09);
-    treeView.tx = rect.width / 2 - node.x * treeView.scale;
-    treeView.ty = rect.height / 2 - node.y * treeView.scale;
     treeView.hoverId = node.id;
-    drawTreeCanvas();
+    updateHoverPath(node);
+    panToCoords(node.x, node.y, Math.max(treeView.scale, 0.20));
+  }
+
+  function computeHoverPath(target) {
+    const nodeSet = new Set();
+    const edgeKeys = new Set();
+    if (!target || !state.treeAutoPath) return { nodeSet, edgeKeys };
+    const alloc = getAllocatedSet();
+    if (alloc.has(target.id) || target.kind === "start") return { nodeSet, edgeKeys };
+
+    let effAsc = target.asc;
+    const curAsc = activeTreeAsc();
+    if (curAsc && treeView.switchOpts[String(target.id)] && Object.keys(treeView.switchOpts[String(target.id)]).some((k) => k.toLowerCase() === curAsc.toLowerCase())) {
+      effAsc = curAsc;
+    }
+
+    let seeds = [];
+    if (effAsc) {
+      for (const id of alloc) {
+        const n = treeView.nodeMap.get(id);
+        if (n && nodeBelongsToAsc(n, effAsc)) seeds.push(id);
+      }
+      if (!seeds.length) {
+        const start = treeView.nodeList.find((n) => n.kind === "start" && nodeBelongsToAsc(n, effAsc));
+        if (start) seeds = [start.id];
+      }
+    } else {
+      for (const id of alloc) {
+        const n = treeView.nodeMap.get(id);
+        if (n && !n.asc) seeds.push(id);
+      }
+      if (!seeds.length) {
+        const hub = findActiveClassStart();
+        if (hub) seeds = [Number(hub.id)];
+      }
+    }
+    if (!seeds.length) return { nodeSet, edgeKeys };
+
+    const parent = new Map(seeds.map((s) => [s, null]));
+    const q = [...seeds];
+    let head = 0;
+    let found = false;
+    while (head < q.length) {
+      const cur = q[head++];
+      if (cur === target.id) { found = true; break; }
+      for (const nb of treeView.adj.get(cur) || []) {
+        if (parent.has(nb)) continue;
+        const nn = treeView.nodeMap.get(nb);
+        if (!nn || !nodeBelongsToAsc(nn, effAsc)) continue;
+        parent.set(nb, cur);
+        q.push(nb);
+      }
+    }
+    if (!found) return { nodeSet, edgeKeys };
+    let cur = target.id;
+    while (cur !== null && cur !== undefined) {
+      const prev = parent.get(cur);
+      if (!alloc.has(cur)) nodeSet.add(cur);
+      if (prev !== null && prev !== undefined) edgeKeys.add(edgeKey(prev, cur));
+      cur = prev;
+    }
+    return { nodeSet, edgeKeys };
+  }
+
+  function updateHoverPath(node) {
+    const res = computeHoverPath(node);
+    treeView.hoverPathNodes = res.nodeSet;
+    treeView.hoverPathEdgeKeys = res.edgeKeys;
   }
 
   function computeTreeMatches() {
@@ -1616,12 +1803,14 @@
     const hits = [];
     for (const n of treeView.nodeList) {
       if (n.kind === "start") continue;
+      if (n.asc && isAscHidden(n.asc) && !alloc.has(n.id)) continue;
       if (filt === "allocated" && !alloc.has(n.id)) continue;
       if (filt === "keystone" && n.kind !== "keystone") continue;
       if (filt === "notable" && n.kind !== "notable") continue;
       if (filt === "ascendancy" && !n.asc) continue;
-      const nl = n.name.toLowerCase();
-      const sl = n.stats.join(" ").toLowerCase();
+      const eff = resolveTreeNode(n);
+      const nl = eff.name.toLowerCase();
+      const sl = eff.stats.join(" ").toLowerCase();
       if (q && !nl.includes(q) && !sl.includes(q)) continue;
       let mr = 3;
       if (q) {
@@ -1643,6 +1832,21 @@
     return out;
   }
 
+  function traceTreeEdge(ctx, e, na, nb, s, tx, ty) {
+    if (e.length >= 7) {
+      const cx = e[2] * s + tx;
+      const cy = e[3] * s + ty;
+      const r = e[4] * s;
+      const a1 = e[5];
+      const a2 = e[6];
+      ctx.moveTo(cx + Math.cos(a1) * r, cy + Math.sin(a1) * r);
+      ctx.arc(cx, cy, r, a1, a2, false);
+    } else {
+      ctx.moveTo(na.x * s + tx, na.y * s + ty);
+      ctx.lineTo(nb.x * s + tx, nb.y * s + ty);
+    }
+  }
+
   function drawTreeCanvas() {
     const canvas = $("tree-canvas");
     if (!canvas || !state.treeData) return;
@@ -1656,6 +1860,10 @@
     const alloc = getAllocatedSet();
     const near = treeView.nearbyIds;
     const matches = treeView.matchIds;
+    const hpNodes = treeView.hoverPathNodes;
+    const hpEdges = treeView.hoverPathEdgeKeys;
+    const curAsc = activeTreeAsc();
+    const activeHub = findActiveClassStart();
     const s = treeView.scale;
     const tx = treeView.tx;
     const ty = treeView.ty;
@@ -1664,78 +1872,204 @@
 
     ctx.fillStyle = "#121215";
     ctx.fillRect(0, 0, w, h);
-    const g = ctx.createRadialGradient(w / 2, h / 2, 20, w / 2, h / 2, Math.max(w, h) * 0.6);
-    g.addColorStop(0, "rgba(47, 127, 214, 0.06)");
+    const g = ctx.createRadialGradient(toSx(0), toSy(0), 20 * s, toSx(0), toSy(0), 14000 * s);
+    g.addColorStop(0, "rgba(230, 198, 86, 0.045)");
+    g.addColorStop(0.7, "rgba(47, 127, 214, 0.025)");
     g.addColorStop(1, "rgba(18, 18, 21, 0)");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
 
-    // Draw unallocated edges first, then allocated gold edges on top
-    ctx.lineWidth = Math.max(0.8, Math.min(2.0, s * 16));
-    ctx.strokeStyle = "#2b2b34";
+    // Subtle central 6-class ring
+    ctx.save();
     ctx.beginPath();
-    const goldEdges = [];
-    for (const [a, b] of state.treeData.edges || []) {
+    ctx.arc(toSx(0), toSy(0), 1480 * s, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(120, 128, 152, 0.20)";
+    ctx.lineWidth = Math.max(1, 22 * s);
+    ctx.stroke();
+    ctx.restore();
+
+    // Subtle Ascendancy constellation medallions
+    if (treeView.ascMeta.length) {
+      ctx.font = `600 ${Math.max(9, Math.min(13, 380 * s))}px "Inter", "Segoe UI", sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const am of treeView.ascMeta) {
+        if (isAscHidden(am.name)) continue;
+        const ax = toSx(am.x);
+        const ay = toSy(am.y);
+        const rad = 1380 * s;
+        if (ax + rad < -40 || ax - rad > w + 40 || ay + rad < -40 || ay - rad > h + 40) continue;
+        const isSel = curAsc && am.name.toLowerCase() === curAsc.toLowerCase();
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(ax, ay, rad, 0, Math.PI * 2);
+        ctx.fillStyle = isSel ? "rgba(143, 147, 240, 0.08)" : "rgba(143, 147, 240, 0.025)";
+        ctx.fill();
+        ctx.strokeStyle = isSel ? "rgba(164, 168, 255, 0.50)" : "rgba(120, 124, 180, 0.18)";
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = isSel ? 1.5 : 1;
+        ctx.stroke();
+        ctx.restore();
+        if (s >= 0.014) {
+          ctx.fillStyle = isSel ? "rgba(210, 212, 255, 0.90)" : "rgba(155, 160, 210, 0.45)";
+          ctx.fillText(am.name.toUpperCase(), ax, ay - rad - Math.max(8, 120 * s));
+        }
+      }
+    }
+
+    // Batch edges into 5 layers (exact curved orbital arcs + straight lines)
+    const layerAscDim = [];
+    const layerMain = [];
+    const layerAscAct = [];
+    const layerHover = [];
+    const layerAllocMain = [];
+    const layerAllocAsc = [];
+
+    for (const e of state.treeData.edges || []) {
+      const a = e[0];
+      const b = e[1];
       const na = treeView.nodeMap.get(a);
       const nb = treeView.nodeMap.get(b);
       if (!na || !nb) continue;
+      if (na.asc && isAscHidden(na.asc) && !alloc.has(a) && !alloc.has(b)) continue;
+      if (nb.asc && isAscHidden(nb.asc) && !alloc.has(a) && !alloc.has(b)) continue;
+      const pad = e.length >= 7 ? e[4] * s + 30 : 40;
       const ax = toSx(na.x), ay = toSy(na.y), bx = toSx(nb.x), by = toSy(nb.y);
-      if (ax < -40 && bx < -40) continue;
-      if (ax > w + 40 && bx > w + 40) continue;
-      if (ay < -40 && by < -40) continue;
-      if (ay > h + 40 && by > h + 40) continue;
+      if (Math.max(ax, bx) < -pad || Math.min(ax, bx) > w + pad || Math.max(ay, by) < -pad || Math.min(ay, by) > h + pad) continue;
+
+      const ek = edgeKey(a, b);
+      const isAsc = !!(na.asc || nb.asc);
       if (alloc.has(a) && alloc.has(b)) {
-        goldEdges.push([ax, ay, bx, by]);
+        (isAsc ? layerAllocAsc : layerAllocMain).push([e, na, nb]);
+      } else if (hpEdges.has(ek)) {
+        layerHover.push([e, na, nb]);
+      } else if (isAsc) {
+        const isSel = curAsc && (nodeBelongsToAsc(na, curAsc) || nodeBelongsToAsc(nb, curAsc));
+        (isSel ? layerAscAct : layerAscDim).push([e, na, nb]);
       } else {
-        ctx.moveTo(ax, ay);
-        ctx.lineTo(bx, by);
+        layerMain.push([e, na, nb]);
       }
     }
-    ctx.stroke();
 
-    if (goldEdges.length) {
-      ctx.lineWidth = Math.max(1.8, Math.min(3.5, s * 28));
-      ctx.strokeStyle = "#e6c656";
+    const strokeLayer = (items, color, width) => {
+      if (!items.length) return;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
       ctx.beginPath();
-      for (const [ax, ay, bx, by] of goldEdges) {
-        ctx.moveTo(ax, ay);
-        ctx.lineTo(bx, by);
-      }
+      for (const [e, na, nb] of items) traceTreeEdge(ctx, e, na, nb, s, tx, ty);
       ctx.stroke();
+    };
+    const baseW = Math.max(0.75, Math.min(2.6, s * 13));
+    strokeLayer(layerAscDim, "rgba(92, 96, 145, 0.25)", baseW * 0.9);
+    strokeLayer(layerMain, "#3a3a46", baseW);
+    strokeLayer(layerAscAct, "rgba(143, 147, 240, 0.52)", baseW * 1.1);
+
+    // Draw starter spokes from the 6 class start hubs
+    for (const cs of treeView.classStarts) {
+      const isAct = activeHub && Number(activeHub.id) === Number(cs.id);
+      const hx = toSx(cs.x);
+      const hy = toSy(cs.y);
+      for (const lid of cs.linked || []) {
+        const ln = treeView.nodeMap.get(Number(lid));
+        if (!ln) continue;
+        const ek = edgeKey(Number(cs.id), Number(lid));
+        const isAllocSpoke = alloc.has(Number(lid));
+        const isHoverSpoke = hpEdges.has(ek);
+        ctx.beginPath();
+        ctx.moveTo(hx, hy);
+        ctx.lineTo(toSx(ln.x), toSy(ln.y));
+        if (isAllocSpoke) {
+          ctx.strokeStyle = "#e6c656";
+          ctx.lineWidth = Math.max(1.8, Math.min(3.8, s * 24));
+        } else if (isHoverSpoke) {
+          ctx.strokeStyle = "#38bdf8";
+          ctx.lineWidth = Math.max(1.6, Math.min(3.4, s * 22));
+        } else {
+          ctx.strokeStyle = isAct ? "rgba(47, 127, 214, 0.55)" : "rgba(100, 108, 128, 0.28)";
+          ctx.lineWidth = Math.max(0.8, baseW * (isAct ? 1.2 : 0.85));
+        }
+        ctx.stroke();
+      }
     }
 
-    const rFactor = Math.max(0.55, Math.min(2.1, s * 12 + 0.35));
+    strokeLayer(layerHover, "#38bdf8", Math.max(1.8, Math.min(3.8, s * 24)));
+    strokeLayer(layerAllocMain, "#e6c656", Math.max(1.9, Math.min(4.0, s * 26)));
+    strokeLayer(layerAllocAsc, "#a4a8ff", Math.max(1.9, Math.min(4.0, s * 26)));
+
+    // Draw the 6 central class-pair start medallions
+    for (const cs of treeView.classStarts) {
+      const hx = toSx(cs.x);
+      const hy = toSy(cs.y);
+      const r = Math.max(3.8, 70 * s);
+      if (hx < -30 || hx > w + 30 || hy < -30 || hy > h + 30) continue;
+      const isAct = activeHub && Number(activeHub.id) === Number(cs.id);
+      ctx.beginPath();
+      ctx.arc(hx, hy, r, 0, Math.PI * 2);
+      ctx.fillStyle = isAct ? "#2f7fd6" : "#2b303c";
+      ctx.fill();
+      ctx.lineWidth = isAct ? 2.2 : 1.4;
+      ctx.strokeStyle = isAct ? "#d7ebff" : "#6f7b96";
+      ctx.stroke();
+      if (isAct || s >= 0.032) {
+        ctx.font = `600 ${Math.max(9, Math.min(11, 280 * s))}px "Inter", "Segoe UI", sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        const lbl = (cs.classes || []).join(" / ");
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "rgba(18, 18, 21, 0.9)";
+        ctx.strokeText(lbl, hx, hy - r - 4);
+        ctx.fillStyle = isAct ? "#ffffff" : "#98a2bd";
+        ctx.fillText(lbl, hx, hy - r - 4);
+      }
+    }
+
+    // Draw nodes with exact PoE2 tree-space proportions (zero overlapping blobs!)
     const labelsToDraw = [];
     for (const n of treeView.nodeList) {
+      if (n.classes_start || (n.kind === "start" && !n.asc)) continue;
+      const isAlloc = alloc.has(n.id);
+      if (n.asc && isAscHidden(n.asc) && !isAlloc) continue;
       const sx = toSx(n.x);
       const sy = toSy(n.y);
       if (sx < -24 || sx > w + 24 || sy < -24 || sy > h + 24) continue;
-      const isAlloc = alloc.has(n.id);
       const isNear = near.has(n.id);
       const isHit = matches.has(n.id);
       const isHover = treeView.hoverId === n.id;
+      const isOnHoverPath = hpNodes.has(n.id);
+      const isDimAsc = !!(n.asc && curAsc && !nodeBelongsToAsc(n, curAsc) && !isAlloc && !isHover);
 
-      let baseR = 4.2;
-      if (n.kind === "keystone") baseR = 9.5;
-      else if (n.kind === "notable") baseR = 7.2;
-      else if (n.kind === "jewel") baseR = 6.2;
-      else if (n.kind === "start") baseR = 8.2;
-      const r = Math.max(1.8, baseR * rFactor);
+      let r = 18 * s;
+      if (n.kind === "keystone") r = Math.max(3.0, 42 * s);
+      else if (n.kind === "jewel") r = Math.max(2.4, 34 * s);
+      else if (n.kind === "notable") r = Math.max(2.0, 28 * s);
+      else if (n.kind === "start") r = Math.max(2.8, 36 * s);
+      else if (n.isAttr) r = Math.max(1.4, 22 * s);
+      else r = Math.max(1.15, 18 * s);
+
+      ctx.save();
+      if (isDimAsc) ctx.globalAlpha = 0.35;
 
       if (isHit && !isHover) {
         ctx.beginPath();
-        ctx.arc(sx, sy, r + 4, 0, Math.PI * 2);
+        ctx.arc(sx, sy, r + 3.5, 0, Math.PI * 2);
         ctx.strokeStyle = "#2f7fd6";
         ctx.lineWidth = 2;
         ctx.stroke();
       }
-      if (isNear && !isAlloc) {
+      if (isOnHoverPath && !isAlloc && !isHover) {
+        ctx.beginPath();
+        ctx.arc(sx, sy, r + 2.8, 0, Math.PI * 2);
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      }
+      if (isNear && !isAlloc && s >= 0.025) {
         ctx.save();
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
         ctx.arc(sx, sy, r + 3.5, 0, Math.PI * 2);
         ctx.strokeStyle = "#5b9a62";
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.5;
         ctx.stroke();
         ctx.restore();
       }
@@ -1754,33 +2088,44 @@
       if (isAlloc) {
         ctx.fillStyle = n.kind === "keystone" ? "#d9813a" : n.asc ? "#8f93f0" : n.kind === "jewel" ? "#4db6ac" : "#e6c656";
         ctx.fill();
-        ctx.lineWidth = 1.8;
+        ctx.lineWidth = Math.max(1.2, Math.min(2.2, r * 0.25));
         ctx.strokeStyle = "#fff4cc";
         ctx.stroke();
       } else if (n.kind === "start") {
-        ctx.fillStyle = "#2a2d36";
+        ctx.fillStyle = "#2c2f44";
         ctx.fill();
-        ctx.lineWidth = 1.6;
-        ctx.strokeStyle = "#7a8499";
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "#8f93f0";
         ctx.stroke();
       } else {
-        ctx.fillStyle = n.kind === "keystone" ? "#7a5338" : n.asc ? "#4b4e74" : n.kind === "notable" ? "#6e6a4a" : n.kind === "jewel" ? "#335e5a" : "#3a3a44";
+        if (n.kind === "keystone") ctx.fillStyle = "#b56a30";
+        else if (n.kind === "notable") ctx.fillStyle = n.asc ? "#7c80c8" : "#8d7e4a";
+        else if (n.kind === "jewel") ctx.fillStyle = "#3a8f87";
+        else if (n.isAttr) ctx.fillStyle = "#505060";
+        else ctx.fillStyle = n.asc ? "#5a5e8f" : "#3e3e4a";
         ctx.fill();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = "#18181c";
-        ctx.stroke();
+        if (r >= 2.2) {
+          ctx.lineWidth = 0.8;
+          ctx.strokeStyle = "#16161a";
+          ctx.stroke();
+        }
       }
 
       if (isHover) {
+        ctx.globalAlpha = 1;
         ctx.beginPath();
         ctx.arc(sx, sy, r + 4.5, 0, Math.PI * 2);
         ctx.strokeStyle = "#ffffff";
         ctx.lineWidth = 2;
         ctx.stroke();
       }
+      ctx.restore();
 
-      if (n.name && (isHover || (n.kind === "keystone" && s >= 0.045) || (isAlloc && n.kind === "notable" && s >= 0.06) || (isHit && s >= 0.05))) {
-        labelsToDraw.push({ sx, sy: sy - r - 6, name: n.name, highlight: isHover || isHit });
+      if (isHover || (n.kind === "keystone" && s >= 0.045) || (n.kind === "notable" && ((isAlloc && s >= 0.055) || s >= 0.14)) || (isHit && s >= 0.05)) {
+        const eff = resolveTreeNode(n);
+        if (eff.name) {
+          labelsToDraw.push({ sx, sy: sy - r - 5, name: eff.name, highlight: isHover || isHit });
+        }
       }
     }
 
@@ -1788,7 +2133,7 @@
       ctx.font = '500 11px "Inter", "Segoe UI", sans-serif';
       ctx.textAlign = "center";
       ctx.textBaseline = "bottom";
-      for (const lbl of labelsToDraw.slice(0, 60)) {
+      for (const lbl of labelsToDraw.slice(0, 80)) {
         ctx.lineWidth = 3;
         ctx.strokeStyle = "rgba(18, 18, 21, 0.9)";
         ctx.strokeText(lbl.name, lbl.sx, lbl.sy);
@@ -1802,10 +2147,12 @@
     const s = treeView.scale;
     const tx = treeView.tx;
     const ty = treeView.ty;
+    const alloc = getAllocatedSet();
     let best = null;
-    let bestDist = 14;
+    let bestDist = Math.max(10, Math.min(22, 46 * s));
     for (const n of treeView.nodeList) {
       if (n.kind === "start") continue;
+      if (n.asc && isAscHidden(n.asc) && !alloc.has(n.id)) continue;
       const dx = n.x * s + tx - px;
       const dy = n.y * s + ty - py;
       const d = Math.hypot(dx, dy);
@@ -1825,11 +2172,12 @@
       tip.hidden = true;
       return;
     }
+    const eff = resolveTreeNode(node);
     const kindLbl = node.asc ? `${node.asc} · ${node.kind}` : node.kind;
-    const statsHtml = node.stats.length
-      ? `<ul class="tree-tooltip-stats">${node.stats.slice(0, 6).map((st) => `<li>${esc(st)}</li>`).join("")}</ul>`
+    const statsHtml = eff.stats.length
+      ? `<ul class="tree-tooltip-stats">${eff.stats.slice(0, 6).map((st) => `<li>${esc(st)}</li>`).join("")}</ul>`
       : "";
-    tip.innerHTML = `<div class="tree-tooltip-title">${esc(node.name || `#${node.id}`)}</div><div class="tree-tooltip-meta">${esc(kindLbl)}</div>${statsHtml}`;
+    tip.innerHTML = `<div class="tree-tooltip-title">${esc(eff.name || `#${node.id}`)}</div><div class="tree-tooltip-meta">${esc(kindLbl)}</div>${statsHtml}`;
     tip.hidden = false;
     const cw = card.clientWidth;
     const ch = card.clientHeight;
@@ -1849,6 +2197,7 @@
     if (res.analysis) state.analysis = res.analysis;
     if (res.manual) state.manual = res.manual;
     if (res.profiles) state.profiles = res.profiles;
+    updateHoverPath(treeView.hoverId ? treeView.nodeMap.get(treeView.hoverId) : null);
     renderAll();
   }
 
@@ -1866,6 +2215,7 @@
     if (res.analysis) state.analysis = res.analysis;
     if (res.manual) state.manual = res.manual;
     if (res.profiles) state.profiles = res.profiles;
+    updateHoverPath(treeView.hoverId ? treeView.nodeMap.get(treeView.hoverId) : null);
     renderAll();
   }
 
@@ -1880,13 +2230,14 @@
         listEl.innerHTML = `<p class="muted small">${esc(tr("tree_no_results"))}</p>`;
       } else {
         listEl.innerHTML = matches.map((n) => {
+          const eff = resolveTreeNode(n);
           const isAlloc = alloc.has(n.id);
           const badgeKind = n.asc ? "ascendancy" : n.kind;
           const badgeTxt = n.asc ? n.asc : n.kind;
           return `<div class="tree-node-row${isAlloc ? " is-alloc" : ""}">
             <div class="tree-node-info" data-focus-nid="${n.id}">
-              <div class="tree-node-name"><span>${esc(n.name || `#${n.id}`)}</span><span class="kind-badge ${esc(badgeKind)}">${esc(badgeTxt)}</span></div>
-              ${n.stats.length ? `<div class="tree-node-desc">${esc(n.stats.slice(0, 2).join(" · "))}</div>` : ""}
+              <div class="tree-node-name"><span>${esc(eff.name || `#${n.id}`)}</span><span class="kind-badge ${esc(badgeKind)}">${esc(badgeTxt)}</span></div>
+              ${eff.stats.length ? `<div class="tree-node-desc">${esc(eff.stats.slice(0, 2).join(" · "))}</div>` : ""}
             </div>
             <button type="button" class="tree-toggle-btn${isAlloc ? " on" : ""}" data-toggle-nid="${n.id}" title="${isAlloc ? "Remove" : "Add"}">${isAlloc ? "✓" : "+"}</button>
           </div>`;
@@ -1921,8 +2272,9 @@
       } else {
         const chips = [];
         for (const n of allocNodes) {
+          const eff = resolveTreeNode(n);
           const cls = n.kind === "keystone" ? "keystone" : n.asc ? "ascendancy" : "notable";
-          chips.push(`<span class="chip tree-chip ${cls}" data-focus-nid="${n.id}">${esc(n.name || `#${n.id}`)} <button type="button" data-rm-nid="${n.id}" title="Remove">×</button></span>`);
+          chips.push(`<span class="chip tree-chip ${cls}" data-focus-nid="${n.id}">${esc(eff.name || `#${n.id}`)} <button type="button" data-rm-nid="${n.id}" title="Remove">×</button></span>`);
         }
         if (jewelCount) chips.push(`<span class="chip">Jewels: ${jewelCount}</span>`);
         if (smallCount) chips.push(`<span class="chip">Small: ${smallCount}</span>`);
@@ -2037,6 +2389,7 @@
         if (px < 0 || py < 0 || px > rect.width || py > rect.height) {
           if (treeView.hoverId !== null) {
             treeView.hoverId = null;
+            updateHoverPath(null);
             showTreeTooltip(null);
             drawTreeCanvas();
           }
@@ -2046,6 +2399,7 @@
         const nextId = hit ? hit.id : null;
         if (nextId !== treeView.hoverId) {
           treeView.hoverId = nextId;
+          updateHoverPath(hit);
           drawTreeCanvas();
         }
         showTreeTooltip(hit, px, py);
@@ -2058,6 +2412,7 @@
       });
       canvas.addEventListener("mouseleave", () => {
         treeView.hoverId = null;
+        updateHoverPath(null);
         showTreeTooltip(null);
         drawTreeCanvas();
       });
@@ -2073,7 +2428,7 @@
         const px = e.clientX - rect.left;
         const py = e.clientY - rect.top;
         const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-        const nextScale = Math.max(0.015, Math.min(2.0, treeView.scale * factor));
+        const nextScale = Math.max(0.010, Math.min(0.90, treeView.scale * factor));
         const ratio = nextScale / treeView.scale;
         treeView.tx = px - (px - treeView.tx) * ratio;
         treeView.ty = py - (py - treeView.ty) * ratio;
@@ -2087,7 +2442,7 @@
       const rect = c.getBoundingClientRect();
       const px = rect.width / 2;
       const py = rect.height / 2;
-      const nextScale = Math.max(0.015, Math.min(2.0, treeView.scale * factor));
+      const nextScale = Math.max(0.010, Math.min(0.90, treeView.scale * factor));
       const ratio = nextScale / treeView.scale;
       treeView.tx = px - (px - treeView.tx) * ratio;
       treeView.ty = py - (py - treeView.ty) * ratio;
@@ -2123,19 +2478,31 @@
       $("tree-autopath").checked = !!state.treeAutoPath;
       $("tree-autopath").onchange = (e) => {
         state.treeAutoPath = !!e.target.checked;
+        updateHoverPath(treeView.hoverId ? treeView.nodeMap.get(treeView.hoverId) : null);
+        drawTreeCanvas();
       };
     }
     if ($("tree-class")) {
-      $("tree-class").onchange = () => {
+      $("tree-class").onchange = async () => {
         const cls = $("tree-class").value || "";
-        setPassiveNodes(getAllocatedIds(), cls, "");
+        await setPassiveNodes(getAllocatedIds(), cls, "");
+        if (cls && !getAllocatedSet().size) {
+          const hub = findActiveClassStart();
+          if (hub) panToCoords(hub.x, hub.y, 0.08);
+        }
       };
     }
     if ($("tree-ascendancy")) {
-      $("tree-ascendancy").onchange = () => {
+      $("tree-ascendancy").onchange = async () => {
         const cls = $("tree-class")?.value || state.analysis?.class_name || "";
         const asc = $("tree-ascendancy").value || "";
-        setPassiveNodes(getAllocatedIds(), cls, asc);
+        await setPassiveNodes(getAllocatedIds(), cls, asc);
+        if (asc) {
+          const meta = treeView.ascMetaMap.get(asc);
+          if (meta && Number.isFinite(meta.x) && Number.isFinite(meta.y)) {
+            panToCoords(meta.x, meta.y, 0.12);
+          }
+        }
       };
     }
     window.addEventListener("resize", () => {

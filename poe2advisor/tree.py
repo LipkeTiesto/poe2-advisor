@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import time
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -13,6 +14,7 @@ from .config import USER_AGENT, atomic_write_text, cache_dir
 
 RAW = "https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/dev/src/TreeData/{ver}/tree.json"
 FALLBACK_VERSIONS = ["1_0", "0_5", "0_4", "0_3"]
+CACHE_TTL = 7 * 86400  # 7 days
 DEFAULT_ORBIT_RADII = [0, 82, 164, 334, 488, 657, 839, 250, 1076, 1320]
 DEFAULT_SKILLS_PER_ORBIT = [1, 12, 24, 24, 72, 72, 72, 24, 72, 144]
 _NUM_RE = re.compile(r"([+-]?\d+(?:\.\d+)?)")
@@ -32,6 +34,9 @@ class Node:
     orbit_index: int = 0
     classes_start: list = field(default_factory=list)
     is_attribute: bool = False
+    hidden: bool = False
+    is_hide_connection: bool = False
+    switch_options: dict = field(default_factory=dict)
 
 
 class Tree:
@@ -40,17 +45,31 @@ class Tree:
         self.nodes: dict[int, Node] = {}
         self.adj: dict[int, set] = {}
         self.classes: list[dict] = []
+        raw_asc_meta: list[dict] = []
         for c in data.get("classes") or []:
             if not isinstance(c, dict):
                 continue
             cname = str(c.get("name") or "").strip()
             if not cname:
                 continue
-            ascs = [
-                str(a.get("name") or "").strip()
-                for a in (c.get("ascendancies") or [])
-                if isinstance(a, dict) and str(a.get("name") or "").strip()
-            ]
+            ascs: list[str] = []
+            for a in c.get("ascendancies") or []:
+                if not isinstance(a, dict):
+                    continue
+                aname = str(a.get("name") or "").strip()
+                if not aname:
+                    continue
+                ascs.append(aname)
+                bg = a.get("background") if isinstance(a.get("background"), dict) else {}
+                raw_asc_meta.append({
+                    "name": aname,
+                    "id": str(a.get("id") or aname),
+                    "class_name": cname,
+                    "replace": str(a.get("replace") or ""),
+                    "replace_by": str(a.get("replaceBy") or ""),
+                    "x": float(bg["x"]) if bg.get("x") is not None else None,
+                    "y": float(bg["y"]) if bg.get("y") is not None else None,
+                })
             self.classes.append({"name": cname, "ascendancies": ascs})
 
         groups = data.get("groups")
@@ -68,8 +87,12 @@ class Tree:
                 return groups.get(str(gid)) or groups.get(gid)
             return None
 
-        for k, v in (data.get("nodes") or {}).items():
+        raw_nodes = data.get("nodes") or {}
+        for k, v in raw_nodes.items():
             if not str(k).isdigit() or not isinstance(v, dict):
+                continue
+            # Decorative wheel-center mastery icons — NOT allocatable passives
+            if v.get("isOnlyImage"):
                 continue
             nid = int(k)
             classes_start = [str(x) for x in (v.get("classesStart") or []) if x]
@@ -92,7 +115,6 @@ class Tree:
                 grp = _get_group(gid)
                 if isinstance(grp, dict) and "x" in grp and "y" in grp:
                     r = float(orbit_radii[orbit]) if 0 <= orbit < len(orbit_radii) else 0.0
-                    angle = 0.0
                     if (
                         0 <= orbit < len(orbit_angles)
                         and isinstance(orbit_angles[orbit], list)
@@ -104,6 +126,25 @@ class Tree:
                         angle = 2.0 * math.pi * oidx / max(1, spo)
                     nx = float(grp["x"]) + math.sin(angle) * r
                     ny = float(grp["y"]) - math.cos(angle) * r
+
+            switch_options: dict[str, dict] = {}
+            if v.get("isSwitchable") and isinstance(v.get("options"), dict):
+                for opt_key, opt_val in v["options"].items():
+                    if not isinstance(opt_val, dict):
+                        continue
+                    opt_stats = opt_val.get("stats")
+                    switch_options[str(opt_key)] = {
+                        "name": str(opt_val.get("name") or ""),
+                        "stats": list(opt_stats) if isinstance(opt_stats, list) else None,
+                        "ascendancy": str(opt_val.get("ascendancyName") or ""),
+                    }
+
+            is_hidden = bool(
+                v.get("unlockConstraint")
+                or v.get("variantRequirement")
+                or v.get("sinister")
+                or v.get("isQuestReward")
+            )
 
             self.nodes[nid] = Node(
                 nid,
@@ -118,13 +159,22 @@ class Tree:
                 orbit_index=oidx,
                 classes_start=classes_start,
                 is_attribute=bool(v.get("isAttribute")),
+                hidden=is_hidden,
+                is_hide_connection=bool(v.get("isHideConnection")),
+                switch_options=switch_options,
             )
             self.adj.setdefault(nid, set())
+
+        # Populate undirected adjacency graph for non-isOnlyImage nodes
+        for nid in list(self.nodes.keys()):
+            v = raw_nodes.get(str(nid)) or {}
             for c in v.get("connections", []) or []:
                 cid = c.get("id") if isinstance(c, dict) else c
-                if cid is None:
+                if cid is None or not str(cid).isdigit():
                     continue
                 cid_int = int(cid)
+                if cid_int not in self.nodes:
+                    continue
                 self.adj[nid].add(cid_int)
                 self.adj.setdefault(cid_int, set()).add(nid)
             for key in ("out", "in"):
@@ -132,6 +182,8 @@ class Tree:
                     if cid is None or not str(cid).isdigit():
                         continue
                     cid_int = int(cid)
+                    if cid_int not in self.nodes:
+                        continue
                     self.adj[nid].add(cid_int)
                     self.adj.setdefault(cid_int, set()).add(nid)
 
@@ -149,23 +201,159 @@ class Tree:
                     self.nodes[nid].x = math.cos(ang) * radius
                     self.nodes[nid].y = math.sin(ang) * radius
 
-        # Deduplicated edges within same tree plane (avoid cross-ascendancy lines)
-        edge_set: set[tuple[int, int]] = set()
-        for a, nbs in self.adj.items():
-            na = self.nodes.get(a)
-            if not na:
-                continue
-            for b in nbs:
-                if b <= a:
-                    continue
-                nb = self.nodes.get(b)
-                if not nb or na.ascendancy != nb.ascendancy:
-                    continue
-                edge_set.add((a, b))
-        self.edges: list[tuple[int, int]] = sorted(edge_set)
+        # Build visual connectors matching PassiveTree.lua:BuildConnector
+        # Preserve raw directed owner -> target order so connection.orbit sign is exact!
+        self.connectors: list[list] = []
+        seen_pairs: set[tuple[int, int]] = set()
 
-        main_nodes = [n for n in self.nodes.values() if not n.ascendancy]
-        coord_nodes = main_nodes or list(self.nodes.values())
+        def _add_connector(n1: Node, n2: Node, orb: int) -> None:
+            if n1.id == n2.id:
+                return
+            if n1.ascendancy != n2.ascendancy:
+                return
+            if n1.classes_start or n2.classes_start:
+                return
+            if n1.is_hide_connection or n2.is_hide_connection:
+                return
+            if n1.hidden or n2.hidden:
+                return
+            pair = (n1.id, n2.id) if n1.id < n2.id else (n2.id, n1.id)
+            if pair in seen_pairs:
+                return
+            seen_pairs.add(pair)
+
+            if orb != 0 and abs(orb) < len(orbit_radii):
+                r = float(orbit_radii[abs(orb)])
+                dx = n2.x - n1.x
+                dy = n2.y - n1.y
+                dist = math.hypot(dx, dy)
+                if 0.0 < dist < r * 2.0:
+                    perp = math.sqrt(max(0.0, r * r - (dist * dist) / 4.0)) * (1.0 if orb > 0 else -1.0)
+                    cx = n1.x + dx / 2.0 + perp * (dy / dist)
+                    cy = n1.y + dy / 2.0 - perp * (dx / dist)
+                    a1 = math.atan2(n1.y - cy, n1.x - cx)
+                    a2 = math.atan2(n2.y - cy, n2.x - cx)
+                    diff = (a2 - a1 + math.pi) % (2.0 * math.pi) - math.pi
+                    if diff < 0.0:
+                        a1 = a2
+                        diff = -diff
+                    self.connectors.append([
+                        n1.id, n2.id,
+                        round(cx, 1), round(cy, 1), round(r, 1),
+                        round(a1, 4), round(a1 + diff, 4),
+                    ])
+                    return
+            elif (
+                orb == 0
+                and n1.group > 0
+                and n1.group == n2.group
+                and n1.orbit == n2.orbit
+                and 0 < n1.orbit < len(orbit_radii)
+            ):
+                grp = _get_group(n1.group)
+                if isinstance(grp, dict) and "x" in grp and "y" in grp:
+                    gx, gy = float(grp["x"]), float(grp["y"])
+                    r = float(orbit_radii[n1.orbit])
+                    a1 = math.atan2(n1.y - gy, n1.x - gx)
+                    a2 = math.atan2(n2.y - gy, n2.x - gx)
+                    diff = (a2 - a1 + math.pi) % (2.0 * math.pi) - math.pi
+                    if diff < 0.0:
+                        a1 = a2
+                        diff = -diff
+                    self.connectors.append([
+                        n1.id, n2.id,
+                        round(gx, 1), round(gy, 1), round(r, 1),
+                        round(a1, 4), round(a1 + diff, 4),
+                    ])
+                    return
+
+            self.connectors.append([n1.id, n2.id])
+
+        for nid, n1 in self.nodes.items():
+            v = raw_nodes.get(str(nid)) or {}
+            raw_conns = v.get("connections") or []
+            if raw_conns:
+                for c in raw_conns:
+                    if isinstance(c, dict):
+                        cid = c.get("id")
+                        orb = int(c.get("orbit") or 0)
+                    else:
+                        cid = c
+                        orb = 0
+                    if cid is None or not str(cid).isdigit():
+                        continue
+                    n2 = self.nodes.get(int(cid))
+                    if n2 is not None:
+                        _add_connector(n1, n2, orb)
+            else:
+                for key in ("out", "in"):
+                    for cid in v.get(key, []) or []:
+                        if cid is None or not str(cid).isdigit():
+                            continue
+                        n2 = self.nodes.get(int(cid))
+                        if n2 is not None:
+                            _add_connector(n1, n2, 0)
+
+        self.edges: list[tuple[int, int]] = [(e[0], e[1]) for e in self.connectors]
+
+        # Build class start hub descriptors (spokes omitted from self.connectors per PassiveTree.lua)
+        self.class_starts: list[dict] = []
+        for n in sorted(self.nodes.values(), key=lambda x: x.id):
+            if not n.classes_start:
+                continue
+            linked = sorted(
+                nb for nb in self.adj.get(n.id, ())
+                if nb in self.nodes and not self.nodes[nb].ascendancy and not self.nodes[nb].hidden
+            )
+            self.class_starts.append({
+                "id": n.id,
+                "classes": list(n.classes_start),
+                "x": round(n.x, 1),
+                "y": round(n.y, 1),
+                "linked": linked,
+            })
+
+        # Complete ascendancy metadata (fall back to node centroid if background coords absent)
+        self.ascendancies: list[dict] = []
+        seen_asc_names: set[str] = set()
+        for meta in raw_asc_meta:
+            aname = meta["name"]
+            seen_asc_names.add(aname)
+            ax, ay = meta["x"], meta["y"]
+            if ax is None or ay is None:
+                anodes = [n for n in self.nodes.values() if n.ascendancy == aname and not n.hidden]
+                if anodes:
+                    ax = sum(n.x for n in anodes) / len(anodes)
+                    ay = sum(n.y for n in anodes) / len(anodes)
+                else:
+                    ax, ay = 0.0, 0.0
+            self.ascendancies.append({
+                "name": aname,
+                "id": meta["id"],
+                "class_name": meta["class_name"],
+                "replace": meta["replace"],
+                "replace_by": meta["replace_by"],
+                "x": round(float(ax), 1),
+                "y": round(float(ay), 1),
+            })
+        # Include any ascendancies referenced only on nodes (e.g. minimal test fixtures)
+        extra_ascs = sorted({n.ascendancy for n in self.nodes.values() if n.ascendancy and n.ascendancy not in seen_asc_names})
+        for aname in extra_ascs:
+            anodes = [n for n in self.nodes.values() if n.ascendancy == aname and not n.hidden]
+            ax = sum(n.x for n in anodes) / len(anodes) if anodes else 0.0
+            ay = sum(n.y for n in anodes) / len(anodes) if anodes else 0.0
+            self.ascendancies.append({
+                "name": aname,
+                "id": aname,
+                "class_name": "",
+                "replace": "",
+                "replace_by": "",
+                "x": round(float(ax), 1),
+                "y": round(float(ay), 1),
+            })
+
+        main_nodes = [n for n in self.nodes.values() if not n.ascendancy and not n.hidden]
+        coord_nodes = main_nodes or [n for n in self.nodes.values() if not n.hidden] or list(self.nodes.values())
         if coord_nodes:
             xs = [n.x for n in coord_nodes]
             ys = [n.y for n in coord_nodes]
@@ -191,6 +379,31 @@ class Tree:
                 "max_y": float(data.get("max_y") if data.get("max_y") is not None else 1000.0),
             }
 
+    def resolve_node(self, node: Node, class_name: str = "", ascendancy: str = "") -> tuple[str, list[str]]:
+        """Return effective (name, stats) applying isSwitchable overrides for class/ascendancy."""
+        opts = node.switch_options
+        if opts:
+            for candidate in (ascendancy, class_name):
+                cand = str(candidate or "").strip().lower()
+                if not cand:
+                    continue
+                for ok, ov in opts.items():
+                    if ok.lower() == cand:
+                        eff_name = ov.get("name") or node.name
+                        eff_stats = ov.get("stats") if ov.get("stats") is not None else node.stats
+                        return eff_name, list(eff_stats)
+        return node.name, list(node.stats)
+
+    def _node_belongs_to_asc(self, node: Node, ascendancy: str) -> bool:
+        al = str(ascendancy or "").strip().lower()
+        if not al:
+            return not node.ascendancy
+        if node.ascendancy.lower() == al:
+            return True
+        if node.switch_options:
+            return any(k.lower() == al for k in node.switch_options)
+        return False
+
     def class_start_node(self, class_name: str) -> int | None:
         cl = str(class_name or "").strip().lower()
         if not cl:
@@ -206,7 +419,7 @@ class Tree:
         if not al:
             return None
         for n in self.nodes.values():
-            if n.kind == "start" and n.ascendancy.lower() == al:
+            if n.kind == "start" and self._node_belongs_to_asc(n, al):
                 return n.id
         return None
 
@@ -243,7 +456,7 @@ class Tree:
                 if nb in dist:
                     continue
                 node = self.nodes.get(nb)
-                if not node or node.ascendancy or node.kind == "start":
+                if not node or node.hidden or node.ascendancy or node.kind == "start":
                     continue
                 dist[nb] = d + 1
                 q.append(nb)
@@ -252,7 +465,7 @@ class Tree:
         found.sort(key=lambda x: x[0])
         return found[:limit]
 
-    def shortest_path(self, allocated, target_id: int, class_name: str = "") -> list[int]:
+    def shortest_path(self, allocated, target_id: int, class_name: str = "", ascendancy: str = "") -> list[int]:
         """Return shortest sequence of unallocated node IDs connecting tree to target_id."""
         target_id = int(target_id)
         target = self.nodes.get(target_id)
@@ -262,11 +475,14 @@ class Tree:
         if target_id in alloc:
             return [target_id]
 
-        t_asc = target.ascendancy
-        if t_asc:
-            seeds = [nid for nid in alloc if self.nodes[nid].ascendancy == t_asc]
+        eff_asc = target.ascendancy
+        if ascendancy and target.switch_options and any(k.lower() == ascendancy.strip().lower() for k in target.switch_options):
+            eff_asc = ascendancy.strip()
+
+        if eff_asc:
+            seeds = [nid for nid in alloc if self._node_belongs_to_asc(self.nodes[nid], eff_asc)]
             if not seeds:
-                asc_start = self.ascendancy_start_node(t_asc)
+                asc_start = self.ascendancy_start_node(eff_asc)
                 if asc_start is not None:
                     seeds = [asc_start]
         else:
@@ -291,7 +507,11 @@ class Tree:
                 if nb in parent:
                     continue
                 node = self.nodes.get(nb)
-                if not node or node.ascendancy != t_asc:
+                if not node:
+                    continue
+                if node.hidden and nb != target_id and nb not in alloc:
+                    continue
+                if not self._node_belongs_to_asc(node, eff_asc):
                     continue
                 parent[nb] = cur
                 q.append(nb)
@@ -309,7 +529,7 @@ class Tree:
         path.reverse()
         return path or [target_id]
 
-    def search(self, query: str, kind: str = "", ascendancy: str = "", limit: int = 60) -> list[Node]:
+    def search(self, query: str, kind: str = "", ascendancy: str = "", limit: int = 60, class_name: str = "") -> list[Node]:
         q = str(query or "").strip().lower()
         k_filter = str(kind or "").strip().lower()
         asc_filter = str(ascendancy or "").strip().lower()
@@ -317,9 +537,9 @@ class Tree:
         hits: list[tuple[tuple, Node]] = []
 
         for n in self.nodes.values():
-            if n.kind == "start":
+            if n.kind == "start" or n.hidden:
                 continue
-            if asc_filter and n.ascendancy.lower() != asc_filter:
+            if asc_filter and not self._node_belongs_to_asc(n, asc_filter):
                 continue
             if k_filter:
                 if k_filter == "ascendancy":
@@ -327,8 +547,9 @@ class Tree:
                         continue
                 elif n.kind != k_filter:
                     continue
-            name_l = n.name.lower()
-            stats_l = " ".join(n.stats).lower()
+            eff_name, eff_stats = self.resolve_node(n, class_name=class_name, ascendancy=ascendancy)
+            name_l = eff_name.lower()
+            stats_l = " ".join(eff_stats).lower()
             if q and q not in name_l and q not in stats_l:
                 continue
             if not q:
@@ -348,14 +569,15 @@ class Tree:
         hits.sort(key=lambda x: x[0])
         return [n for _r, n in hits[:limit]]
 
-    def summarize_stats(self, ids) -> list[dict]:
+    def summarize_stats(self, ids, class_name: str = "", ascendancy: str = "") -> list[dict]:
         """Aggregate numeric passive stats across allocated nodes."""
         totals: dict[str, dict] = {}
         for i in ids:
             n = self.nodes.get(int(i))
             if not n or n.kind == "start":
                 continue
-            for raw_stat in n.stats:
+            _eff_name, eff_stats = self.resolve_node(n, class_name=class_name, ascendancy=ascendancy)
+            for raw_stat in eff_stats:
                 s = str(raw_stat or "").strip()
                 if not s:
                     continue
@@ -396,43 +618,70 @@ class Tree:
 
     def to_canvas_payload(self) -> dict:
         kind_map = {"normal": 0, "notable": 1, "keystone": 2, "jewel": 3, "start": 4}
+        visible_nodes = [n for n in self.nodes.values() if not n.hidden]
+        switch_opts = {
+            str(n.id): {ok: [ov["name"], ov["stats"]] for ok, ov in n.switch_options.items()}
+            for n in visible_nodes
+            if n.switch_options
+        }
         return {
             "version": self.version,
             "bounds": dict(self.bounds),
             "classes": list(self.classes),
+            "ascendancies": list(self.ascendancies),
+            "class_starts": list(self.class_starts),
             "nodes": [
-                [n.id, round(n.x, 1), round(n.y, 1), kind_map.get(n.kind, 0), n.name, n.ascendancy, list(n.stats)]
-                for n in self.nodes.values()
+                [
+                    n.id,
+                    round(n.x, 1),
+                    round(n.y, 1),
+                    kind_map.get(n.kind, 0),
+                    n.name,
+                    n.ascendancy,
+                    list(n.stats),
+                    1 if n.is_attribute else 0,
+                ]
+                for n in visible_nodes
             ],
-            "edges": [[a, b] for a, b in self.edges],
+            "edges": [list(e) for e in self.connectors],
+            "switch_opts": switch_opts,
         }
 
 
 _cache: dict[str, Tree] = {}
 
 
-def load(version: str = "") -> Tree | None:
+def load(version: str = "", force_refresh: bool = False) -> Tree | None:
     versions = [version] if version else []
     versions += [v for v in FALLBACK_VERSIONS if v not in versions]
     for ver in versions:
-        if ver in _cache:
+        if not force_refresh and ver in _cache:
             return _cache[ver]
         path = cache_dir() / f"tree_{ver}.json"
         data = None
+        is_stale = True
         if path.exists():
             try:
-                data = json.loads(path.read_text(encoding="utf-8"))
+                is_stale = (time.time() - path.stat().st_mtime) >= CACHE_TTL
+                if not force_refresh and not is_stale:
+                    data = json.loads(path.read_text(encoding="utf-8"))
             except Exception:
                 data = None
         if data is None:
             try:
                 r = requests.get(RAW.format(ver=ver), headers={"User-Agent": USER_AGENT}, timeout=60)
-                if r.status_code != 200:
-                    continue
-                data = r.json()
-                atomic_write_text(path, json.dumps(data))
+                if r.status_code == 200:
+                    data = r.json()
+                    atomic_write_text(path, json.dumps(data))
             except Exception:
-                continue
+                data = None
+        if data is None and path.exists():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                data = None
+        if data is None:
+            continue
         t = Tree(data)
         t.version = ver
         _cache[ver] = t

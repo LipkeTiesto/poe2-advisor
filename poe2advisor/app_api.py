@@ -336,19 +336,28 @@ class Bridge:
             })
         return out
 
-    def _serialize_tree_summary(self, t, nodes: list[int]) -> dict:
+    def _serialize_tree_summary(self, t, nodes: list[int], class_name: str = "", ascendancy: str = "") -> dict:
         clean_nodes = [int(n) for n in (nodes or []) if str(n).isdigit()]
         ti = t.describe(clean_nodes)
         nearby = t.nearby_unallocated(clean_nodes)
-        stats_summary = t.summarize_stats(clean_nodes)[:40]
+        stats_summary = t.summarize_stats(clean_nodes, class_name=class_name, ascendancy=ascendancy)[:40]
+
+        def _fmt_node(n):
+            eff_name, eff_stats = t.resolve_node(n, class_name=class_name, ascendancy=ascendancy)
+            return {"id": n.id, "name": eff_name, "stats": eff_stats}
+
+        def _fmt_nearby(d, n):
+            eff_name, eff_stats = t.resolve_node(n, class_name=class_name, ascendancy=ascendancy)
+            return {"id": n.id, "dist": d, "name": eff_name, "stats": eff_stats}
+
         return {
             "allocated": len(clean_nodes),
             "small": ti["small"],
             "jewels": ti["jewel"],
-            "keystones": [{"id": n.id, "name": n.name, "stats": n.stats} for n in ti["keystone"]],
-            "ascendancy": [{"id": n.id, "name": n.name, "stats": n.stats} for n in ti["ascendancy"]],
-            "notables": [{"id": n.id, "name": n.name, "stats": n.stats} for n in ti["notable"]],
-            "nearby": [{"id": n.id, "dist": d, "name": n.name, "stats": n.stats} for d, n in nearby[:24]],
+            "keystones": [_fmt_node(n) for n in ti["keystone"]],
+            "ascendancy": [_fmt_node(n) for n in ti["ascendancy"]],
+            "notables": [_fmt_node(n) for n in ti["notable"]],
+            "nearby": [_fmt_nearby(d, n) for d, n in nearby[:24]],
             "stats_summary": stats_summary,
         }
 
@@ -1564,7 +1573,7 @@ class Bridge:
             if self._source in ("pob", "oauth") and self._build is not None
             else self._manual.ascendancy
         )
-        summary = self._serialize_tree_summary(t, nodes)
+        summary = self._serialize_tree_summary(t, nodes, class_name=class_name, ascendancy=ascendancy)
         return {
             "ok": True,
             "tree": payload,
@@ -1590,16 +1599,18 @@ class Bridge:
         if self._source in ("pob", "oauth") and self._build is not None:
             cur = [int(x) for x in (self._build.nodes or []) if str(x).isdigit()]
             cls_name = self._build.class_name
+            asc_name = self._build.ascendancy
         else:
             cur = [int(x) for x in (self._manual.nodes or []) if str(x).isdigit()]
             cls_name = self._manual.class_name
+            asc_name = self._manual.ascendancy
 
         cur_set = set(cur)
         if nid in cur_set:
             updated = [x for x in cur if x != nid]
         else:
             if auto_path:
-                path = t.shortest_path(cur, nid, class_name=cls_name)
+                path = t.shortest_path(cur, nid, class_name=cls_name, ascendancy=asc_name)
                 add_ids = path or [nid]
             else:
                 add_ids = [nid]
@@ -1623,7 +1634,7 @@ class Bridge:
         return {
             "ok": True,
             "allocated": updated,
-            "summary": self._serialize_tree_summary(t, updated),
+            "summary": self._serialize_tree_summary(t, updated, class_name=cls_name, ascendancy=asc_name),
             "analysis": a_dict,
             "manual": self._serialize_manual(),
             "profiles": self._serialize_profiles(),
@@ -1654,6 +1665,8 @@ class Bridge:
                 self._build.ascendancy = str(ascendancy).strip()
             if t is not None and not self._build.tree_version:
                 self._build.tree_version = t.version or ver
+            eff_cls = self._build.class_name
+            eff_asc = self._build.ascendancy
             a_dict = self._set_active_build(self._build, self._source, pob_code=self._active_pob_code)
         else:
             self._manual.nodes = clean
@@ -1663,13 +1676,15 @@ class Bridge:
                 self._manual.ascendancy = str(ascendancy).strip()
             if t is not None:
                 self._manual.tree_version = t.version or ver
+            eff_cls = self._manual.class_name
+            eff_asc = self._manual.ascendancy
             self._save_manual()
             a_dict = self._set_active_build(manual.to_build(self._manual), "manual")
 
         return {
             "ok": True,
             "allocated": clean,
-            "summary": self._serialize_tree_summary(t, clean) if t else None,
+            "summary": self._serialize_tree_summary(t, clean, class_name=eff_cls, ascendancy=eff_asc) if t else None,
             "analysis": a_dict,
             "manual": self._serialize_manual(),
             "profiles": self._serialize_profiles(),

@@ -122,12 +122,12 @@ class TestWebUIE2E(unittest.TestCase):
                             page.evaluate(f"window.onAppEvent && window.onAppEvent({payload});")
 
                         # 1. Version badge + update pill opens Settings update box + check/progress UI
-                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.6.0")
+                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.6.1")
                         self.assertTrue(page.locator("#btn-update-pill").is_hidden())
                         emit("update_available", {
                             "available": True,
                             "latest": "v0.7.0",
-                            "current": "0.6.0",
+                            "current": "0.6.1",
                             "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.7.0",
                             "notes": "Updater release notes",
                             "is_installer": True,
@@ -144,7 +144,7 @@ class TestWebUIE2E(unittest.TestCase):
                             "update_info": {
                                 "available": True,
                                 "latest": "v0.7.1",
-                                "current": "0.6.0",
+                                "current": "0.6.1",
                                 "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.7.1",
                                 "is_installer": True,
                             },
@@ -442,15 +442,23 @@ class TestWebUIE2E(unittest.TestCase):
                         emit("ai_cancelled", {"full_chat": []})
                         self.assertTrue(page.locator("#btn-ai-stop").is_hidden())
 
-                        # 9. Passive Skill Tree tab: render canvas, search, allocate node with auto-path, verify persistence
+                        # 9. Passive Skill Tree tab: render canvas, curved arc, filter isOnlyImage, switchable node, allocate & persist
                         synth_tree = tree_mod.Tree({
-                            "constants": {"orbitRadii": [0, 80], "orbitAnglesByOrbit": [[0.0], [0.0, 1.57]]},
+                            "constants": {"orbitRadii": [0, 80], "orbitAnglesByOrbit": [[0.0], [0.0, 1.57079632679]]},
                             "classes": [{"name": "Warrior", "ascendancies": [{"name": "Titan"}]}],
-                            "groups": [{"x": 0.0, "y": 0.0, "nodes": ["1", "2", "3"]}],
+                            "groups": [{"x": 0.0, "y": 0.0, "nodes": ["1", "2", "3", "99"]}],
                             "nodes": {
-                                "1": {"name": "Warrior Start", "classesStart": ["Warrior"], "group": 1, "orbit": 0, "orbitIndex": 0, "out": ["2"]},
-                                "2": {"name": "Brute Strength", "stats": ["+10 to Strength"], "group": 1, "orbit": 1, "orbitIndex": 0, "out": ["3"]},
-                                "3": {"name": "Giant's Blood", "isKeystone": True, "stats": ["Wield Two-Handed Weapons in one hand"], "group": 1, "orbit": 1, "orbitIndex": 1, "out": []},
+                                "1": {"name": "Warrior Start", "classesStart": ["Warrior"], "group": 1, "orbit": 0, "orbitIndex": 0, "connections": [{"id": 2}]},
+                                "2": {
+                                    "name": "Generic Might",
+                                    "stats": ["+5 to Strength"],
+                                    "isSwitchable": True,
+                                    "options": {"Warrior": {"name": "Warrior Brute Strength", "stats": ["+10 to Strength"]}},
+                                    "group": 1, "orbit": 1, "orbitIndex": 0,
+                                    "connections": [{"id": 3, "orbit": 1}, {"id": 99}],
+                                },
+                                "3": {"name": "Giant's Blood", "isKeystone": True, "stats": ["Wield Two-Handed Weapons in one hand"], "group": 1, "orbit": 1, "orbitIndex": 1, "connections": []},
+                                "99": {"name": "Hidden Mastery Icon", "isOnlyImage": True, "group": 1, "orbit": 0, "orbitIndex": 0, "connections": []},
                             },
                         })
                         synth_tree.version = "1_0"
@@ -458,8 +466,10 @@ class TestWebUIE2E(unittest.TestCase):
                             page.click(".nav-item[data-view='passives']")
                             page.wait_for_selector("#view-passives.active #tree-canvas")
                             page.wait_for_function("document.querySelector('#tree-search-results').textContent.includes(\"Giant's Blood\")")
+                            self.assertNotIn("Hidden Mastery Icon", page.locator("#tree-search-results").inner_text())
                             page.select_option("#tree-class", "Warrior")
                             page.wait_for_function("document.querySelector('#tree-hud-stats').textContent.includes('Warrior')")
+                            page.wait_for_function("document.querySelector('#tree-search-results').textContent.includes('Warrior Brute Strength')")
                             page.fill("#tree-search", "Giant")
                             page.wait_for_function("document.querySelectorAll('#tree-search-results .tree-node-row').length === 1")
                             page.locator("#tree-search-results .tree-toggle-btn").first.click()

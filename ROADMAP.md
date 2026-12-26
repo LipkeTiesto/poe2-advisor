@@ -1,8 +1,8 @@
 # PoE2 Advisor Roadmap
 
-**Current release:** `v0.6.0` (2026-12-26)  
+**Current release:** `v0.6.1` (2026-12-26)  
 **Platform:** Windows 10/11 desktop companion (Python 3.12 + WebView2 / `pywebview`, Inno Setup installer)  
-**CI & Tests:** 66 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
+**CI & Tests:** 67 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
 
 > **How to maintain this file**
 > - Update `ROADMAP.md` in **every** feature PR or release commit.
@@ -51,6 +51,16 @@ Focus: long-term maintainability, user diagnostics, and trusted Windows distribu
 ---
 
 ## Completed Milestones
+
+### `v0.6.1` (2026-12-26)
+
+Exact PoE2 `1.0.1` Passive Skill Tree parity verified directly against `PathOfBuildingCommunity/PathOfBuilding-PoE2` (`src/TreeData/1_0/tree.json`, `PassiveTree.lua`, `PassiveTreeView.lua`).
+
+- [x] **Curved orbital connectors (`BuildConnector`)** — Preserve directed `(owner -> target)` order and signed `connection.orbit` values plus same-group/same-orbit circle arcs (`2,923` curved arcs out of `5,433` visible connectors).
+- [x] **Filter decorative & hidden nodes** — Drop all `436` `isOnlyImage` wheel-center mastery icons (and their `740` edges), mark `unlockConstraint`, `variantRequirement`, `sinister`, and `isQuestReward` nodes hidden from canvas/search/nearby/default BFS traversal while keeping them in `Tree.nodes` for PoB2/OAuth decode, and skip `isHideConnection` connectors.
+- [x] **Class-switched `isSwitchable` nodes & `isAttribute` travel nodes** — Resolve class/ascendancy-specific node names and stats (`Abyssal Lich` falls back to base node when `name`/`stats` are omitted) across `resolve_node()`, `search()`, `summarize_stats()`, `Bridge`, and frontend hover/tooltip/sidebar.
+- [x] **6 central class hubs & 27 ascendancies (26 constellation positions)** — Omit `classesStart` connectors from main canvas per `PassiveTree.lua` while drawing subtle hub rings/spokes and exposing `class_starts`, render ascendancy medallions (`replace`/`replaceBy`, e.g., `Lich` ↔ `Abyssal Lich` sharing one position), and auto-pan when switching class or ascendancy.
+- [x] **Tree-space scaling, hover BFS path preview & 7-day cache TTL** — Replace screen-space node blobs with real tree-space radii (`scale` bounds `[0.010, 0.90]`), add cyan BFS hover path preview on the canvas, and refresh cached `tree_1_0.json` after `7` days with offline fallback.
 
 ### `v0.6.0` (2026-12-26)
 

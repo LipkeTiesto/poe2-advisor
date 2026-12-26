@@ -879,7 +879,7 @@ Implicits: 0
                 self.assertNotIn("api_keys", ser)
                 self.assertTrue(ser["api_keys_configured"]["gemini"])
                 self.assertNotIn("AIzaSecret123456", ser["api_keys_masked"]["gemini"])
-                self.assertEqual(ser["version"], "0.6.0")
+                self.assertEqual(ser["version"], "0.6.1")
 
                 # Blank string preserves existing key
                 br.save_settings({"api_keys": {"gemini": ""}})
@@ -2856,6 +2856,136 @@ class TestV06Features(unittest.TestCase):
                 cleared = br.set_passive_nodes([], "Warrior", "Titan")
                 self.assertEqual(cleared["allocated"], [])
                 self.assertEqual(br._manual.ascendancy, "Titan")
+
+    def test_passive_tree_real_poe2_arcs_filtering_and_switchable(self):
+        raw_tree = {
+            "constants": {
+                "orbitRadii": [0, 100, 200],
+                "orbitAnglesByOrbit": [[0.0], [0.0, 1.57079632679, 3.14159265359], [0.0]],
+            },
+            "classes": [
+                {
+                    "name": "Witch",
+                    "ascendancies": [
+                        {"name": "Lich", "replaceBy": "Abyssal Lich", "background": {"x": -1000, "y": -1000}},
+                        {"name": "Abyssal Lich", "replace": "Lich", "background": {"x": -1000, "y": -1000}},
+                    ],
+                },
+                {
+                    "name": "Sorceress",
+                    "ascendancies": [
+                        {"name": "Stormweaver", "background": {"x": 1000, "y": -1000}},
+                    ],
+                },
+            ],
+            "groups": [
+                {"x": 0.0, "y": 0.0, "nodes": ["1", "2", "3", "4", "5", "6"]},
+                {"x": 300.0, "y": 0.0, "nodes": ["7", "8"]},
+            ],
+            "nodes": {
+                "1": {"name": "Witch/Sorc Hub", "classesStart": ["Witch", "Sorceress"], "group": 1, "orbit": 0, "orbitIndex": 0, "connections": [{"id": 2}]},
+                "2": {
+                    "name": "Arcane Base",
+                    "stats": ["10% increased Spell Damage"],
+                    "isSwitchable": True,
+                    "options": {
+                        "Witch": {"name": "Dark Pact", "stats": ["+12 to Intelligence"]},
+                        "Sorceress": {"name": "Elemental Surge", "stats": ["15% increased Elemental Damage"]},
+                    },
+                    "group": 1, "orbit": 1, "orbitIndex": 0,
+                    "connections": [{"id": 3, "orbit": 1}, {"id": 4, "orbit": 0}, {"id": 10, "orbit": 0}],
+                },
+                "3": {
+                    "name": "Opposite Arc Node",
+                    "stats": ["+5 to Energy Shield"],
+                    "group": 1, "orbit": 1, "orbitIndex": 1,
+                    "connections": [{"id": 20, "orbit": 0}, {"id": 21, "orbit": 0}, {"id": 22, "orbit": 0}],
+                },
+                # Same group, same orbit, orbit=0 -> group-centered circular arc
+                "4": {"name": "Group Arc Node", "isNotable": True, "stats": ["10% increased Cast Speed"], "group": 1, "orbit": 1, "orbitIndex": 2, "connections": []},
+                # Opposite-sign directed orbit arcs sharing endpoints (separate pair 7 <-> 8 vs 7 <-> 9)
+                "7": {"name": "Orb Pos A", "stats": [], "group": 2, "orbit": 1, "orbitIndex": 0, "connections": [{"id": 8, "orbit": 1}]},
+                "8": {"name": "Orb Pos B", "stats": [], "group": 2, "orbit": 1, "orbitIndex": 1, "connections": []},
+                "9": {"name": "Orb Neg A", "stats": [], "x": 300.0, "y": -100.0, "connections": [{"id": 11, "orbit": -1}]},
+                "11": {"name": "Orb Neg B", "stats": [], "x": 400.0, "y": 0.0, "connections": []},
+                # Decorative wheel-center icon — must be dropped completely
+                "10": {"name": "Lightning Mastery", "isOnlyImage": True, "group": 1, "orbit": 0, "orbitIndex": 0, "connections": [{"id": 4}]},
+                # Hidden nodes (must remain in t.nodes, hidden from canvas/search/nearby/default BFS)
+                "20": {"name": "Hidden Constraint", "isNotable": True, "unlockConstraint": {"type": "test"}, "stats": ["+50 to Life"], "x": 150.0, "y": 0.0, "connections": [{"id": 23}]},
+                "21": {"name": "Hidden Quest", "isNotable": True, "isQuestReward": True, "stats": ["+10% to Fire Resistance"], "x": 160.0, "y": 10.0, "connections": []},
+                "22": {"name": "Hidden Sinister", "isJewelSocket": True, "sinister": True, "x": 170.0, "y": 20.0, "connections": []},
+                "23": {"name": "Blocked Target", "isNotable": True, "stats": ["+5% to Crit"], "x": 220.0, "y": 0.0, "connections": []},
+                # Abyssal Lich switchable node with omitted name/stats inheriting base values
+                "30": {
+                    "name": "Lich Core",
+                    "isNotable": True,
+                    "ascendancyName": "Lich",
+                    "stats": ["+20 to Spirit"],
+                    "isSwitchable": True,
+                    "options": {"Abyssal Lich": {"ascendancyName": "Abyssal Lich"}},
+                    "x": -1000.0, "y": -1000.0,
+                    "connections": [],
+                },
+            },
+        }
+        t = tree.Tree(raw_tree)
+        # isOnlyImage completely removed
+        self.assertNotIn(10, t.nodes)
+        self.assertTrue(all(10 not in (e[0], e[1]) for e in t.connectors))
+        # Hidden nodes kept in self.nodes but flagged hidden=True
+        for hid in (20, 21, 22):
+            self.assertIn(hid, t.nodes)
+            self.assertTrue(t.nodes[hid].hidden)
+        # classesStart hub omitted from connectors, retained in adj & class_starts
+        self.assertTrue(all(1 not in (e[0], e[1]) for e in t.connectors))
+        self.assertIn(2, t.adj[1])
+        self.assertEqual(len(t.class_starts), 1)
+        self.assertEqual(t.class_starts[0]["id"], 1)
+        self.assertEqual(t.class_starts[0]["linked"], [2])
+
+        # Verify canvas payload hides hidden nodes and preserves switch_opts & ascendancies
+        payload = t.to_canvas_payload()
+        payload_ids = {n[0] for n in payload["nodes"]}
+        for hid in (10, 20, 21, 22):
+            self.assertNotIn(hid, payload_ids)
+        self.assertIn("2", payload["switch_opts"])
+        self.assertEqual(payload["switch_opts"]["2"]["Witch"], ["Dark Pact", ["+12 to Intelligence"]])
+        self.assertEqual(len(payload["ascendancies"]), 3)
+
+        # Verify curved connectors:
+        # 1) Same-group same-orbit (2 <-> 4) produces group center (0, 0)
+        edge_map = {(e[0], e[1]): e for e in payload["edges"]}
+        self.assertIn((2, 4), edge_map)
+        self.assertEqual(len(edge_map[(2, 4)]), 7)
+        self.assertAlmostEqual(edge_map[(2, 4)][2], 0.0, places=1)
+        self.assertAlmostEqual(edge_map[(2, 4)][3], 0.0, places=1)
+        # 2) Positive vs negative directed orbit produce opposite-side arc centers
+        e_pos = edge_map[(7, 8)]
+        e_neg = edge_map[(9, 11)]
+        self.assertEqual(len(e_pos), 7)
+        self.assertEqual(len(e_neg), 7)
+        # Shift e_pos center by -300 to compare relative to identical (0,-100)->(100,0) segment
+        self.assertNotAlmostEqual(e_pos[2] - 300.0, e_neg[2] - 300.0, places=1)
+        self.assertNotAlmostEqual(e_pos[3], e_neg[3], places=1)
+
+        # Verify hidden nodes excluded from search, nearby_unallocated, and shortest_path traversal
+        self.assertEqual(t.search("Hidden"), [])
+        near_ids = [n.id for _d, n in t.nearby_unallocated([3], max_dist=3)]
+        for hid in (20, 21, 22, 23):
+            self.assertNotIn(hid, near_ids)
+        # Node 23 is only reachable via hidden node 20 -> unreachable by BFS, falls back to [23]
+        self.assertEqual(t.shortest_path([3], 23, class_name="Witch"), [23])
+
+        # Verify isSwitchable overrides + Abyssal Lich fallback to base node
+        self.assertEqual(t.resolve_node(t.nodes[2], class_name="Witch"), ("Dark Pact", ["+12 to Intelligence"]))
+        self.assertEqual(t.resolve_node(t.nodes[2], class_name="Sorceress"), ("Elemental Surge", ["15% increased Elemental Damage"]))
+        self.assertEqual(t.resolve_node(t.nodes[30], ascendancy="Abyssal Lich"), ("Lich Core", ["+20 to Spirit"]))
+        self.assertEqual([n.id for n in t.search("dark pact", class_name="Witch")], [2])
+        self.assertEqual(t.search("dark pact", class_name="Sorceress"), [])
+        witch_stats = [s["text"] for s in t.summarize_stats([2], class_name="Witch")]
+        sorc_stats = [s["text"] for s in t.summarize_stats([2], class_name="Sorceress")]
+        self.assertIn("+12 to Intelligence", witch_stats)
+        self.assertIn("15% increased Elemental Damage", sorc_stats)
 
 
 if __name__ == "__main__":

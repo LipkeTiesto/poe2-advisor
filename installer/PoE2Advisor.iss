@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.6.4"
+  #define AppVersion "0.7.0"
 #endif
 
 #define AppName "PoE2 Advisor"
@@ -51,3 +51,36 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: deskto
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExeName}"; Flags: nowait; Check: IsInAppUpdate
+
+[Code]
+// The app updates itself with "/SILENT /UPDATEPID=<its process id>" (poe2advisor/updater.py).
+function OpenProcess(Access: LongWord; Inherit: BOOL; Pid: LongWord): THandle; external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Milliseconds: LongWord): LongWord; external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): BOOL; external 'CloseHandle@kernel32.dll stdcall';
+
+function UpdatePid: Integer;
+begin
+  Result := StrToIntDef(ExpandConstant('{param:UPDATEPID|0}'), 0);
+end;
+
+function IsInAppUpdate: Boolean;
+begin
+  Result := WizardSilent and (UpdatePid > 0);
+end;
+
+function InitializeSetup: Boolean;
+var
+  Handle: THandle;
+begin
+  Result := True;
+  if UpdatePid > 0 then
+  begin
+    Handle := OpenProcess($00100000 { SYNCHRONIZE }, False, UpdatePid);
+    if Handle <> 0 then
+    begin
+      WaitForSingleObject(Handle, 15000);
+      CloseHandle(Handle);
+    end;
+  end;
+end;

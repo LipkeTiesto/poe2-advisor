@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import base64
+import sys
 import tempfile
+import threading
 import unittest
 import zlib
 from pathlib import Path
 from unittest import mock
 
-from poe2advisor import analysis, app_api, client_log, compare, config, economy, explain, goals, i18n, items, llm, manual, oauth, pob, profiles, prompts, trade, tree, updater
+from poe2advisor import analysis, app_api, client_log, clipboard, compare, config, economy, explain, goals, i18n, items, llm, manual, oauth, pob, profiles, prompts, trade, tree, updater
 
 SAMPLE_XML = """<PathOfBuilding2>
 <Build level="42" className="Warrior" ascendClassName="Titan" mainSocketGroup="1">
@@ -179,7 +181,7 @@ Corrupted"""
         self.assertTrue(it.corrupted)
         st = items.extract_stats(it)
         self.assertEqual(st["life"], 55)
-        self.assertEqual(st["fire_res"], 10)
+        self.assertEqual(st["fire_res"], 35)  # 10 implicit + 25 rolled from (20-30)
         self.assertEqual(st["base_armour"], 200)
 
     def test_parse_game_item_with_tags_and_alt_c(self):
@@ -880,7 +882,7 @@ Implicits: 0
                 self.assertNotIn("api_keys", ser)
                 self.assertTrue(ser["api_keys_configured"]["gemini"])
                 self.assertNotIn("AIzaSecret123456", ser["api_keys_masked"]["gemini"])
-                self.assertEqual(ser["version"], "0.6.4")
+                self.assertEqual(ser["version"], "0.7.0")
 
                 # Blank string preserves existing key
                 br.save_settings({"api_keys": {"gemini": ""}})
@@ -1980,7 +1982,11 @@ class TestInAppUpdater(unittest.TestCase):
             with mock.patch.object(updater.os, "name", "nt"), \
                  mock.patch.object(updater.subprocess, "Popen") as mp_pop:
                 updater.launch_installer(out)
-            self.assertEqual(mp_pop.call_args.args[0], [str(out), "/CLOSEAPPLICATIONS", "/NORESTART"])
+            self.assertEqual(
+                mp_pop.call_args.args[0],
+                [str(out), "/SILENT", "/CLOSEAPPLICATIONS", "/NORESTART", f"/UPDATEPID={updater.os.getpid()}"],
+            )
+            self.assertEqual(mp_pop.call_args.kwargs["env"]["PYINSTALLER_RESET_ENVIRONMENT"], "1")
             self.assertTrue(mp_pop.call_args.kwargs["close_fds"])
 
         # Disallowed URL rejected immediately
@@ -3424,6 +3430,207 @@ class TestV06Features(unittest.TestCase):
                 clr = br.clear_ai_passives()
                 self.assertEqual(clr["ai_passives"], [])
                 self.assertEqual(profiles.load_chat(ch_p)["ai_passives"], [])
+
+
+class TestCoreReliability(unittest.TestCase):
+    def test_pob_ranges_are_rolled(self):
+        it = items.parse_pob_item(
+            "Rarity: RARE\nX\nLeather Belt\nImplicits: 0\n"
+            "{range:0.25}+(60-80) to maximum Life\n"
+            "{range:1}Adds (5-8) to (10-14) Physical Damage\n"
+            "{range:0}+(-10-10)% to Fire Resistance\n"
+            "{range:0.5}(1.5-2.5)% increased Something"
+        )
+        self.assertEqual(it.explicits, [
+            "+65 to maximum Life", "Adds 8 to 14 Physical Damage",
+            "-10% to Fire Resistance", "2% increased Something",
+        ])
+
+    def test_analysis_keeps_available_ascendancy_nodes(self):
+        t = mock.MagicMock()
+        t.describe.return_value = {"keystone": [], "ascendancy": [], "notable": [], "small": 0, "jewel": 0}
+        t.summarize_stats.return_value = t.nearby_unallocated.return_value = []
+        t.available_ascendancy_nodes.return_value = [(1, "node")]
+        with mock.patch.object(analysis.tree_mod, "load", return_value=t):
+            a = analysis.analyze(pob.Build(level=50, class_name="Warrior", nodes=[1]))
+        self.assertEqual(a.asc_available, [(1, "node")])
+
+    def test_poe_ninja_prices_are_converted_from_divine(self):
+        data = {
+            "core": {"primary": "divine", "rates": {"exalted": 24.0}},
+            "items": [{"id": "divine", "name": "Divine Orb"}, {"id": "chaos", "name": "Chaos Orb"}],
+            "lines": [{"id": "divine", "primaryValue": 1}, {"id": "chaos", "primaryValue": 0.5}],
+        }
+        idx, div = economy._parse_poe_ninja_payload(data, "Currency")
+        self.assertEqual((div, idx["chaos orb"]["price_ex"]), (24.0, 12.0))
+        data["core"]["rates"] = {}
+        self.assertEqual(economy._parse_poe_ninja_payload(data, "Currency"), ({}, 0.0))
+        self.assertEqual(economy.format_price(5000, 24), "~208 divine (5000 exalted)")
+        self.assertEqual(economy.format_price(1234567), "~1234567 exalted")
+        self.assertEqual(economy.format_price(0.0422), "~0.0422 exalted")
+
+    def test_trade_stats_error_page_is_not_cached(self):
+        with tempfile.TemporaryDirectory() as td, \
+             mock.patch.object(trade, "cache_dir", return_value=Path(td)), \
+             mock.patch.object(trade, "_stats_cache", None):
+            bad = mock.MagicMock(status_code=429)
+            bad.json.return_value = {"error": {"message": "Rate limit"}}
+            with mock.patch("requests.get", return_value=bad):
+                self.assertIsNone(trade.find_stat_id("+10 to maximum Life"))
+            self.assertEqual(list(Path(td).iterdir()), [])
+            ok = mock.MagicMock(status_code=200)
+            ok.json.return_value = {"result": [{"id": "explicit", "entries": [
+                {"id": "explicit.life", "text": "+# to maximum Life"}]}]}
+            with mock.patch("requests.get", return_value=ok):
+                self.assertEqual(trade.find_stat_id("+10 to maximum Life")[0], "explicit.life")
+
+    def test_stream_error_event_is_not_a_finished_answer(self):
+        cases = {
+            "gemini": [b'data: {"candidates":[{"content":{"parts":[{"text":"half"}]}}]}',
+                       b'data: {"error":{"message":"overloaded"}}'],
+            "openai": [b'data: {"choices":[{"delta":{"content":"half"}}]}',
+                       b'data: {"error":{"message":"overloaded"}}'],
+            "anthropic": [b'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"half"}}',
+                          b'data: {"type":"error","error":{"message":"overloaded"}}'],
+            "ollama": [b'{"message":{"content":"half"}}', b'{"error":"overloaded"}'],
+        }
+        for provider, lines in cases.items():
+            resp = mock.MagicMock(status_code=200, headers={}, encoding="utf-8")
+            resp.__enter__.return_value = resp
+            resp.iter_lines.return_value = lines
+            with self.subTest(provider), mock.patch("requests.post", return_value=resp):
+                with self.assertRaisesRegex(llm.LLMError, "overloaded"):
+                    llm.chat(config.Settings(provider=provider, api_keys={provider: "k"}), "s",
+                             [{"role": "user", "content": "q"}], on_chunk=lambda *_: None)
+
+    def test_damaged_config_is_kept_and_bad_fields_are_ignored(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "config.json"
+            with mock.patch.object(config, "_path", return_value=p):
+                p.write_text('{"language": "en", "api_keys": {"gemi', encoding="utf-8")
+                self.assertEqual(config.load().language, "uk")
+                self.assertIn("gemi", (Path(td) / "config.corrupt.json").read_text(encoding="utf-8"))
+                p.write_text('{"language": "en", "budget_amount": 5, "models": null, "league": 7, "model": "x"}',
+                             encoding="utf-8")
+                s = config.load()
+            self.assertEqual((s.language, s.budget_amount, s.league), ("en", 5, ""))
+            self.assertEqual(s.models, config.DEFAULT_MODELS)
+
+    def test_atomic_write_retries_when_file_is_briefly_locked(self):
+        with tempfile.TemporaryDirectory() as td:
+            target, real = Path(td) / "x.json", config.os.replace
+            with mock.patch.object(config.os, "replace",
+                                   side_effect=[PermissionError(), mock.DEFAULT], wraps=real) as m:
+                config.atomic_write_text(target, "ok")
+            self.assertEqual((m.call_count, target.read_text()), (2, "ok"))
+
+    def test_long_chat_keeps_character_context(self):
+        hist = [{"role": "user", "content": "CONTEXT"}]
+        for i in range(60):
+            hist += [{"role": "assistant", "content": f"a{i}"}, {"role": "user", "content": f"q{i}"}]
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "chat.json"
+            profiles.save_chat(p, hist, False, "")
+            got = profiles.load_chat(p)["history"]
+        self.assertLessEqual(len(got), profiles.MAX_CHAT_MESSAGES)
+        self.assertEqual(got[0]["content"], "CONTEXT")
+        self.assertEqual((got[1]["role"], got[-1]["content"]), ("user", "q59"))
+
+    def test_client_log_waits_for_the_whole_line(self):
+        import time
+
+        with tempfile.TemporaryDirectory() as td:
+            log, seen = Path(td) / "Client.txt", []
+            log.write_bytes(b"old\n")
+            w = client_log.ClientLogWatcher(log, lambda *a: seen.append(a), interval=0.02)
+            w.start()
+            try:
+                with log.open("ab", buffering=0) as f:
+                    f.write(b"2026/12/26 [INFO Client 1] : Hero (Titan) is now le")
+                    time.sleep(0.1)
+                    f.write(b"vel 42\r\n")
+                for _ in range(100):
+                    if seen:
+                        break
+                    time.sleep(0.02)
+            finally:
+                w.stop()
+                w._thread.join(2)
+        self.assertEqual(seen, [("Hero", "Titan", 42)])
+
+    def test_clipboard_repeat_copy_is_reported_again(self):
+        seen = []
+        w = clipboard.ClipboardWatcher(seen.append)
+        w._last_seq = 0
+        seqs, clock = iter([1, 2, 3]), iter([10.0, 10.2, 15.0])
+
+        def _seq():
+            n = next(seqs)
+            if n == 3:
+                w.stop()
+            return n
+
+        with mock.patch.object(clipboard, "user32") as u32, \
+             mock.patch.object(clipboard, "get_clipboard_text", return_value="item"), \
+             mock.patch.object(clipboard, "time") as tm:
+            u32.GetClipboardSequenceNumber.side_effect = _seq
+            tm.monotonic.side_effect = lambda: next(clock)
+            w._run()
+        self.assertEqual(seen, ["item", "item"])  # the double write at 10.2 is one Ctrl+C
+
+    def test_import_drops_previous_character_chat_route_and_running_ai(self):
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            with mock.patch.object(config, "_path", return_value=tdp / "c.json"), \
+                 mock.patch.object(config, "manual_profile_path", return_value=tdp / "m.json"), \
+                 mock.patch.object(config, "goals_path", return_value=tdp / "g.json"), \
+                 mock.patch.object(analysis.tree_mod, "load", return_value=None):
+                br = app_api.Bridge(config.Settings(provider="gemini", api_keys={"gemini": "k"}))
+                br.paste_manual_item(HELM_TEXT)
+                br._ai_passive_specs = [{"name": "Old"}]
+                br._trade_rows = [trade.TradeSearch("Helmet", "armour.helmet", [])]
+                started, release = threading.Event(), threading.Event()
+
+                def _slow(*_a, **_k):
+                    started.set()
+                    release.wait(3)
+                    return "answer about the old character"
+
+                before = set(threading.enumerate())
+                with mock.patch.object(llm, "chat", side_effect=_slow):
+                    self.assertTrue(br.send_chat("q")["ok"])
+                    self.assertTrue(started.wait(2))
+                    # a second analysis is refused before it touches the current rows
+                    self.assertFalse(br.run_analysis()["ok"])
+                    self.assertEqual(len(br._trade_rows), 1)
+                    res = br.import_pob(base64.urlsafe_b64encode(zlib.compress(SAMPLE_XML.encode())).decode())
+                    release.set()
+                    for th in set(threading.enumerate()) - before:
+                        th.join(3)
+                self.assertTrue(res["ok"], res)
+                self.assertEqual((br._chat_history, br._ai_passive_specs, br._trade_rows), ([], [], []))
+                self.assertFalse(br._busy_ai)
+
+    @unittest.skipUnless(sys.platform == "win32", "needs a Windows desktop")
+    def test_toast_survives_bad_payload_and_stops_its_thread(self):
+        import time
+
+        from poe2advisor.popup import CompareToast
+
+        toast = CompareToast()
+        toast.start()
+        toast._q.put(("toast", {}))
+        toast._q.put(("price", {}))
+        for _ in range(100):
+            if toast._q.empty():
+                break
+            time.sleep(0.05)
+        time.sleep(0.2)
+        toast._q.put(("price", {}))
+        time.sleep(0.4)
+        self.assertTrue(toast._q.empty())
+        toast.stop()
+        self.assertFalse(toast._thread.is_alive())
 
 
 if __name__ == "__main__":

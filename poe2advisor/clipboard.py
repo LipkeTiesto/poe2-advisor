@@ -104,8 +104,7 @@ def set_clipboard_text(text: str) -> bool:
             return False
         ctypes.memmove(ptr, data, len(data))
         kernel32.GlobalUnlock(hmem)
-        user32.SetClipboardData(CF_UNICODETEXT, hmem)
-        return True
+        return bool(user32.SetClipboardData(CF_UNICODETEXT, hmem))
     except Exception:
         return False
     finally:
@@ -146,6 +145,7 @@ class ClipboardWatcher:
         self._thread: threading.Thread | None = None
         self._last_seq = user32.GetClipboardSequenceNumber() if user32 is not None else 0
         self._last_text = ""
+        self._last_time = 0.0
 
     def start(self):
         if user32 is None:
@@ -166,8 +166,10 @@ class ClipboardWatcher:
                 if seq != self._last_seq:
                     self._last_seq = seq
                     txt = get_clipboard_text()
-                    if txt and txt != self._last_text:
-                        self._last_text = txt
+                    now = time.monotonic()
+                    # One Ctrl+C may write the clipboard twice; a later repeat is the user asking again.
+                    if txt and (txt != self._last_text or now - self._last_time > 1.0):
+                        self._last_text, self._last_time = txt, now
                         self._on_text(txt)
             except Exception:
                 pass

@@ -451,5 +451,5 @@ def analyze(build: Build) -> Analysis:
         blocked_slots=blocked_slots, ci=has_ci, keystones=sorted(keystones), overcap=overcap,
         archetype=archetype, blood_magic=has_bm, mom=has_mom,
         pool=pool, pool_target=expected, res_caps=res_caps, weapon_swap=weapon_swap,
-        tree_stats=tree_stats,
+        tree_stats=tree_stats, asc_available=asc_available,
     )

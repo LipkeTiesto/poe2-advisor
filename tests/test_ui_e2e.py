@@ -122,12 +122,12 @@ class TestWebUIE2E(unittest.TestCase):
                             page.evaluate(f"window.onAppEvent && window.onAppEvent({payload});")
 
                         # 1. Version badge + update pill opens Settings update box + check/progress UI
-                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.6.4")
+                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.7.0")
                         self.assertTrue(page.locator("#btn-update-pill").is_hidden())
                         emit("update_available", {
                             "available": True,
                             "latest": "v0.7.0",
-                            "current": "0.6.4",
+                            "current": "0.7.0",
                             "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.7.0",
                             "notes": "Updater release notes",
                             "is_installer": True,
@@ -144,7 +144,7 @@ class TestWebUIE2E(unittest.TestCase):
                             "update_info": {
                                 "available": True,
                                 "latest": "v0.7.1",
-                                "current": "0.6.4",
+                                "current": "0.7.0",
                                 "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.7.1",
                                 "is_installer": True,
                             },
@@ -442,6 +442,17 @@ class TestWebUIE2E(unittest.TestCase):
                         emit("ai_cancelled", {"full_chat": []})
                         self.assertTrue(page.locator("#btn-ai-stop").is_hidden())
 
+                        # Importing another character clears the previous one's chat
+                        emit("chat_done", {"full_chat": [{"role": "assistant", "content": "Old character advice"}]})
+                        self.assertIn("Old character advice", page.locator("#view-ai").inner_text())
+                        imported = {"ok": True, "analysis": br._serialize_analysis(br._analysis),
+                                    "chat": [], "ai_passives": [], "trade": []}
+                        with mock.patch.object(br, "import_pob", return_value=imported):
+                            page.evaluate("document.getElementById('btn-pob-import').click()")
+                            page.wait_for_timeout(200)
+                        self.assertTrue(page.locator("#view-overview").is_visible())
+                        self.assertNotIn("Old character advice", page.locator("#view-ai").text_content())
+
                         # 9. Passive Skill Tree tab: auto class/ascendancy sync, hidden Paragon, 3-option canvas variant popover & AI route
                         synth_tree = tree_mod.Tree({
                             "constants": {"orbitRadii": [0, 80], "orbitAnglesByOrbit": [[0.0], [0.0, 1.57079632679]]},
@@ -535,7 +546,7 @@ class TestWebUIE2E(unittest.TestCase):
                             page.click("#btn-vp-unalloc")
                             page.wait_for_selector("#nav-tree-pill", state="hidden")
 
-                            # AI Passive Route Visualization: emit ai_done -> mini-map -> Locate -> Allocate (+2)
+                            # AI Passive Route Visualization: emit ai_done -> one-line link in AI Advice -> Passives card -> Allocate (+2)
                             ai_plan = synth_tree.plan_recommendations(
                                 [{"name": "Giant's Blood", "priority": 1, "reason": "Core keystone"}],
                                 [],
@@ -549,14 +560,15 @@ class TestWebUIE2E(unittest.TestCase):
                                 "ai_passives": ai_plan,
                             })
                             page.wait_for_selector("#view-ai.active #ai-passive-plan:not([hidden])")
-                            page.wait_for_selector("#ai-route-canvas")
-                            plan_txt = page.locator("#ai-passive-plan").inner_text()
+                            # The route itself is shown only on Passives; the chat keeps a one-line link
+                            self.assertEqual(page.locator("#view-ai .ai-route-step").count(), 0)
+                            self.assertLess(page.locator("#ai-passive-plan").bounding_box()["height"], 40)
+
+                            page.click("#ai-passive-plan")
+                            page.wait_for_selector("#view-passives.active #tree-ai-route-card:not([hidden])")
+                            plan_txt = page.locator("#tree-ai-route-card").inner_text()
                             self.assertIn("Warrior Brute Strength", plan_txt)
                             self.assertIn("Giant's Blood", plan_txt)
-
-                            # Locate opens Passives tab with sidebar AI route card -> 1-click Allocate takes both nodes
-                            page.locator("#ai-passive-plan [data-route-locate='3']").click()
-                            page.wait_for_selector("#view-passives.active #tree-ai-route-card:not([hidden])")
                             page.locator("#tree-ai-route-card [data-route-alloc='3']").click()
                             page.wait_for_function("document.querySelector('#nav-tree-pill').textContent.includes('(2)')")
                             self.assertIn("Giant's Blood", page.locator("#tree-allocated-body").inner_text())

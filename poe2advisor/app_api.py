@@ -671,11 +671,16 @@ class Bridge:
         self._s.active_source = source
         self._analysis = analysis_mod.analyze(b)
         if reset_chat:
+            self.cancel_ai("all")  # its answer is about the previous character
             with self._lock:
                 self._chat_history = []
                 self._chat_started_direct = False
                 self._first_direct_q = ""
                 self._chat_char_snap = None
+                self._ai_passive_specs = []
+                self._last_failed_ai = None
+                self._trade_rows = []
+                self._ai_gen += 1  # drop trade searches still coming from the last answer
                 self._save_chat_locked()
         profiles_mod.save_build_snapshot(
             profiles_mod.build_snapshot_path(self._active_profile_id),
@@ -1114,7 +1119,8 @@ class Bridge:
             b = pob.load(code)
             self._s.last_pob_code = code
             a_dict = self._set_active_build(b, "pob", reset_chat=True, pob_code=code)
-            return {"ok": True, "analysis": a_dict, "pob_code": code, "profiles": self._serialize_profiles()}
+            return {"ok": True, "analysis": a_dict, "pob_code": code, "profiles": self._serialize_profiles(),
+                    "chat": [], "ai_passives": [], "trade": []}
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
@@ -1148,11 +1154,15 @@ class Bridge:
             b = oauth.fetch_character(self._s, name)
             self._s.oauth_last_character = name
             a_dict = self._set_active_build(b, "oauth", reset_chat=True)
-            return {"ok": True, "analysis": a_dict, "profiles": self._serialize_profiles()}
+            return {"ok": True, "analysis": a_dict, "profiles": self._serialize_profiles(),
+                    "chat": [], "ai_passives": [], "trade": []}
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
     def run_analysis(self, budget: float | None = None, currency: str | None = None, league: str | None = None) -> dict:
+        with self._lock:
+            if self._busy_ai:
+                return {"ok": False, "error": i18n.t("ai_busy")}
         if budget is not None:
             try:
                 self._s.budget_amount = max(0.1, float(budget))
@@ -1278,6 +1288,8 @@ class Bridge:
                         extra = trade.ai_searches(trade_spec, a)
                         if extra:
                             with self._lock:
+                                if gen != self._ai_gen:
+                                    return
                                 self._trade_rows.extend(extra)
                                 tr_snapshot = self._serialize_trade()
                             self._emit("trade_update", tr_snapshot)
@@ -1536,6 +1548,7 @@ class Bridge:
             self._chat_started_direct = False
             self._first_direct_q = ""
             self._chat_char_snap = None
+            self._ai_gen += 1
             self._ai_passive_specs = []
             self._last_failed_ai = None
         self._save_manual()
@@ -1590,6 +1603,7 @@ class Bridge:
             self._chat_started_direct = bool(chat_data["started_direct"])
             self._first_direct_q = str(chat_data["first_direct_q"])
             self._chat_char_snap = chat_data.get("char_snap")
+            self._ai_gen += 1
             self._ai_passive_specs = list(chat_data.get("ai_passives") or [])
             self._last_failed_ai = None
             chat_view = self._build_chat_view()
@@ -1628,9 +1642,11 @@ class Bridge:
                 self._chat_started_direct = bool(chat_data["started_direct"])
                 self._first_direct_q = str(chat_data["first_direct_q"])
                 self._chat_char_snap = chat_data.get("char_snap")
+                self._ai_gen += 1
                 self._ai_passive_specs = list(chat_data.get("ai_passives") or [])
                 self._last_failed_ai = None
             self._trade_rows = []
+            self._last_price_check = None
             self._load_active_build()
         with self._lock:
             chat_view = self._build_chat_view()
@@ -2279,6 +2295,10 @@ class Bridge:
     def win_toggle_maximize(self) -> dict:
         if self._win:
             try:
+                # Snap, title bar double-click and Win+arrows change the state without this method.
+                native = getattr(self._win, "native", None)
+                if native is not None:
+                    self._is_max = str(native.WindowState) == "Maximized"
                 if self._is_max:
                     self._win.restore()
                     self._is_max = False

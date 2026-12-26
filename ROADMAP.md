@@ -1,8 +1,8 @@
 # PoE2 Advisor Roadmap
 
-**Current release:** `v0.6.4` (2026-12-26)  
+**Current release:** `v0.7.0` (2026-12-26)  
 **Platform:** Windows 10/11 desktop companion (Python 3.12 + WebView2 / `pywebview`, Inno Setup installer)  
-**CI & Tests:** 70 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
+**CI & Tests:** 82 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
 
 > **How to maintain this file**
 > - Update `ROADMAP.md` in **every** feature PR or release commit.
@@ -14,7 +14,7 @@
 
 ## Upcoming Milestones
 
-### `v0.7.0` — In-Game Companion UX
+### `v0.7.x` — In-Game Companion UX
 
 Focus: smoother workflows during long play sessions (strictly GGG ToS read-only).
 
@@ -51,6 +51,21 @@ Focus: long-term maintainability, user diagnostics, and trusted Windows distribu
 ---
 
 ## Completed Milestones
+
+### `v0.7.0` (2026-12-26)
+
+Native window controls, in-app updates without the setup wizard, and a core reliability pass.
+
+- [x] **Native window controls** — The frameless window supports native title bar drag, edge/corner resize, Snap and double-click maximize; maximizing no longer covers the taskbar.
+- [x] **AI route only on Passives** — AI Advice keeps a one-line link instead of the mini-map panel that covered half of the chat.
+- [x] **Updates without the setup wizard** — `updater.launch_installer()` runs the verified installer with `/SILENT /UPDATEPID=<pid>`; it waits for the app to exit, updates it in place and reopens it. `v0.6.4` and older still show the wizard once.
+- [x] **Exit crash** — Closing the app no longer ends with `Tcl_AsyncDelete` (exit code `0x80000003`): the toast thread now frees its own Tk objects.
+- [x] **Core reliability pass**
+  - Prices: `poe.ninja` fallback is converted from divine to exalted; large prices are no longer shown as `2.1e+02`.
+  - Items: PoB rolls such as `{range:0.5}+(60-80) to maximum Life` are counted instead of dropped.
+  - AI: available Ascendancy passives reach the prompt; provider errors inside a stream are reported instead of passing for a full answer; long chats keep the character context; importing another character stops the running request and clears the old chat, route and searches.
+  - Trade: an error page from the stats endpoint is no longer cached for 3 days; a refused second analysis no longer wipes the current searches.
+  - Storage & watchers: a damaged `config.json` is kept as `config.corrupt.json`; saves retry while a file is briefly locked; level-ups are not lost on half-written `Client.txt` lines; copying the same item again shows the toast again.
 
 ### `v0.6.4` (2026-12-26)
 

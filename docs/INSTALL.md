@@ -118,7 +118,7 @@ Verify with automated tests and smoke test:
   - `manual_character.json`, `goals.json`, `chat.json` — default profile data
   - `profiles\<id>\` — additional character profiles
   - `cache\` — cached PoE2 Trade stats and passive tree data
-- **Updating:** when a newer GitHub Release is published, a clickable green badge (`↑ vX.Y.Z`) appears in the titlebar. Click it — or open **Settings → Updates → Check for updates** — to inspect the release notes and click **Update now**. The app downloads **`PoE2Advisor-Setup-vX.Y.Z.exe`** from GitHub Releases, automatically verifies its SHA-256 checksum against `SHA256SUMS.txt`, and launches the setup wizard over the existing installation while preserving all settings, profiles, goals, and chat history in `%APPDATA%\PoE2Advisor\`. Manual download from GitHub Releases also remains supported.
+- **Updating:** when a newer GitHub Release is published, a clickable green badge (`↑ vX.Y.Z`) appears in the titlebar. Click it — or open **Settings → Updates → Check for updates** — to inspect the release notes and click **Update now**. The app downloads **`PoE2Advisor-Setup-vX.Y.Z.exe`** from GitHub Releases, automatically verifies its SHA-256 checksum against `SHA256SUMS.txt`, then closes, updates itself in place without a setup wizard (only a small progress window), and reopens — preserving all settings, profiles, goals, and chat history in `%APPDATA%\PoE2Advisor\`. Versions `v0.6.4` and older still open the wizard one last time. Manual download from GitHub Releases also remains supported.
 - **Uninstalling:** open **Windows Settings → Apps → Installed apps → PoE2 Advisor → Uninstall**. To also remove all saved data and encrypted keys, delete `%APPDATA%\PoE2Advisor\`.
 
 ---

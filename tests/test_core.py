@@ -882,7 +882,7 @@ Implicits: 0
                 self.assertNotIn("api_keys", ser)
                 self.assertTrue(ser["api_keys_configured"]["gemini"])
                 self.assertNotIn("AIzaSecret123456", ser["api_keys_masked"]["gemini"])
-                self.assertEqual(ser["version"], "0.7.0")
+                self.assertEqual(ser["version"], "0.7.1")
 
                 # Blank string preserves existing key
                 br.save_settings({"api_keys": {"gemini": ""}})
@@ -3610,6 +3610,51 @@ class TestCoreReliability(unittest.TestCase):
                 self.assertTrue(res["ok"], res)
                 self.assertEqual((br._chat_history, br._ai_passive_specs, br._trade_rows), ([], [], []))
                 self.assertFalse(br._busy_ai)
+
+    def test_copied_items_history(self):
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            with mock.patch.object(config, "_path", return_value=tdp / "c.json"), \
+                 mock.patch.object(config, "manual_profile_path", return_value=tdp / "m.json"), \
+                 mock.patch.object(config, "goals_path", return_value=tdp / "g.json"):
+                br = app_api.Bridge(config.Settings())
+                first = br.compare_text(HELM_TEXT)["comparison"]["history"]
+                self.assertEqual((len(first), first[0]["active"], first[0]["verdict"]), (1, True, "nobuild"))
+
+                # A price that arrives after the next Ctrl+C still lands on its own item
+                release = threading.Event()
+
+                def _slow_price(*_a, **_k):
+                    release.wait(3)
+                    return {"price_text": "5 exalted", "total": 1, "error": ""}
+
+                before = set(threading.enumerate())
+                with mock.patch.object(trade, "price_check_item", side_effect=_slow_price):
+                    br.price_check_last()
+                    br._on_clipboard_change(THIEFS_TORMENT_TEXT)
+                    release.set()
+                    for th in set(threading.enumerate()) - before:
+                        th.join(3)
+                self.assertIsNone(br._last_price_check)
+                hist = br._serialize_history()
+                self.assertEqual([h["price"] for h in hist], ["", "5 exalted"])
+                self.assertEqual([h["active"] for h in hist], [True, False])
+
+                # Opening an old item keeps the order; copying it again moves it up with its price
+                opened = br.open_history_item(hist[1]["id"])["comparison"]
+                self.assertEqual(opened["new"]["name"], hist[1]["name"])
+                self.assertEqual([h["active"] for h in opened["history"]], [False, True])
+                again = br.compare_text(HELM_TEXT)["comparison"]["history"]
+                self.assertEqual([h["price"] for h in again], ["5 exalted", ""])
+                self.assertFalse(br.open_history_item(999)["ok"])
+
+                # The verdict follows the gear worn now
+                self.assertTrue(br.equip_last_compare()["ok"])
+                self.assertNotEqual(br._serialize_history()[0]["verdict"], "nobuild")
+
+                for i in range(40):
+                    br.compare_text(HELM_TEXT.replace("68", str(100 + i)))
+                self.assertEqual(len(br._serialize_history()), 30)
 
     @unittest.skipUnless(sys.platform == "win32", "needs a Windows desktop")
     def test_toast_survives_bad_payload_and_stops_its_thread(self):

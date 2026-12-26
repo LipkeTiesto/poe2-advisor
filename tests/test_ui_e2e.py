@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from poe2advisor import app_api, config, tree as tree_mod
+from poe2advisor import analysis as analysis_mod, app_api, config, pob, tree as tree_mod
 
 try:
     from playwright.sync_api import sync_playwright
@@ -122,18 +122,18 @@ class TestWebUIE2E(unittest.TestCase):
                             page.evaluate(f"window.onAppEvent && window.onAppEvent({payload});")
 
                         # 1. Version badge + update pill opens Settings update box + check/progress UI
-                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.7.0")
+                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.7.1")
                         self.assertTrue(page.locator("#btn-update-pill").is_hidden())
                         emit("update_available", {
                             "available": True,
-                            "latest": "v0.7.0",
-                            "current": "0.7.0",
-                            "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.7.0",
+                            "latest": "v9.9.9",
+                            "current": "0.7.1",
+                            "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v9.9.9",
                             "notes": "Updater release notes",
                             "is_installer": True,
                         })
                         self.assertTrue(page.locator("#btn-update-pill").is_visible())
-                        self.assertIn("v0.7.0", page.locator("#btn-update-pill").inner_text())
+                        self.assertIn("v9.9.9", page.locator("#btn-update-pill").inner_text())
                         page.click("#btn-update-pill")
                         page.wait_for_selector("#settings-modal:not([hidden])")
                         self.assertTrue(page.locator("#update-box").is_visible())
@@ -143,14 +143,14 @@ class TestWebUIE2E(unittest.TestCase):
                             "ok": True,
                             "update_info": {
                                 "available": True,
-                                "latest": "v0.7.1",
-                                "current": "0.7.0",
-                                "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v0.7.1",
+                                "latest": "v9.9.9",
+                                "current": "0.7.1",
+                                "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v9.9.9",
                                 "is_installer": True,
                             },
                         }):
                             page.click("#btn-check-updates")
-                            page.wait_for_function("document.querySelector('#s-update-status').textContent.includes('v0.7.1')")
+                            page.wait_for_function("document.querySelector('#s-update-status').textContent.includes('v9.9.9')")
                         emit("update_progress", {"stage": "downloading", "downloaded": 50, "total": 100, "percent": 50})
                         self.assertTrue(page.locator("#s-update-progress").is_visible())
                         self.assertIn("50%", page.locator("#s-update-status").inner_text())
@@ -421,6 +421,23 @@ class TestWebUIE2E(unittest.TestCase):
                         })
                         self.assertTrue(page.locator("#btn-cmp-equip").is_hidden())
 
+                        # Recent items: rendered from the event, a click opens the item again
+                        row = {"id": 3, "name": "Doom Crown", "rarity": "Rare", "slot": "Helmet", "verdict": "up",
+                               "verdict_text": "", "category": "", "price": "", "active": False}
+                        emit("compare_history", [row, {**row, "id": 2, "name": "Divine Orb", "slot": "", "verdict": "noslot",
+                                                       "verdict_text": "Currency", "price": "~24 exalted"}])
+                        self.assertEqual(page.locator(".history-row").count(), 2)
+                        self.assertIn("~24 exalted", page.locator("#compare-history").inner_text())
+                        opened = {"verdict": "up", "verdict_text": "", "slot": "Helmet", "diff": [], "current": None,
+                                  "new": {"title": "Doom Crown", "name": "Doom Crown", "rarity": "Rare", "text": "Doom Crown"},
+                                  "history": [{**row, "active": True}]}
+                        with mock.patch.object(br, "open_history_item", return_value={"ok": True, "comparison": opened}) as mp_open:
+                            page.click(".history-row[data-history-id='3']")
+                            page.wait_for_timeout(150)
+                        mp_open.assert_called_once_with(3)
+                        self.assertIn("Doom Crown", page.locator("#compare-title").inner_text())
+                        self.assertEqual(page.locator(".history-row.active").count(), 1)
+
                         # Topbar instant persistence on league/budget/currency change
                         page.fill("#budget-input", "25")
                         page.dispatch_event("#budget-input", "change")
@@ -445,12 +462,16 @@ class TestWebUIE2E(unittest.TestCase):
                         # Importing another character clears the previous one's chat
                         emit("chat_done", {"full_chat": [{"role": "assistant", "content": "Old character advice"}]})
                         self.assertIn("Old character advice", page.locator("#view-ai").inner_text())
-                        imported = {"ok": True, "analysis": br._serialize_analysis(br._analysis),
+                        char = analysis_mod.analyze(pob.Build(level=60, stats={"Life": 1184, "Mana": 577, "FireResist": 75}))
+                        imported = {"ok": True, "analysis": br._serialize_analysis(char),
                                     "chat": [], "ai_passives": [], "trade": []}
                         with mock.patch.object(br, "import_pob", return_value=imported):
                             page.evaluate("document.getElementById('btn-pob-import').click()")
                             page.wait_for_timeout(200)
                         self.assertTrue(page.locator("#view-overview").is_visible())
+                        boxes = [c.bounding_box() for c in page.locator("#view-overview .grid-2.even > .card").all()]
+                        self.assertEqual(len(boxes), 2)
+                        self.assertAlmostEqual(boxes[0]["height"], boxes[1]["height"], delta=0.5)
                         self.assertNotIn("Old character advice", page.locator("#view-ai").text_content())
 
                         # 9. Passive Skill Tree tab: auto class/ascendancy sync, hidden Paragon, 3-option canvas variant popover & AI route

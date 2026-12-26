@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import gc
 import queue
 import threading
 from ctypes import wintypes
@@ -93,17 +94,25 @@ class CompareToast:
     def __init__(self):
         self._q: queue.Queue = queue.Queue()
         self._started = False
+        self._thread: threading.Thread | None = None
 
     def start(self) -> None:
         if self._started:
             return
         self._started = True
-        t = threading.Thread(target=self._loop, daemon=True)
-        t.start()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
 
     def stop(self) -> None:
         if self._started:
             self._q.put(("quit", None))
+            if self._thread is not None:
+                self._thread.join(timeout=2.0)
+
+    def _run(self) -> None:
+        self._loop()
+        # Tk objects must die in the thread that made them, or Tcl aborts the process on exit.
+        gc.collect()
 
     def show_message(self, title: str, subtitle: str, color: str = "#5b9a62", duration_ms: int = 3000) -> None:
         if not self._started:
@@ -269,12 +278,15 @@ class CompareToast:
             hide_job["id"] = root.after(payload.get("duration_ms", 8000), hide)
 
         def poll():
-            try:
-                while True:
+            while True:
+                try:
                     kind, payload = self._q.get_nowait()
-                    if kind == "quit":
-                        root.destroy()
-                        return
+                except queue.Empty:
+                    break
+                if kind == "quit":
+                    root.destroy()
+                    return
+                try:
                     if kind == "toast":
                         render(payload, keep_pos=False)
                     elif kind == "price":
@@ -288,8 +300,8 @@ class CompareToast:
                             updated["price_color"] = payload.get("color", "#e6c656")
                             updated["duration_ms"] = 7000
                             render(updated, keep_pos=True)
-            except queue.Empty:
-                pass
+                except Exception:
+                    pass  # one bad toast must not stop the following ones
             root.after(80, poll)
 
         root.after(80, poll)

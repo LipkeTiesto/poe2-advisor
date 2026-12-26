@@ -1,6 +1,7 @@
 """Item text parsing (PoB raw format and in-game Ctrl+C format) and stat extraction."""
 from __future__ import annotations
 
+import math
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -108,6 +109,8 @@ WEAPON_SWAP_SLOTS = ["Weapon 1 Swap", "Weapon 2 Swap"]
 ALL_EQUIP_SLOTS = GEAR_SLOTS + WEAPON_SWAP_SLOTS
 
 _RANGE_RE = re.compile(r"\(\-?\d+(?:\.\d+)?\-\-?\d+(?:\.\d+)?\)")
+_POB_RANGE_RE = re.compile(r"(?<!\d)\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)")
+_POB_ROLL_RE = re.compile(r"\{range:(\d+(?:\.\d+)?)\}")
 _BRACE_RE = re.compile(r"\{[^}]*\}")
 _SUFFIX_RE = re.compile(r"\s*\((implicit|rune|enchant|crafted|desecrated|fractured|augmented|unmet)\)\s*$")
 
@@ -182,6 +185,19 @@ def _clean_mod(line: str) -> str:
     line = _BRACE_RE.sub("", line)
     line = _RANGE_RE.sub("", line)
     return line.strip()
+
+
+def _apply_pob_roll(line: str) -> str:
+    """Turn PoB's '{range:0.5}+(60-80) to Life' into the rolled value, '+70 to Life'."""
+    roll = _POB_ROLL_RE.search(line)
+    pos = float(roll.group(1)) if roll else 0.5
+
+    def value(m: re.Match) -> str:
+        lo, hi = float(m.group(1)), float(m.group(2))
+        val = lo + (hi - lo) * pos
+        return f"{val:.2f}".rstrip("0").rstrip(".") if "." in m.group(0) else str(math.floor(val + 0.5))
+
+    return _POB_RANGE_RE.sub(value, line).replace("+-", "-")
 
 
 _PROP_KEYS = {
@@ -320,7 +336,7 @@ def parse_pob_item(raw: str) -> Item:
         if implicit_count is None:
             continue
         is_rune = "{rune}" in line.lower()
-        cleaned = _clean_mod(line)
+        cleaned = _clean_mod(_apply_pob_roll(line))
         mods.append(cleaned)
         if is_rune and cleaned:
             it.runes.append(cleaned)

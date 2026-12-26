@@ -66,6 +66,14 @@ def _check(r: requests.Response):
         raise err
 
 
+def _raise_event_error(ev: dict) -> None:
+    """Providers report a failure in the middle of a stream as an event with HTTP 200."""
+    err = ev.get("error")
+    if err:
+        msg = err.get("message") if isinstance(err, dict) else err
+        raise LLMError(str(msg or err), retryable=True)
+
+
 def _build_payload(settings, system: str, messages: list[dict], stream: bool = False) -> tuple[str, dict, dict, int]:
     """Return (url, headers, json_body, timeout_mult) for the configured provider."""
     p, key, model = settings.provider, settings.api_key, settings.model
@@ -173,7 +181,10 @@ def _chat_once(
         except (KeyError, IndexError):
             raise LLMError(f"Empty response: {str(j)[:300]}", retryable=True)
     if p == "openai":
-        return j["choices"][0]["message"]["content"]
+        text = j["choices"][0]["message"].get("content")
+        if not text:
+            raise LLMError(f"Empty response: {str(j)[:300]}", retryable=True)
+        return text
     if p == "anthropic":
         return "".join(b.get("text", "") for b in j.get("content", []) if b.get("type", "text") == "text")
     if p == "ollama":
@@ -217,6 +228,7 @@ def _chat_stream_once(
                     ev = json.loads(line)
                 except ValueError:
                     continue
+                _raise_event_error(ev)
                 delta = str(((ev.get("message") or {}).get("content")) or "")
             else:
                 if not line.startswith("data:"):
@@ -228,6 +240,7 @@ def _chat_stream_once(
                     ev = json.loads(payload)
                 except ValueError:
                     continue
+                _raise_event_error(ev)
                 if p == "gemini":
                     cands = ev.get("candidates") or []
                     if cands:
@@ -331,7 +344,7 @@ def list_models(provider: str, key: str, ollama_url: str = "") -> list[str]:
         _check(r)
         return [m["id"] for m in r.json().get("data", [])]
     if provider == "ollama":
-        r = requests.get(ollama_url.rstrip("/") + "/api/tags", timeout=10)
+        r = requests.get((ollama_url or "http://localhost:11434").rstrip("/") + "/api/tags", timeout=10)
         _check(r)
         return [m["name"] for m in r.json().get("models", [])]
     return []

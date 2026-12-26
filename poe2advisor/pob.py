@@ -119,6 +119,13 @@ def _int(v, default=0) -> int:
         return default
 
 
+def _float(v) -> float:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def parse(xml_text: str) -> Build:
     try:
         root = ET.fromstring(xml_text)
@@ -135,7 +142,7 @@ def parse(xml_text: str) -> Build:
     for ps in be.findall("PlayerStat"):
         b.stats[ps.get("stat")] = ps.get("value")
     for fd in be.findall("FullDPSSkill"):
-        b.full_dps.append((fd.get("stat"), float(fd.get("value") or 0)))
+        b.full_dps.append((fd.get("stat"), _float(fd.get("value"))))
 
     # --- skills
     se = root.find("Skills")

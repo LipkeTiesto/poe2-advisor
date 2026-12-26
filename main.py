@@ -60,6 +60,109 @@ def _apply_win32_chrome(title: str, icon_path: Path) -> None:
         pass
 
 
+_WNDPROC_REF = None  # keeps the ctypes callback alive as long as the window
+
+
+def _enable_native_frame(win) -> None:
+    """Give the frameless window native drag, edge resize, Snap and double-click maximize.
+
+    Must run on the GUI thread before the page loads (pywebview's ``before_show``).
+    """
+    global _WNDPROC_REF
+    from ctypes import wintypes
+
+    form = win.native
+
+    # The page marks its title bar with CSS `app-region: drag`. The setting applies from the
+    # next navigation, and pywebview starts the first one inside its own handler of this event.
+    def on_core_ready(sender, args):
+        if args.IsSuccess:
+            try:
+                sender.CoreWebView2.Settings.IsNonClientRegionSupportEnabled = True
+            except Exception:
+                pass  # old WebView2 runtime: pywebview's own drag region still moves the window
+
+    form.webview.CoreWebView2InitializationCompleted += on_core_ready
+
+    LRESULT = ctypes.c_ssize_t
+    WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+    user32 = ctypes.WinDLL("user32")  # own instance: argtypes must not leak into pywebview's windll
+    user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.GetWindowLongPtrW.restype = LRESULT
+    user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, LRESULT]
+    user32.SetWindowLongPtrW.restype = LRESULT
+    user32.CallWindowProcW.argtypes = [LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user32.CallWindowProcW.restype = LRESULT
+    user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
+    user32.IsZoomed.argtypes = [wintypes.HWND]
+    user32.IsIconic.argtypes = [wintypes.HWND]
+    user32.GetDpiForWindow.argtypes = [wintypes.HWND]
+
+    GWL_STYLE, GWLP_WNDPROC = -16, -4
+    WM_WINDOWPOSCHANGING, WM_WINDOWPOSCHANGED = 0x0046, 0x0047
+    WM_NCDESTROY, WM_NCCALCSIZE, WM_NCHITTEST = 0x0082, 0x0083, 0x0084
+    HTCLIENT, HTCAPTION, HTTOP = 1, 2, 12
+    hwnd = form.Handle.ToInt64()
+    old_proc = user32.GetWindowLongPtrW(hwnd, GWLP_WNDPROC)
+
+    class WINDOWPOS(ctypes.Structure):
+        _fields_ = [("hwnd", wintypes.HWND), ("after", wintypes.HWND)] + [
+            (n, ctypes.c_int) for n in ("x", "y", "cx", "cy")
+        ] + [("flags", wintypes.UINT)]
+
+    was_normal, restoring = True, False
+
+    def wnd_proc(h, msg, wparam, lparam):
+        nonlocal was_normal, restoring
+        if msg == WM_WINDOWPOSCHANGED:
+            # Windows has already restored the right size. WinForms then sets its own, computed
+            # without a frame, and the window would shrink on every restore: ignore that one.
+            normal = not (user32.IsZoomed(h) or user32.IsIconic(h))
+            restoring, was_normal = normal and not was_normal, normal
+            try:
+                return user32.CallWindowProcW(old_proc, h, msg, wparam, lparam)
+            finally:
+                restoring = False
+        if msg == WM_WINDOWPOSCHANGING and restoring:
+            ctypes.cast(lparam, ctypes.POINTER(WINDOWPOS)).contents.flags |= 0x0003  # NOSIZE | NOMOVE
+        if msg == WM_NCCALCSIZE and wparam:
+            # Keep the invisible left/right/bottom resize borders, drop the system caption.
+            rect = ctypes.cast(lparam, ctypes.POINTER(wintypes.RECT)).contents
+            top = rect.top
+            result = user32.CallWindowProcW(old_proc, h, msg, wparam, lparam)
+            if user32.IsZoomed(h):  # a maximized window hangs over the screen by its frame
+                dpi = user32.GetDpiForWindow(h)
+                top += user32.GetSystemMetricsForDpi(33, dpi) + user32.GetSystemMetricsForDpi(92, dpi)
+            rect.top = top
+            return result
+        if msg == WM_NCDESTROY:
+            user32.SetWindowLongPtrW(h, GWLP_WNDPROC, old_proc)
+        result = user32.CallWindowProcW(old_proc, h, msg, wparam, lparam)
+        if msg == WM_NCHITTEST and result == HTCLIENT:
+            # Only the strip above the web view belongs to the form itself.
+            return HTCAPTION if user32.IsZoomed(h) else HTTOP
+        return result
+
+    _WNDPROC_REF = WNDPROC(wnd_proc)
+    user32.SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ctypes.cast(_WNDPROC_REF, ctypes.c_void_p).value)
+
+    # WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
+    style = user32.GetWindowLongPtrW(hwnd, GWL_STYLE) | 0x00CF0000
+    user32.SetWindowLongPtrW(hwnd, GWL_STYLE, style)
+
+    from System.Windows.Forms import Padding, Screen
+
+    form.Padding = Padding(0, round(4 * user32.GetDpiForWindow(hwnd) / 96), 0, 0)
+
+    user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x0037)  # NOSIZE | NOMOVE | NOZORDER | NOACTIVATE | FRAMECHANGED
+
+    # Keep the whole window, title bar included, inside the work area.
+    area = Screen.FromControl(form).WorkingArea
+    w, h = min(form.Width, area.Width), min(form.Height, area.Height)
+    x, y = area.X + (area.Width - w) // 2, area.Y + (area.Height - h) // 2
+    form.SetBounds(x, y, w, h)
+
+
 _SINGLE_INSTANCE_HANDLE = None
 _ERROR_ALREADY_EXISTS = 183
 _SW_RESTORE = 9
@@ -158,7 +261,7 @@ def main() -> None:
         js_api=bridge,
         width=1240,
         height=840,
-        min_size=(960, 640),
+        min_size=(976, 652),  # 960x640 for the page plus the resize borders
         frameless=True,
         easy_drag=False,
         resizable=True,
@@ -174,6 +277,11 @@ def main() -> None:
         bridge._stop_background()
         _release_single_instance()
 
+    def on_before_show():
+        if sys.platform == "win32":
+            _enable_native_frame(win)
+
+    win.events.before_show += on_before_show
     win.events.shown += on_shown
     win.events.closed += on_closed
     bridge._start_background()

@@ -1,10 +1,10 @@
-# PoE2 Advisor v0.6.4
+# PoE2 Advisor v0.7.0
 
 A Windows desktop companion (dark UI built on WebView2, English & Ukrainian) for **Path of Exile 2**. Press `Ctrl+C` on any item or gem in-game to see what it is, where to use it, and how it compares to your equipped gear without stealing focus — plus live market Price Check, cached economy rates, interactive Passive Skill Tree with manual node editing, PoE2 Trade search links, streaming AI build advice with upgrade goals, multi-character profiles, and one-click in-app updates.
 
 ## Getting Started
 
-1. Download **`PoE2Advisor-Setup-v0.6.4.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
+1. Download **`PoE2Advisor-Setup-v0.7.0.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
 2. Run it (**Next → Install → Finish**) — per-user install (`%LOCALAPPDATA%\Programs\PoE2Advisor`) with no Python or administrator rights required. The wizard supports English and Ukrainian, creates Start Menu and optional Desktop shortcuts, and supports clean in-place upgrades and standard Windows uninstall.
 
 Settings, encrypted API keys, and character profiles are stored locally in `%APPDATA%\PoE2Advisor\`.
@@ -16,6 +16,13 @@ See the **[Full Installation & Setup Guide](docs/INSTALL.md)** for Windows Smart
 | Overview & Goals | Item Compare & Price Check |
 | --- | --- |
 | ![PoE2 Advisor Overview](docs/screenshots/overview.png) | ![PoE2 Advisor Compare and Price Check](docs/screenshots/compare.png) |
+
+## What's New in v0.7
+
+- **Updates without the setup wizard:** click **Update now** and the app downloads the verified update, closes, updates itself in place, and reopens. (`v0.6.4` and older show the wizard one last time.)
+- **Native window controls:** drag, resize, Snap, and double-click maximize work like in any Windows app.
+- **Uncluttered AI Advice:** the passive route panel now lives only on the **Passives** tab; the chat keeps a one-line link to it.
+- **Core fixes:** correct `poe.ninja` fallback prices, PoB rolled ranges, AI stream error handling, clean chat after importing another character, no crash on exit, and more — see [ROADMAP.md](ROADMAP.md).
 
 ## What's New in v0.6
 
@@ -58,7 +65,7 @@ Paste a PoB2 build code or `pobb.in` link under **Import** → **PoB2 Code** for
 
 ## Updating
 
-When a new GitHub Release is published, a green pill (`↑ vX.Y.Z`) appears in the titlebar. Click it — or go to **Settings → Updates → Check for updates** — to view the release notes and click **Update now**. The app downloads `PoE2Advisor-Setup-vX.Y.Z.exe` from GitHub Releases, verifies its SHA-256 checksum against `SHA256SUMS.txt`, and launches the installer over your existing installation while preserving all settings, profiles, goals, and chat history in `%APPDATA%\PoE2Advisor\`.
+When a new GitHub Release is published, a green pill (`↑ vX.Y.Z`) appears in the titlebar. Click it — or go to **Settings → Updates → Check for updates** — to view the release notes and click **Update now**. The app downloads `PoE2Advisor-Setup-vX.Y.Z.exe` from GitHub Releases, verifies its SHA-256 checksum against `SHA256SUMS.txt`, then closes, updates itself in place without a setup wizard, and reopens — preserving all settings, profiles, goals, and chat history in `%APPDATA%\PoE2Advisor\`.
 
 ## Building from Source & Tests
 
@@ -82,7 +89,7 @@ Run tests and smoke test:
 
 - Releases publish **`PoE2Advisor-Setup-vX.Y.Z.exe`** and **`SHA256SUMS.txt`**, built automatically from source by GitHub Actions. Verify locally in PowerShell (the in-app updater also verifies SHA-256 automatically):
   ```powershell
-  Get-FileHash PoE2Advisor-Setup-v0.6.4.exe -Algorithm SHA256
+  Get-FileHash PoE2Advisor-Setup-v0.7.0.exe -Algorithm SHA256
   ```
 - Because the installer is currently unsigned, Windows SmartScreen may show a warning on first launch (**More info → Run anyway**). You can also build it from source with `.\build_installer.ps1`.
 - API keys and OAuth tokens are encrypted locally via Windows DPAPI in `%APPDATA%\PoE2Advisor\config.json` and are only sent directly to your configured AI provider or Path of Exile API endpoints.

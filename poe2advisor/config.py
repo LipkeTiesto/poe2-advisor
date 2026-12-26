@@ -6,7 +6,8 @@ import ctypes
 import json
 import os
 import tempfile
-from dataclasses import asdict, dataclass, field
+import time
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from . import __version__
@@ -162,10 +163,18 @@ def _path() -> Path:
 def load() -> Settings:
     s = Settings()
     try:
-        data = json.loads(_path().read_text(encoding="utf-8"))
-        for k, v in data.items():
-            if hasattr(s, k):
-                setattr(s, k, v)
+        try:
+            data = json.loads(_path().read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("config.json is not an object")
+        except ValueError:
+            # The next save would overwrite the damaged file together with the API keys in it.
+            os.replace(_path(), _path().with_suffix(".corrupt.json"))
+            return s
+        for f in fields(s):
+            v, default = data.get(f.name), getattr(s, f.name)
+            if isinstance(v, type(default)) or (isinstance(default, float) and isinstance(v, int)):
+                setattr(s, f.name, v)
         merged = dict(DEFAULT_MODELS)
         merged.update(s.models or {})
         if merged.get("anthropic") in _RETIRED_MODEL_MIGRATIONS:
@@ -202,7 +211,14 @@ def atomic_write_text(path: Path, text: str, encoding: str = "utf-8", chmod_600:
                 os.chmod(tmp_path, 0o600)
             except OSError:
                 pass
-        os.replace(tmp_path, target)
+        for attempt in range(5):
+            try:
+                os.replace(tmp_path, target)
+                break
+            except PermissionError:  # an antivirus or indexer holds the file for a moment
+                if attempt == 4:
+                    raise
+                time.sleep(0.05)
     except Exception:
         if tmp_path:
             try:

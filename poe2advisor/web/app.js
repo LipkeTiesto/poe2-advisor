@@ -177,8 +177,8 @@
       s_open_release: "Сторінка релізу ↗",
       s_up_to_date: "Встановлено останню версію",
       s_update_found: "Доступне оновлення",
-      s_update_downloading: "Завантаження інсталятора…",
-      s_update_launching: "Запуск інсталятора… Застосунок зараз закриється.",
+      s_update_downloading: "Завантаження оновлення…",
+      s_update_launching: "Встановлюю оновлення… Застосунок закриється й відкриється сам.",
       s_update_opened_browser: "Відкрито сторінку релізу у браузері.",
       profile_confirm_del: "Видалити профіль персонажа?",
       ai_stop: "Зупинити",
@@ -220,18 +220,15 @@
       tree_variant_placeholder: "Обрати варіант…",
       tree_leg_ai: "Маршрут AI",
       ai_route_title: "Рекомендований маршрут пасивок",
-      ai_route_sub: "Пріоритетні ноди від AI та найкоротший шлях по дереву",
+      ai_route_ready: "Маршрут пасивок готовий",
       ai_route_pts: "+{n} очок",
       ai_route_open_tree: "Показати на дереві",
       ai_route_locate: "На дереві",
       ai_route_alloc: "Взяти (+{n})",
       ai_route_taken: "Вже взято",
-      ai_route_clear: "Прибрати",
       ai_route_show: "Показати шлях",
       ai_route_hide: "Сховати шлях",
       ai_route_path_lbl: "Шлях:",
-      ai_route_map_hint: "Клікни на карту або «На дереві», щоб відкрити повне дерево",
-      ai_route_loading: "Завантаження карти маршруту…",
       pc_floor: "Поріг",
       pc_recheck: "Оновити ціну",
       pc_source_eco: "Кеш ринку",
@@ -413,12 +410,12 @@
       s_updates: "Updates",
       s_check_updates: "Check for updates",
       s_checking_updates: "Checking for updates…",
-      s_install_update: "Install update",
+      s_install_update: "Update now",
       s_open_release: "Release page ↗",
       s_up_to_date: "You're up to date",
       s_update_found: "Update available",
-      s_update_downloading: "Downloading installer…",
-      s_update_launching: "Launching installer… The app will now close.",
+      s_update_downloading: "Downloading update…",
+      s_update_launching: "Installing the update… The app will close and reopen by itself.",
       s_update_opened_browser: "Opened release page in your browser.",
       profile_confirm_del: "Delete this character profile?",
       ai_stop: "Stop",
@@ -460,18 +457,15 @@
       tree_variant_placeholder: "Select variant…",
       tree_leg_ai: "AI Route",
       ai_route_title: "Recommended passive route",
-      ai_route_sub: "Priority skills from AI with shortest tree path",
+      ai_route_ready: "Passive route is ready",
       ai_route_pts: "+{n} pts",
       ai_route_open_tree: "Show on tree",
       ai_route_locate: "Locate",
       ai_route_alloc: "Allocate (+{n})",
       ai_route_taken: "Allocated",
-      ai_route_clear: "Clear",
       ai_route_show: "Show route",
       ai_route_hide: "Hide route",
       ai_route_path_lbl: "Path:",
-      ai_route_map_hint: "Click map or Locate to open full tree",
-      ai_route_loading: "Loading route mini-map…",
       pc_floor: "Floor",
       pc_recheck: "Re-check",
       pc_source_eco: "Market cache",
@@ -744,6 +738,25 @@
     const openIdx = s.search(/```json\b/i);
     if (openIdx !== -1) s = s.slice(0, openIdx);
     return s.trim();
+  }
+
+  function applyImportedCharacter(res) {
+    state.analysis = res.analysis;
+    if (res.profiles) state.profiles = res.profiles;
+    // The chat, AI route and searches belonged to the previous character.
+    state.chat = res.chat || [];
+    state.aiPassives = res.ai_passives || [];
+    state.trade = res.trade || [];
+    state.aiRouteFocusId = null;
+    state.aiError = null;
+    state.aiStreamingText = "";
+    state.treeSummary = null;
+    treeView.fitted = false;
+    treeView.lastSyncedAsc = "";
+    treeView.lastSyncedCls = "";
+    closeVariantPicker();
+    renderAll();
+    switchView("overview");
   }
 
   function renderUpdatePill() {
@@ -1872,22 +1885,22 @@
     }
   }
 
-  async function ensureTreeLoaded(force = false, silent = false) {
+  async function ensureTreeLoaded(force = false) {
     const targetVer = state.analysis?.tree_version || state.manual?.tree_version || "";
     if (state.treeLoading) return;
     if (!force && state.treeData && (!targetVer || state.treeData.version === targetVer)) {
-      if (!silent || $("view-passives")?.classList.contains("active")) renderPassives();
+      if ($("view-passives")?.classList.contains("active")) renderPassives();
       if ($("view-ai")?.classList.contains("active")) renderAiPassivePlan();
       return;
     }
     state.treeLoading = true;
     state.treeError = "";
-    if (!silent) setTreeOverlay(tr("tree_loading"));
+    setTreeOverlay(tr("tree_loading"));
     try {
       const res = await api().get_passive_tree("");
       if (!res?.ok || !res.tree) {
         state.treeError = res?.error || tr("tree_err_load");
-        if (!silent) setTreeOverlay(state.treeError);
+        setTreeOverlay(state.treeError);
         return;
       }
       state.treeData = res.tree;
@@ -1916,7 +1929,7 @@
       }
     } catch (e) {
       state.treeError = String(e || tr("tree_err_load"));
-      if (!silent) setTreeOverlay(state.treeError);
+      setTreeOverlay(state.treeError);
     } finally {
       state.treeLoading = false;
     }
@@ -3182,7 +3195,7 @@
     });
   }
 
-  function renderAiStepRowHtml(item, idx, compact = false) {
+  function renderAiStepRowHtml(item, idx) {
     const isDone = !!item.allocated || getAllocatedSet().has(Number(item.id));
     const ptsTxt = isDone
       ? tr("ai_route_taken")
@@ -3197,7 +3210,7 @@
       <span class="ai-step-num">${isDone ? "✓" : idx + 1}</span>
       <div class="ai-step-main" data-route-focus="${item.id}">
         <div class="ai-step-title"><span>${esc(item.name || `#${item.id}`)}</span>${ascBadge}<span class="ai-step-pts">${esc(ptsTxt)}</span></div>
-        ${!compact && item.reason ? `<div class="ai-step-reason">${esc(item.reason)}</div>` : ""}
+        ${item.reason ? `<div class="ai-step-reason">${esc(item.reason)}</div>` : ""}
         ${trail ? `<div class="ai-step-trail">${esc(trail)}</div>` : ""}
         <div class="ai-step-actions">
           <button type="button" class="btn-secondary small" data-route-locate="${item.id}">${esc(tr("ai_route_locate"))}</button>
@@ -3207,14 +3220,13 @@
     </div>`;
   }
 
-  function wireAiRouteStepEvents(container, rerenderMini) {
+  function wireAiRouteStepEvents(container) {
     if (!container) return;
     container.querySelectorAll("[data-route-step]").forEach((row) => {
       row.onmouseenter = () => {
         const nid = Number(row.dataset.routeStep);
         if (state.aiRouteFocusId !== nid) {
           state.aiRouteFocusId = nid;
-          if (rerenderMini) drawAiRouteMiniMap();
           if ($("view-passives")?.classList.contains("active")) drawTreeCanvas();
         }
       };
@@ -3240,279 +3252,6 @@
     });
   }
 
-  function drawAiRouteMiniMap() {
-    const canvas = $("ai-route-canvas");
-    if (!canvas || !state.treeData) return;
-    const rect = canvas.getBoundingClientRect();
-    const w = rect.width;
-    const h = rect.height;
-    if (w < 20 || h < 20) return;
-    const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
-    const cw = Math.round(w * dpr);
-    const ch = Math.round(h * dpr);
-    if (canvas.width !== cw || canvas.height !== ch) {
-      canvas.width = cw;
-      canvas.height = ch;
-    }
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    const list = Array.isArray(state.aiPassives) ? state.aiPassives : [];
-    const alloc = getAllocatedSet();
-    const focusId = state.aiRouteFocusId !== null ? Number(state.aiRouteFocusId) : null;
-    const activeItems = list.filter((x) => x && !x.allocated && !alloc.has(Number(x.id)));
-    const focusItem = focusId !== null ? activeItems.find((x) => Number(x.id) === focusId) : null;
-    const targetItem = focusItem || activeItems[0] || null;
-    const miniAsc = targetItem?.ascendancy || activeTreeAsc() || "";
-
-    const getPos = (id) => {
-      const n = treeView.nodeMap.get(Number(id));
-      if (n) {
-        if (n.asc && miniAsc && nodeBelongsToAsc(n, miniAsc)) {
-          const meta = getAscRenderMeta(miniAsc, n.asc);
-          if (meta && Number.isFinite(meta.x) && Number.isFinite(meta.y)) {
-            return { x: n.x - meta.x, y: n.y - meta.y };
-          }
-        }
-        return { x: n.x, y: n.y };
-      }
-      const cs = treeView.classStarts.find((c) => Number(c.id) === Number(id));
-      if (cs) return { x: Number(cs.x), y: Number(cs.y) };
-      return null;
-    };
-
-    const routeIds = new Set();
-    const routeEdgeSet = new Set();
-    const directed = [];
-    const targetBadges = [];
-    const itemsToShow = focusItem ? [focusItem] : (
-      miniAsc
-        ? activeItems.filter((it) => (it.ascendancy || "") === miniAsc)
-        : activeItems.filter((it) => !it.ascendancy)
-    );
-    const effectiveItems = itemsToShow.length ? itemsToShow : activeItems.slice(0, 1);
-    for (const item of effectiveItems) {
-      const num = list.indexOf(item) + 1;
-      if (item.seed_id !== null && item.seed_id !== undefined) routeIds.add(Number(item.seed_id));
-      for (const pid of item.path || []) routeIds.add(Number(pid));
-      routeIds.add(Number(item.id));
-      targetBadges.push({ id: Number(item.id), num, name: item.name || "" });
-      for (const pair of item.edges || []) {
-        if (!Array.isArray(pair) || pair.length < 2) continue;
-        const u = Number(pair[0]), v = Number(pair[1]);
-        const ek = edgeKey(u, v);
-        if (!routeEdgeSet.has(ek)) {
-          routeEdgeSet.add(ek);
-          directed.push([u, v]);
-        }
-      }
-    }
-
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const id of routeIds) {
-      const p = getPos(id);
-      if (!p) continue;
-      if (p.x < minX) minX = p.x;
-      if (p.x > maxX) maxX = p.x;
-      if (p.y < minY) minY = p.y;
-      if (p.y > maxY) maxY = p.y;
-    }
-    if (!Number.isFinite(minX)) {
-      for (const n of treeView.nodeList) {
-        if (miniAsc ? !nodeBelongsToAsc(n, miniAsc) : !!n.asc) continue;
-        const p = getPos(n.id);
-        if (!p) continue;
-        if (p.x < minX) minX = p.x;
-        if (p.x > maxX) maxX = p.x;
-        if (p.y < minY) minY = p.y;
-        if (p.y > maxY) maxY = p.y;
-      }
-    }
-    if (!Number.isFinite(minX)) {
-      minX = -500; maxX = 500; minY = -500; maxY = 500;
-    }
-
-    const spanX = Math.max(300, maxX - minX + 360);
-    const spanY = Math.max(300, maxY - minY + 320);
-    const s = Math.max(0.02, Math.min(0.45, Math.min((w * 0.78) / spanX, (h * 0.74) / spanY)));
-    const tx = w / 2 - ((minX + maxX) / 2) * s;
-    const ty = h / 2 - ((minY + maxY) / 2) * s;
-    const toSx = (x) => x * s + tx;
-    const toSy = (y) => y * s + ty;
-
-    ctx.fillStyle = "#121215";
-    ctx.fillRect(0, 0, w, h);
-
-    // Subtle local context edges & allocated gold context
-    const ctxEdges = [];
-    const allocEdges = [];
-    const routeEdges = [];
-    const edgeLookup = new Map();
-    const padW = 550;
-    for (const e of state.treeData.edges || []) {
-      const na = treeView.nodeMap.get(e[0]);
-      const nb = treeView.nodeMap.get(e[1]);
-      if (!na || !nb) continue;
-      if (miniAsc ? (!nodeBelongsToAsc(na, miniAsc) || !nodeBelongsToAsc(nb, miniAsc)) : (na.asc || nb.asc)) continue;
-      const pa = getPos(na.id);
-      const pb = getPos(nb.id);
-      if (!pa || !pb) continue;
-      if (Math.max(pa.x, pb.x) < minX - padW || Math.min(pa.x, pb.x) > maxX + padW || Math.max(pa.y, pb.y) < minY - padW || Math.min(pa.y, pb.y) > maxY + padW) continue;
-      const off = { dx: pa.x - na.x, dy: pa.y - na.y };
-      const ek = edgeKey(na.id, nb.id);
-      edgeLookup.set(ek, [e, off.dx, off.dy]);
-      if (routeEdgeSet.has(ek)) routeEdges.push([e, na, nb, off.dx, off.dy]);
-      else if (isEdgeAllocated(na, nb, alloc)) allocEdges.push([e, na, nb, off.dx, off.dy]);
-      else ctxEdges.push([e, na, nb, off.dx, off.dy]);
-    }
-
-    const strokeBucket = (items, color, lw) => {
-      if (!items.length) return;
-      ctx.strokeStyle = color;
-      ctx.lineWidth = lw;
-      ctx.beginPath();
-      for (const [e, na, nb, dx, dy] of items) traceTreeEdge(ctx, e, na, nb, s, tx, ty, dx, dy);
-      ctx.stroke();
-    };
-    strokeBucket(ctxEdges, "rgba(116, 122, 152, 0.28)", Math.max(0.8, Math.min(2.0, s * 10)));
-    strokeBucket(allocEdges, "#ffe066", Math.max(1.8, Math.min(3.5, s * 22)));
-    // Also draw class start spokes touching visible route
-    for (const cs of treeView.classStarts) {
-      if (miniAsc) continue;
-      for (const lid of cs.linked || []) {
-        const ek = edgeKey(Number(cs.id), Number(lid));
-        const ln = treeView.nodeMap.get(Number(lid));
-        if (!ln) continue;
-        if (routeEdgeSet.has(ek)) {
-          ctx.save();
-          ctx.beginPath();
-          ctx.moveTo(toSx(cs.x), toSy(cs.y));
-          ctx.lineTo(toSx(ln.x), toSy(ln.y));
-          ctx.strokeStyle = "rgba(52, 211, 153, 0.30)";
-          ctx.lineWidth = 5.5;
-          ctx.stroke();
-          ctx.setLineDash([5, 3]);
-          ctx.beginPath();
-          ctx.moveTo(toSx(cs.x), toSy(cs.y));
-          ctx.lineTo(toSx(ln.x), toSy(ln.y));
-          ctx.strokeStyle = "#34d399";
-          ctx.lineWidth = 2.2;
-          ctx.stroke();
-          ctx.restore();
-        } else if (alloc.has(Number(lid))) {
-          ctx.beginPath();
-          ctx.moveTo(toSx(cs.x), toSy(cs.y));
-          ctx.lineTo(toSx(ln.x), toSy(ln.y));
-          ctx.strokeStyle = "#ffe066";
-          ctx.lineWidth = 2.0;
-          ctx.stroke();
-        }
-      }
-    }
-
-    if (routeEdges.length) {
-      strokeBucket(routeEdges, "rgba(52, 211, 153, 0.28)", 5.8);
-      ctx.save();
-      ctx.setLineDash([5, 3]);
-      strokeBucket(routeEdges, "#34d399", 2.3);
-      ctx.restore();
-    }
-    for (const [u, v] of directed) {
-      const fromN = treeView.nodeMap.get(u) || treeView.classStarts.find((c) => Number(c.id) === u);
-      const toN = treeView.nodeMap.get(v) || treeView.classStarts.find((c) => Number(c.id) === v);
-      if (!fromN || !toN) continue;
-      const fp = getPos(u);
-      const found = edgeLookup.get(edgeKey(u, v));
-      const dx = found ? found[1] : (fp ? fp.x - (fromN.x || 0) : 0);
-      const dy = found ? found[2] : (fp ? fp.y - (fromN.y || 0) : 0);
-      drawEdgeArrow(ctx, found ? found[0] : null, fromN, toN, s, tx, ty, dx, dy, "#6ee7b7", 5.2);
-    }
-
-    // Draw local nodes
-    for (const n of treeView.nodeList) {
-      if (miniAsc ? !nodeBelongsToAsc(n, miniAsc) : !!n.asc) continue;
-      const p = getPos(n.id);
-      if (!p) continue;
-      if (p.x < minX - padW || p.x > maxX + padW || p.y < minY - padW || p.y > maxY + padW) continue;
-      const isAlloc = alloc.has(n.id);
-      const isRoute = routeIds.has(n.id);
-      const isTarget = targetBadges.some((b) => b.id === n.id);
-      const sx = toSx(p.x), sy = toSy(p.y);
-      const r = isTarget ? 6.5 : n.kind === "start" ? 5.5 : isRoute ? 4.2 : isAlloc ? 3.8 : 2.3;
-      ctx.beginPath();
-      ctx.arc(sx, sy, r, 0, Math.PI * 2);
-      if (isTarget) {
-        ctx.fillStyle = "#12362a";
-        ctx.fill();
-        ctx.lineWidth = 2.2;
-        ctx.strokeStyle = "#34d399";
-        ctx.stroke();
-      } else if (isAlloc) {
-        ctx.fillStyle = "#ffd859";
-        ctx.fill();
-        ctx.lineWidth = 1.2;
-        ctx.strokeStyle = "#ffffff";
-        ctx.stroke();
-      } else if (n.kind === "start") {
-        ctx.fillStyle = "#2b303c";
-        ctx.fill();
-        ctx.lineWidth = 1.4;
-        ctx.strokeStyle = "#98a2bd";
-        ctx.stroke();
-      } else if (isRoute) {
-        ctx.fillStyle = "#103b2c";
-        ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = "#34d399";
-        ctx.stroke();
-      } else {
-        ctx.fillStyle = "#383846";
-        ctx.fill();
-      }
-    }
-
-    // Class start hub if visible inside main route
-    if (!miniAsc) {
-      for (const cs of treeView.classStarts) {
-        if (!routeIds.has(Number(cs.id))) continue;
-        const sx = toSx(cs.x), sy = toSy(cs.y);
-        ctx.beginPath();
-        ctx.arc(sx, sy, 6.0, 0, Math.PI * 2);
-        ctx.fillStyle = "#2f7fd6";
-        ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = "#d7ebff";
-        ctx.stroke();
-      }
-    }
-
-    // Numbered badges + target labels
-    ctx.save();
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    for (const b of targetBadges) {
-      const p = getPos(b.id);
-      if (!p) continue;
-      const sx = toSx(p.x);
-      const sy = toSy(p.y);
-      ctx.font = '700 9.5px "Inter", "Segoe UI", sans-serif';
-      ctx.fillStyle = "#a7f3d0";
-      ctx.fillText(String(b.num), sx, sy + 0.5);
-      if (b.name) {
-        ctx.font = '600 10.5px "Inter", "Segoe UI", sans-serif';
-        ctx.textBaseline = "bottom";
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = "rgba(18, 18, 21, 0.94)";
-        ctx.strokeText(b.name, sx, sy - 9);
-        ctx.fillStyle = "#6ee7b7";
-        ctx.fillText(b.name, sx, sy - 9);
-        ctx.textBaseline = "middle";
-      }
-    }
-    ctx.restore();
-  }
-
   function renderTreeAiRouteCard() {
     const card = $("tree-ai-route-card");
     if (!card) return;
@@ -3531,7 +3270,7 @@
         <button type="button" class="btn-ghost small danger" id="btn-tree-ai-clear">×</button>
       </div>
     </div>
-    <div class="ai-route-steps">${list.map((it, i) => renderAiStepRowHtml(it, i, true)).join("")}</div>`;
+    <div class="ai-route-steps">${list.map((it, i) => renderAiStepRowHtml(it, i)).join("")}</div>`;
     const tog = $("btn-tree-ai-toggle");
     if (tog) {
       tog.onclick = () => {
@@ -3553,74 +3292,17 @@
         }
       };
     }
-    wireAiRouteStepEvents(card, false);
+    wireAiRouteStepEvents(card);
   }
 
   function renderAiPassivePlan() {
-    const card = $("ai-passive-plan");
-    if (!card) return;
+    const link = $("ai-passive-plan");
+    if (!link) return;
     const list = Array.isArray(state.aiPassives) ? state.aiPassives : [];
-    if (!list.length) {
-      card.hidden = true;
-      card.innerHTML = "";
-      return;
-    }
-    card.hidden = false;
-    const mapInner = state.treeData
-      ? `<canvas id="ai-route-canvas"></canvas><div class="ai-route-map-hint">${esc(tr("ai_route_map_hint"))}</div>`
-      : `<div class="tree-overlay">${esc(tr("ai_route_loading"))}</div>`;
-    card.innerHTML = `<div class="ai-route-head">
-      <div>
-        <h3><i class="tree-dot ai"></i>${esc(tr("ai_route_title"))}</h3>
-        <p class="ai-route-sub">${esc(tr("ai_route_sub"))}</p>
-      </div>
-      <div class="btn-row">
-        <button type="button" class="btn-secondary small" id="btn-ai-route-open">${esc(tr("ai_route_open_tree"))}</button>
-        <button type="button" class="btn-ghost small danger" id="btn-ai-route-clear">${esc(tr("ai_route_clear"))}</button>
-      </div>
-    </div>
-    <div class="ai-route-body">
-      <div class="ai-route-map-wrap">${mapInner}</div>
-      <div class="ai-route-steps">${list.map((it, i) => renderAiStepRowHtml(it, i, false)).join("")}</div>
-    </div>`;
-
-    const openBtn = $("btn-ai-route-open");
-    if (openBtn) {
-      openBtn.onclick = () => {
-        const firstUnalloc = list.find((x) => !x.allocated) || list[0];
-        if (firstUnalloc) focusAiRouteStep(firstUnalloc.id);
-        else switchView("passives");
-      };
-    }
-    const clrBtn = $("btn-ai-route-clear");
-    if (clrBtn) {
-      clrBtn.onclick = async () => {
-        const res = await api().clear_ai_passives();
-        if (res?.ok) {
-          state.aiPassives = [];
-          state.aiRouteFocusId = null;
-          renderAiPassivePlan();
-          renderTreeAiRouteCard();
-          if ($("view-passives")?.classList.contains("active")) drawTreeCanvas();
-        }
-      };
-    }
-    const canvas = $("ai-route-canvas");
-    if (canvas) {
-      canvas.onclick = () => {
-        const target = list.find((x) => Number(x.id) === Number(state.aiRouteFocusId))
-          || list.find((x) => !x.allocated)
-          || list[0];
-        if (target) focusAiRouteStep(target.id);
-      };
-    }
-    wireAiRouteStepEvents(card, true);
-
-    if (!state.treeData && !state.treeLoading) {
-      ensureTreeLoaded(false, true);
-    } else if (state.treeData) {
-      requestAnimationFrame(drawAiRouteMiniMap);
-    }
+    link.hidden = !list.length;
+    if (!list.length) return;
+    link.innerHTML = `<i class="tree-dot ai"></i><span>${esc(tr("ai_route_ready"))} (${list.length})</span><b>${esc(tr("ai_route_open_tree"))} →</b>`;
+    link.onclick = () => focusAiRouteStep((list.find((x) => !x.allocated) || list[0]).id);
   }
 
   function renderTreeSidebar() {
@@ -3987,9 +3669,6 @@
       if ($("view-passives")?.classList.contains("active")) {
         resizeTreeCanvas();
         drawTreeCanvas();
-      }
-      if ($("view-ai")?.classList.contains("active") && state.aiPassives?.length) {
-        drawAiRouteMiniMap();
       }
     });
   }
@@ -4767,15 +4446,7 @@
       if (!name) return;
       const res = await api().oauth_import_character(name);
       if (res.ok) {
-        state.analysis = res.analysis;
-        if (res.profiles) state.profiles = res.profiles;
-        state.treeSummary = null;
-        treeView.fitted = false;
-        treeView.lastSyncedAsc = "";
-        treeView.lastSyncedCls = "";
-        closeVariantPicker();
-        renderAll();
-        switchView("overview");
+        applyImportedCharacter(res);
         toast(name, "ok");
       }
       else toast(res.error, "err");
@@ -4800,15 +4471,7 @@
     $("btn-pob-import").onclick = async () => {
       const res = await api().import_pob($("pob-code").value);
       if (res.ok) {
-        state.analysis = res.analysis;
-        if (res.profiles) state.profiles = res.profiles;
-        state.treeSummary = null;
-        treeView.fitted = false;
-        treeView.lastSyncedAsc = "";
-        treeView.lastSyncedCls = "";
-        closeVariantPicker();
-        renderAll();
-        switchView("overview");
+        applyImportedCharacter(res);
         toast("PoB2 OK", "ok");
       }
       else toast(res.error, "err");

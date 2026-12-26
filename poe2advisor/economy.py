@@ -103,6 +103,15 @@ def _parse_poe_ninja_payload(data: dict, cat: str) -> tuple[dict[str, dict], flo
         if eid and ename:
             items_meta[eid] = ename
 
+    # Prices come in the "primary" currency (now divine), the app counts in exalted.
+    core = data.get("core") or {}
+    to_ex = 1.0
+    if core.get("primary") not in (None, "exalted"):
+        try:
+            to_ex = float(core["rates"]["exalted"])
+        except (KeyError, TypeError, ValueError):
+            return {}, 0.0  # unknown unit: no price is better than a wrong one
+
     index: dict[str, dict] = {}
     divine_ex = 0.0
     for line in data.get("lines") or []:
@@ -121,7 +130,7 @@ def _parse_poe_ninja_payload(data: dict, cat: str) -> tuple[dict[str, dict], flo
         if not name or val is None:
             continue
         try:
-            price = float(val)
+            price = float(val) * to_ex
         except (TypeError, ValueError):
             continue
         if price <= 0:
@@ -207,10 +216,14 @@ def is_eligible(item) -> bool:
     return False
 
 
+def _num(x: float) -> str:
+    return f"{x:.0f}" if x >= 100 else f"{x:.3g}"
+
+
 def format_price(price_ex: float, divine_ex: float = 0.0) -> str:
     if divine_ex > 0 and price_ex >= divine_ex:
-        return f"~{price_ex / divine_ex:.2g} divine ({price_ex:g} exalted)"
-    return f"~{price_ex:g} exalted"
+        return f"~{_num(price_ex / divine_ex)} divine ({_num(price_ex)} exalted)"
+    return f"~{_num(price_ex)} exalted"
 
 
 def lookup_item(item, league: str) -> dict | None:

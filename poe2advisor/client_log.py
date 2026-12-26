@@ -176,7 +176,9 @@ class ClientLogWatcher:
                         with self._path.open("rb") as f:
                             f.seek(self._offset)
                             data = f.read()
-                            self._offset = f.tell()
+                        # The game may still be writing the last line: leave it for the next pass.
+                        data = data[:data.rfind(b"\n") + 1]
+                        self._offset += len(data)
                         for line in data.decode("utf-8", errors="replace").splitlines():
                             parsed = parse_level_up_line(line)
                             if parsed:

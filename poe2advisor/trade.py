@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 import requests
 
 from . import economy
-from .config import USER_AGENT, cache_dir
+from .config import USER_AGENT, atomic_write_text, cache_dir
 
 BASE = "https://www.pathofexile.com"
 HEADERS = {"User-Agent": USER_AGENT, "Content-Type": "application/json"}
@@ -153,12 +153,15 @@ def _load_stats() -> list:
     if path.exists() and time.time() - path.stat().st_mtime < 3 * 86400:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
+            data = data if data.get("result") else None
         except Exception:
             data = None
     if data is None:
         r = requests.get(f"{BASE}/api/trade2/data/stats", headers=HEADERS, timeout=30)
         data = r.json()
-        path.write_text(json.dumps(data), encoding="utf-8")
+        if r.status_code != 200 or not data.get("result"):
+            raise RuntimeError(f"Trade stats unavailable (HTTP {r.status_code})")  # never cache an error page
+        atomic_write_text(path, json.dumps(data))
     out = []
     for grp in data.get("result", []):
         if grp.get("id") not in ("pseudo", "explicit", "implicit"):

@@ -56,7 +56,8 @@ small { font-size: 11px; line-height: 15px; }
 .window-shell { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
 
 /* Title bar */
-.titlebar { flex: none; height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 14px; background: var(--titlebar); border-bottom: 1px solid #1f1f24; user-select: none; }
+.titlebar { flex: none; height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 14px; background: var(--titlebar); border-bottom: 1px solid #1f1f24; user-select: none; app-region: drag; }
+.titlebar button { app-region: no-drag; }
 .titlebar-left { flex: 1; height: 100%; display: flex; align-items: center; gap: 10px; min-width: 0; }
 .titlebar-icon { width: 24px; height: 24px; }
 .titlebar-title { font-weight: 500; white-space: nowrap; }
@@ -502,14 +503,9 @@ button.chip:hover { border-color: var(--hover); }
 .tree-stat-list b { color: var(--text); font-weight: 500; }
 
 /* AI Passive Route Visualization */
-.ai-route-card { flex: none; padding: 12px 14px; background: var(--card); border: 1px solid rgba(52, 211, 153, 0.32); border-radius: var(--r-card); display: flex; flex-direction: column; gap: 10px; }
-.ai-route-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.ai-route-head h3 { margin: 0; font-size: 13px; line-height: 18px; color: var(--text); display: inline-flex; align-items: center; gap: 7px; }
-.ai-route-sub { margin: 2px 0 0; font-size: 11px; color: var(--text-2); }
-.ai-route-body { display: grid; grid-template-columns: minmax(240px, 1.05fr) minmax(0, 1.25fr); gap: 12px; align-items: stretch; }
-.ai-route-map-wrap { position: relative; height: 220px; min-width: 0; border: 1px solid var(--line); border-radius: var(--r-field); background: #121215; overflow: hidden; }
-#ai-route-canvas { width: 100%; height: 100%; display: block; cursor: pointer; }
-.ai-route-map-hint { position: absolute; left: 8px; right: 8px; bottom: 6px; font-size: 10px; line-height: 13px; color: var(--text-2); text-align: right; pointer-events: none; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9); }
+.ai-route-link { flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; border: 1px solid rgba(52, 211, 153, 0.32); border-radius: var(--r-field); background: var(--card); color: var(--text); font-size: 12px; line-height: 16px; }
+.ai-route-link:hover { border-color: rgba(52, 211, 153, 0.65); }
+.ai-route-link b { font-weight: 500; color: #6ee7b7; }
 .ai-route-steps { display: flex; flex-direction: column; gap: 7px; max-height: 220px; overflow-y: auto; padding-right: 2px; min-width: 0; }
 .ai-route-step { display: flex; align-items: flex-start; gap: 9px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-field); background: var(--gear); min-width: 0; }
 .ai-route-step:hover, .ai-route-step.is-focused { border-color: rgba(52, 211, 153, 0.65); background: rgba(52, 211, 153, 0.08); }
@@ -532,8 +528,6 @@ button.chip:hover { border-color: var(--hover); }
   :root { --pad: 16px; --gap: 12px; }
   .dashboard { grid-template-columns: minmax(0, 1.25fr) minmax(260px, 1fr); }
   .tree-layout { grid-template-columns: minmax(0, 1.25fr) minmax(240px, 1fr); }
-  .ai-route-body { grid-template-columns: 1fr; }
-  .ai-route-map-wrap { height: 185px; }
   .tree-canvas-card, .tree-side { height: clamp(360px, calc(100vh - 290px), 540px); max-height: clamp(360px, calc(100vh - 290px), 540px); }
   .card { padding: 14px; }
   .headline { font-size: 17px; line-height: 23px; }

@@ -244,6 +244,16 @@ def update_profile_meta(
     return idx
 
 
+def _trim_chat(history: list) -> list:
+    """Keep the first message (the character context) and the latest turns, starting with a question."""
+    if len(history) <= MAX_CHAT_MESSAGES:
+        return list(history)
+    tail = history[-(MAX_CHAT_MESSAGES - 1):]
+    while tail and tail[0].get("role") != "user":
+        tail = tail[1:]
+    return history[:1] + tail
+
+
 def load_chat(path: Path) -> dict:
     if not path.exists():
         return {"history": [], "started_direct": False, "first_direct_q": "", "char_snap": None, "ai_passives": []}
@@ -263,7 +273,7 @@ def load_chat(path: Path) -> dict:
         raw_passives = data.get("ai_passives")
         clean_passives = [dict(x) for x in raw_passives if isinstance(x, dict)] if isinstance(raw_passives, list) else []
         return {
-            "history": clean_hist[-MAX_CHAT_MESSAGES:],
+            "history": _trim_chat(clean_hist),
             "started_direct": bool(data.get("started_direct")),
             "first_direct_q": str(data.get("first_direct_q") or ""),
             "char_snap": char_snap,
@@ -283,7 +293,7 @@ def save_chat(
 ) -> None:
     try:
         clean_hist = []
-        for m in (history or [])[-MAX_CHAT_MESSAGES:]:
+        for m in _trim_chat(history or []):
             entry = {"role": m.get("role", "user"), "content": str(m.get("content", ""))}
             if isinstance(m.get("display"), str):
                 entry["display"] = m["display"]

@@ -3936,6 +3936,7 @@ class TestV073CompanionUX(unittest.TestCase):
                 events = []
                 br._emit = lambda kind, data=None: events.append((kind, data))
                 fake_win = mock.MagicMock()
+                fake_win.native = None
                 fake_tray = mock.MagicMock(is_running=True)
                 fake_toast = mock.MagicMock()
                 br._win = fake_win

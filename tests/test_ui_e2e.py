@@ -128,12 +128,12 @@ class TestWebUIE2E(unittest.TestCase):
                             page.evaluate(f"window.onAppEvent && window.onAppEvent({payload});")
 
                         # 1. Version badge + update pill opens Settings update box + check/progress UI
-                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.7.2")
+                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.7.3")
                         self.assertTrue(page.locator("#btn-update-pill").is_hidden())
                         emit("update_available", {
                             "available": True,
                             "latest": "v9.9.9",
-                            "current": "0.7.2",
+                            "current": "0.7.3",
                             "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v9.9.9",
                             "notes": "Updater release notes",
                             "is_installer": True,
@@ -150,7 +150,7 @@ class TestWebUIE2E(unittest.TestCase):
                             "update_info": {
                                 "available": True,
                                 "latest": "v9.9.9",
-                                "current": "0.7.2",
+                                "current": "0.7.3",
                                 "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v9.9.9",
                                 "is_installer": True,
                             },
@@ -197,6 +197,72 @@ class TestWebUIE2E(unittest.TestCase):
                         page.wait_for_selector("#settings-modal", state="hidden")
                         self.assertNotIn("gemini", br._s.api_keys)
                         self.assertEqual(br._s.language, "uk")
+
+                        # 2b. v0.7.3 System Tray, Global Hotkeys & Overlay Customization
+                        page.click("#btn-open-settings")
+                        page.wait_for_selector("#settings-modal:not([hidden])")
+                        for sel in (
+                            "#s-minimize-tray", "#s-start-windows", "#s-hk-window", "#s-hk-overlay",
+                            "#s-hk-esc", "#s-toast-placement", "#s-toast-duration", "#s-toast-scale",
+                            "#s-toast-opacity", "#btn-preview-overlay",
+                        ):
+                            self.assertEqual(page.locator(sel).count(), 1)
+                        self.assertTrue(page.locator("#s-minimize-tray").is_checked())
+                        self.assertFalse(page.locator("#s-start-windows").is_checked())
+                        self.assertEqual(page.locator("#s-hk-window").input_value(), "Alt+Shift+P")
+                        self.assertEqual(page.locator("#s-hk-overlay").input_value(), "Alt+Shift+O")
+                        self.assertTrue(page.locator("#s-hk-esc").is_checked())
+
+                        # Record hotkey via Alt+Shift+KeyK; Escape blurs recorder without closing Settings modal
+                        page.locator("#s-hk-window").focus()
+                        page.keyboard.press("Alt+Shift+KeyK")
+                        self.assertEqual(page.locator("#s-hk-window").input_value(), "Alt+Shift+K")
+                        page.keyboard.press("Escape")
+                        self.assertTrue(page.locator("#settings-modal").is_visible())
+
+                        # Clear overlay hotkey
+                        page.click("#btn-hk-overlay-clear")
+                        self.assertEqual(page.locator("#s-hk-overlay").input_value(), "")
+
+                        # Adjust overlay settings and verify Preview button passes unsaved values
+                        page.select_option("#s-toast-placement", "bottom-right")
+                        page.locator("#s-toast-duration").fill("12")
+                        page.locator("#s-toast-duration").dispatch_event("input")
+                        page.locator("#s-toast-scale").fill("120")
+                        page.locator("#s-toast-scale").dispatch_event("input")
+                        page.locator("#s-toast-opacity").fill("80")
+                        page.locator("#s-toast-opacity").dispatch_event("input")
+                        self.assertEqual(page.locator("#s-toast-duration-val").inner_text().strip(), "12s")
+                        self.assertEqual(page.locator("#s-toast-scale-val").inner_text().strip(), "120%")
+                        self.assertEqual(page.locator("#s-toast-opacity-val").inner_text().strip(), "80%")
+                        with mock.patch.object(br, "preview_toast", return_value={"ok": True}) as mp_prev:
+                            page.click("#btn-preview-overlay")
+                            page.wait_for_timeout(120)
+                        mp_prev.assert_called_once_with({
+                            "duration_sec": 12,
+                            "placement": "bottom-right",
+                            "font_scale": 1.2,
+                            "opacity": 0.8,
+                        })
+
+                        page.click("#btn-save-settings")
+                        page.wait_for_selector("#settings-modal", state="hidden")
+                        self.assertEqual(br._s.hotkey_toggle_window, "Alt+Shift+K")
+                        self.assertEqual(br._s.hotkey_toggle_overlay, "")
+                        self.assertEqual(br._s.toast_placement, "bottom-right")
+                        self.assertEqual(br._s.toast_duration_sec, 12.0)
+                        self.assertEqual(br._s.toast_font_scale, 1.2)
+                        self.assertEqual(br._s.toast_opacity, 0.8)
+
+                        # settings_updated event syncs checkboxes while Settings modal is open
+                        page.click("#btn-open-settings")
+                        page.wait_for_selector("#settings-modal:not([hidden])")
+                        synced = br._serialize_settings()
+                        synced["show_popup"] = False
+                        emit("settings_updated", synced)
+                        self.assertFalse(page.locator("#s-popup").is_checked())
+                        page.keyboard.press("Escape")
+                        self.assertTrue(page.locator("#settings-modal").is_hidden())
 
                         # 3. Multi-character profiles create / switch / delete
                         page.evaluate("window.prompt = () => 'AltRanger'; window.confirm = () => true;")

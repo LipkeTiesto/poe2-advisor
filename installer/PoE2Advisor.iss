@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.7.2"
+  #define AppVersion "0.7.3"
 #endif
 
 #define AppName "PoE2 Advisor"
@@ -94,5 +94,13 @@ begin
       WaitForSingleObject(Handle, 15000);
       CloseHandle(Handle);
     end;
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'PoE2Advisor');
   end;
 end;

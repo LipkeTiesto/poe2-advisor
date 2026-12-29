@@ -123,6 +123,9 @@ _RETIRED_MODEL_MIGRATIONS = {
 }
 
 
+TOAST_PLACEMENTS = ("cursor", "top-left", "top-right", "bottom-left", "bottom-right")
+
+
 @dataclass
 class Settings:
     language: str = "uk"  # "uk" | "en"
@@ -146,6 +149,15 @@ class Settings:
     oauth_token_expiry: float = 0.0
     oauth_contact_email: str = ""
     oauth_last_character: str = ""
+    minimize_to_tray: bool = True
+    start_with_windows: bool = False
+    hotkey_toggle_window: str = "Alt+Shift+P"
+    hotkey_toggle_overlay: str = "Alt+Shift+O"
+    hotkey_dismiss_esc: bool = True
+    toast_duration_sec: float = 8.0
+    toast_placement: str = "cursor"
+    toast_font_scale: float = 1.0
+    toast_opacity: float = 0.95
 
     @property
     def model(self) -> str:
@@ -154,6 +166,31 @@ class Settings:
     @property
     def api_key(self) -> str:
         return self.api_keys.get(self.provider, "")
+
+
+def clamp_overlay_settings(s: Settings) -> Settings:
+    """Clamp overlay customization values to supported safe ranges."""
+    try:
+        dur = float(s.toast_duration_sec) if not isinstance(s.toast_duration_sec, bool) else 8.0
+    except (TypeError, ValueError):
+        dur = 8.0
+    s.toast_duration_sec = round(max(2.0, min(30.0, dur)), 1)
+
+    if s.toast_placement not in TOAST_PLACEMENTS:
+        s.toast_placement = "cursor"
+
+    try:
+        scale = float(s.toast_font_scale) if not isinstance(s.toast_font_scale, bool) else 1.0
+    except (TypeError, ValueError):
+        scale = 1.0
+    s.toast_font_scale = round(max(0.8, min(1.6, scale)), 2)
+
+    try:
+        opacity = float(s.toast_opacity) if not isinstance(s.toast_opacity, bool) else 0.95
+    except (TypeError, ValueError):
+        opacity = 0.95
+    s.toast_opacity = round(max(0.4, min(1.0, opacity)), 2)
+    return s
 
 
 def _path() -> Path:
@@ -173,7 +210,7 @@ def load() -> Settings:
             return s
         for f in fields(s):
             v, default = data.get(f.name), getattr(s, f.name)
-            if isinstance(v, type(default)) or (isinstance(default, float) and isinstance(v, int)):
+            if isinstance(v, type(default)) or (isinstance(default, float) and isinstance(v, int) and not isinstance(v, bool)):
                 setattr(s, f.name, v)
         merged = dict(DEFAULT_MODELS)
         merged.update(s.models or {})
@@ -185,7 +222,7 @@ def load() -> Settings:
         s.oauth_refresh_token = unprotect_secret(str(s.oauth_refresh_token or ""))
     except Exception:
         pass
-    return s
+    return clamp_overlay_settings(s)
 
 
 def atomic_write_text(path: Path, text: str, encoding: str = "utf-8", chmod_600: bool = False) -> None:

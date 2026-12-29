@@ -239,6 +239,33 @@
       set_1: "Набір I",
       set_2: "Набір II",
       cap_dyn: "кап {cap}",
+      s_tray_title: "Системний трей і автозапуск",
+      s_minimize_tray: "Згортати в системний трей при закритті/згортанні",
+      s_start_windows: "Запускати разом із Windows (згорнутим у трей)",
+      s_hotkeys_title: "Локальні гарячі клавіші",
+      s_hotkeys_hint: "Натисни поле й комбінацію клавіш. Без макросів — лише показ/приховування вікон.",
+      s_hk_window: "Показати / сховати вікно",
+      s_hk_overlay: "Увімк. / вимк. міні-вікно",
+      s_hk_ph: "Натисни клавіші…",
+      s_hk_clear: "Скинути",
+      s_hk_esc: "Закривати активне міні-вікно клавішею Esc (не перехоплює клавішу в грі)",
+      s_hk_registered: "Активно",
+      s_hk_conflict: "Зайнято іншою програмою",
+      s_hk_disabled: "Вимкнено",
+      s_hk_unsupported: "Лише на Windows",
+      s_hk_invalid: "Некоректна комбінація",
+      s_hk_need_mod: "Додай Ctrl/Alt/Shift/Win або використай F1–F12",
+      s_overlay_title: "Вигляд міні-вікна поверх гри",
+      s_overlay_preview: "Перевірити",
+      s_toast_placement: "Розташування",
+      s_pos_cursor: "Біля курсора",
+      s_pos_tl: "Лівий верхній кут",
+      s_pos_tr: "Правий верхній кут",
+      s_pos_bl: "Лівий нижній кут",
+      s_pos_br: "Правий нижній кут",
+      s_toast_duration: "Тривалість показу",
+      s_toast_scale: "Масштаб шрифту",
+      s_toast_opacity: "Непрозорість",
     },
     en: {
       hl_weakest: "Weakest slot: {slot}",
@@ -477,6 +504,33 @@
       set_1: "Set I",
       set_2: "Set II",
       cap_dyn: "{cap} cap",
+      s_tray_title: "System tray & startup",
+      s_minimize_tray: "Minimize to system tray on close/minimize",
+      s_start_windows: "Start with Windows (minimized to tray)",
+      s_hotkeys_title: "Local global hotkeys",
+      s_hotkeys_hint: "Click a field and press a key combo. No macros — window and overlay toggles only.",
+      s_hk_window: "Show / hide main window",
+      s_hk_overlay: "Toggle overlay on / off",
+      s_hk_ph: "Press keys…",
+      s_hk_clear: "Clear",
+      s_hk_esc: "Dismiss active overlay with Esc (never swallows Esc in game)",
+      s_hk_registered: "Active",
+      s_hk_conflict: "In use by another app",
+      s_hk_disabled: "Disabled",
+      s_hk_unsupported: "Windows only",
+      s_hk_invalid: "Invalid combination",
+      s_hk_need_mod: "Add Ctrl/Alt/Shift/Win or use F1–F12",
+      s_overlay_title: "Overlay customization",
+      s_overlay_preview: "Preview",
+      s_toast_placement: "Placement",
+      s_pos_cursor: "Near cursor",
+      s_pos_tl: "Top-left corner",
+      s_pos_tr: "Top-right corner",
+      s_pos_bl: "Bottom-left corner",
+      s_pos_br: "Bottom-right corner",
+      s_toast_duration: "Duration",
+      s_toast_scale: "Font scale",
+      s_toast_opacity: "Opacity",
     }
   };
 
@@ -3909,6 +3963,17 @@
         $("oauth-status").textContent = data.error;
         toast(data.error, "err");
       }
+    } else if (type === "settings_updated" && data) {
+      state.settings = data;
+      if ($("settings-modal") && !$("settings-modal").hidden) {
+        if ($("s-watch")) $("s-watch").checked = !!data.watch_clipboard;
+        if ($("s-popup")) $("s-popup").checked = !!data.show_popup;
+        if ($("s-auto-price")) $("s-auto-price").checked = !!data.auto_price_check;
+        renderHotkeyStatus("s-hk-window-status", data.hotkey_status?.toggle_window, data.hotkey_toggle_window);
+        renderHotkeyStatus("s-hk-overlay-status", data.hotkey_status?.toggle_overlay, data.hotkey_toggle_overlay);
+      }
+    } else if (type === "tray_notice" && data?.message) {
+      toast(data.message, data.kind === "ok" ? "ok" : "");
     }
   };
 
@@ -3918,6 +3983,119 @@
     if (!chars.length) { wrap.hidden = true; return; }
     wrap.hidden = false;
     sel.innerHTML = chars.map((c) => `<option value="${esc(c.name)}">${esc(c.name)} — Lv ${c.level} ${esc(c.class)} (${esc(c.league)})</option>`).join("");
+  }
+
+  function eventToHotkey(e) {
+    const code = e.code || "";
+    const ignoreCodes = new Set(["ControlLeft", "ControlRight", "ShiftLeft", "ShiftRight", "AltLeft", "AltRight", "MetaLeft", "MetaRight"]);
+    if (ignoreCodes.has(code)) return { action: "ignore" };
+    if (code === "Escape") return { action: "blur" };
+    const hasMod = !!(e.ctrlKey || e.altKey || e.shiftKey || e.metaKey);
+    if (!hasMod && (code === "Backspace" || code === "Delete")) return { action: "clear" };
+
+    const special = {
+      Space: "Space", Tab: "Tab", Insert: "Insert", Delete: "Delete",
+      Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown",
+      ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right",
+      Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]",
+      Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/", Backslash: "\\",
+    };
+    let keyName = "";
+    if (/^Key([A-Z])$/.test(code)) {
+      keyName = code.slice(3);
+    } else if (/^Digit([0-9])$/.test(code)) {
+      keyName = code.slice(5);
+    } else if (/^Numpad([0-9])$/.test(code)) {
+      keyName = "Numpad" + code.slice(6);
+    } else if (/^F([1-9]|1[0-2])$/.test(code)) {
+      keyName = code;
+    } else if (special[code]) {
+      keyName = special[code];
+    } else {
+      return { action: "invalid" };
+    }
+
+    const isFn = /^F([1-9]|1[0-2])$/.test(keyName);
+    if (!hasMod && !isFn) return { action: "need_mod" };
+
+    const parts = [];
+    if (e.ctrlKey) parts.push("Ctrl");
+    if (e.altKey) parts.push("Alt");
+    if (e.shiftKey) parts.push("Shift");
+    if (e.metaKey) parts.push("Win");
+    parts.push(keyName);
+    return { action: "set", value: parts.join("+") };
+  }
+
+  function renderHotkeyStatus(elId, st, hkValue) {
+    const el = $(elId);
+    if (!el) return;
+    el.className = "hk-status";
+    if (!hkValue) {
+      el.textContent = tr("s_hk_disabled");
+      return;
+    }
+    if (st === "registered") {
+      el.textContent = tr("s_hk_registered");
+      el.classList.add("ok");
+    } else if (st === "conflict") {
+      el.textContent = tr("s_hk_conflict");
+      el.classList.add("warn");
+    } else if (st === "invalid") {
+      el.textContent = tr("s_hk_invalid");
+      el.classList.add("warn");
+    } else if (st === "unsupported") {
+      el.textContent = tr("s_hk_unsupported");
+    } else if (st === "disabled") {
+      el.textContent = tr("s_hk_disabled");
+    } else {
+      el.textContent = "";
+    }
+  }
+
+  function updateOverlayLabels() {
+    if ($("s-toast-duration") && $("s-toast-duration-val")) {
+      $("s-toast-duration-val").textContent = `${Number($("s-toast-duration").value || 8)}s`;
+    }
+    if ($("s-toast-scale") && $("s-toast-scale-val")) {
+      $("s-toast-scale-val").textContent = `${Number($("s-toast-scale").value || 100)}%`;
+    }
+    if ($("s-toast-opacity") && $("s-toast-opacity-val")) {
+      $("s-toast-opacity-val").textContent = `${Number($("s-toast-opacity").value || 95)}%`;
+    }
+  }
+
+  function wireHotkeyInput(inputId, clearBtnId, statusId) {
+    const inp = $(inputId);
+    if (inp) {
+      inp.addEventListener("keydown", (e) => {
+        const res = eventToHotkey(e);
+        if (res.action === "ignore") return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (res.action === "blur") {
+          inp.blur();
+        } else if (res.action === "clear") {
+          inp.value = "";
+          renderHotkeyStatus(statusId, "disabled", "");
+        } else if (res.action === "set") {
+          inp.value = res.value;
+          const stEl = $(statusId);
+          if (stEl) { stEl.className = "hk-status"; stEl.textContent = ""; }
+        } else if (res.action === "need_mod") {
+          toast(tr("s_hk_need_mod"), "err");
+        } else {
+          toast(tr("s_hk_invalid"), "err");
+        }
+      });
+    }
+    const clr = $(clearBtnId);
+    if (clr && inp) {
+      clr.onclick = () => {
+        inp.value = "";
+        renderHotkeyStatus(statusId, "disabled", "");
+      };
+    }
   }
 
   // Settings modal helpers
@@ -3938,6 +4116,18 @@
     $("s-watch-log").checked = s.watch_client_log !== false;
     $("s-log-path").value = s.client_log_path || "";
     $("s-log-path").placeholder = state.detectedClientLog || "A:\\SteamLibrary\\...\\Path of Exile 2\\logs\\Client.txt";
+    if ($("s-minimize-tray")) $("s-minimize-tray").checked = s.minimize_to_tray !== false;
+    if ($("s-start-windows")) $("s-start-windows").checked = !!s.start_with_windows;
+    if ($("s-hk-window")) $("s-hk-window").value = s.hotkey_toggle_window || "";
+    if ($("s-hk-overlay")) $("s-hk-overlay").value = s.hotkey_toggle_overlay || "";
+    if ($("s-hk-esc")) $("s-hk-esc").checked = s.hotkey_dismiss_esc !== false;
+    renderHotkeyStatus("s-hk-window-status", s.hotkey_status?.toggle_window, s.hotkey_toggle_window);
+    renderHotkeyStatus("s-hk-overlay-status", s.hotkey_status?.toggle_overlay, s.hotkey_toggle_overlay);
+    if ($("s-toast-placement")) $("s-toast-placement").value = s.toast_placement || "cursor";
+    if ($("s-toast-duration")) $("s-toast-duration").value = Math.round(Number(s.toast_duration_sec || 8));
+    if ($("s-toast-scale")) $("s-toast-scale").value = Math.round(Number(s.toast_font_scale || 1) * 100);
+    if ($("s-toast-opacity")) $("s-toast-opacity").value = Math.round(Number(s.toast_opacity || 0.95) * 100);
+    updateOverlayLabels();
     $("s-test-out").textContent = "";
     renderUpdateBox();
     $("settings-modal").hidden = false;
@@ -4177,9 +4367,27 @@
     };
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && !$("settings-modal").hidden) {
+        if (document.activeElement?.classList?.contains("hotkey-input")) return;
         $("settings-modal").hidden = true;
       }
     });
+    wireHotkeyInput("s-hk-window", "btn-hk-window-clear", "s-hk-window-status");
+    wireHotkeyInput("s-hk-overlay", "btn-hk-overlay-clear", "s-hk-overlay-status");
+    ["s-toast-duration", "s-toast-scale", "s-toast-opacity"].forEach((id) => {
+      const el = $(id);
+      if (el) el.addEventListener("input", updateOverlayLabels);
+    });
+    if ($("btn-preview-overlay")) {
+      $("btn-preview-overlay").onclick = async () => {
+        const res = await api().preview_toast({
+          duration_sec: Number($("s-toast-duration")?.value || 8),
+          placement: $("s-toast-placement")?.value || "cursor",
+          font_scale: Number($("s-toast-scale")?.value || 100) / 100,
+          opacity: Number($("s-toast-opacity")?.value || 95) / 100,
+        });
+        if (!res?.ok) toast(res?.error || "Preview failed", "err");
+      };
+    }
     $("btn-clear-key").onclick = () => {
       draftKeys[curModalProvider] = null;
       $("s-key").value = "";
@@ -4233,8 +4441,17 @@
         auto_price_check: $("s-auto-price") ? $("s-auto-price").checked : false,
         watch_client_log: $("s-watch-log").checked,
         client_log_path: $("s-log-path").value,
+        minimize_to_tray: $("s-minimize-tray") ? $("s-minimize-tray").checked : true,
+        start_with_windows: $("s-start-windows") ? $("s-start-windows").checked : false,
+        hotkey_toggle_window: $("s-hk-window") ? $("s-hk-window").value : "",
+        hotkey_toggle_overlay: $("s-hk-overlay") ? $("s-hk-overlay").value : "",
+        hotkey_dismiss_esc: $("s-hk-esc") ? $("s-hk-esc").checked : true,
+        toast_placement: $("s-toast-placement") ? $("s-toast-placement").value : "cursor",
+        toast_duration_sec: $("s-toast-duration") ? Number($("s-toast-duration").value) : 8,
+        toast_font_scale: $("s-toast-scale") ? Number($("s-toast-scale").value) / 100 : 1,
+        toast_opacity: $("s-toast-opacity") ? Number($("s-toast-opacity").value) / 100 : 0.95,
       });
-      if (res.ok) {
+      if (res?.ok) {
         state.settings = res.settings;
         state.analysis = res.analysis;
         state.detectedClientLog = res.detected_client_log || "";
@@ -4242,6 +4459,8 @@
         $("settings-modal").hidden = true;
         renderAll();
         toast(tr("saved"), "ok");
+      } else {
+        toast(res?.error || "Failed to save settings", "err");
       }
     };
 

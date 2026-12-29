@@ -1,8 +1,8 @@
 # PoE2 Advisor Roadmap
 
-**Current release:** `v0.7.2` (2026-12-27)  
+**Current release:** `v0.7.3` (2026-12-29)  
 **Platform:** Windows 10/11 desktop companion (Python 3.12 + WebView2 / `pywebview`, Inno Setup installer)  
-**CI & Tests:** 83 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
+**CI & Tests:** 88 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
 
 > **How to maintain this file**
 > - Update `ROADMAP.md` in **every** feature PR or release commit.
@@ -14,19 +14,6 @@
 
 ## Upcoming Milestones
 
-### `v0.7.x` — In-Game Companion UX
-
-Focus: smoother workflows during long play sessions (strictly GGG ToS read-only).
-
-- [ ] **Windows System Tray integration**
-  - Minimize-to-tray, optional start-with-Windows toggle, and quick tray toggles (`Watch Ctrl+C`, `Auto Price Check`, `Overlay`, `Exit`).
-- [ ] **Local global hotkeys (ToS-compliant)**
-  - Configurable local window/overlay shortcuts (no game automation or macros): toggle main window, pause/resume overlay, dismiss active toast with `Esc`.
-- [ ] **Overlay customization**
-  - Configure toast duration, placement (cursor-anchored vs fixed screen corner), font scale, and opacity.
-
----
-
 ### `v0.8.0` → `v1.0.0` — Architecture, Reliability & Distribution
 
 Focus: long-term maintainability, user diagnostics, and trusted Windows distribution.
@@ -34,10 +21,10 @@ Focus: long-term maintainability, user diagnostics, and trusted Windows distribu
 - [ ] **Structured rotating logging & diagnostics**
   - Add rotating file logging (`%APPDATA%\PoE2Advisor\logs\app.log`) replacing silent `except Exception: pass` blocks, plus an "Open logs folder" button in Settings.
 - [ ] **Codebase modularization & tooling**
-  - Split `poe2advisor/app_api.py` (~1.9k LOC) into cohesive service modules (profiles, AI/chat, trade, import, updater).
-  - Modularize `poe2advisor/web/app.js` (~2.9k LOC) into focused ES modules (`i18n`, `views/*`, `markdown`, `api`, `tree_canvas`).
+  - Split `poe2advisor/app_api.py` (~2.6k LOC) into cohesive service modules (profiles, AI/chat, trade, import, updater).
+  - Modularize `poe2advisor/web/app.js` (~4.8k LOC) into focused ES modules (`i18n`, `views/*`, `markdown`, `api`, `tree_canvas`).
   - Extract bilingual item/currency/gem databases from `poe2advisor/explain.py` (~1k LOC) into JSON data files for faster PoE2 patch updates.
-  - Split `tests/test_core.py` (~2.8k LOC) by module, add `ruff` linting to `.github/workflows/ci.yml`, and expand Playwright E2E coverage.
+  - Split `tests/test_core.py` (~3.7k LOC) by module, add `ruff` linting to `.github/workflows/ci.yml`, and expand Playwright E2E coverage.
 - [ ] **Distribution & backup**
   - Open-source code signing (e.g., SignPath Foundation) to remove Windows SmartScreen warnings.
   - Publish to `winget` (`winget install LipkeTiesto.PoE2Advisor`).
@@ -55,6 +42,14 @@ Focus: long-term maintainability, user diagnostics, and trusted Windows distribu
 ---
 
 ## Completed Milestones
+
+### `v0.7.3` (2026-12-29)
+
+In-Game Companion UX: system tray, local global hotkeys, and overlay customization (zero new dependencies, strictly GGG ToS read-only).
+
+- [x] **Windows System Tray integration** (`poe2advisor/tray.py`) — WinForms `NotifyIcon` minimize-to-tray on close/minimize, optional **Start with Windows** (`HKCU\...\Run` with `--minimized` and uninstall cleanup in `installer/PoE2Advisor.iss`), and quick tray toggles (`Show/Hide Window`, `Watch Ctrl+C`, `Overlay`, `Auto Price Check`, `Exit`). Updates and Windows shutdown (`WM_QUERYENDSESSION`/`WM_ENDSESSION`) bypass minimize-to-tray cleanly.
+- [x] **Local global hotkeys (ToS-compliant)** (`poe2advisor/hotkeys.py`) — Win32 `RegisterHotKey` on a dedicated thread with zero hooks or macros: customizable window toggle (`Alt+Shift+P`) and overlay toggle (`Alt+Shift+O`) with conflict status indicators and layout-independent Settings recorder, plus passive non-swallowing `Esc` dismiss for active toasts via `GetAsyncKeyState`.
+- [x] **Overlay customization** (`poe2advisor/popup.py`) — Configurable toast duration (`2–30s`), placement (`cursor`, `top-left`, `top-right`, `bottom-left`, `bottom-right`, negative multi-monitor safe), font scale (`80–160%`), opacity (`40–100%`), and a live **Preview** button in Settings.
 
 ### `v0.7.2` (2026-12-27)
 

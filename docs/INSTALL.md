@@ -50,6 +50,7 @@ No Python, no manual folders, and no administrator prompt required.
    - **Show mini toast over the game (no focus steal)** — displays a dark comparison popup over PoE2.
    - **Auto price-check on Ctrl+C (PoE2 Trade)** — automatically queries PoE2 Trade market estimates whenever you press `Ctrl+C` on an item.
    - **Auto-update character level from Client.txt** — tracks your saved characters' level-ups automatically while ignoring unknown party members.
+   - **System tray, global hotkeys & overlay customization** — choose minimize-to-tray and optional **Start with Windows**, rebind the window (`Alt+Shift+P`) and overlay (`Alt+Shift+O`) toggle hotkeys plus passive `Esc` dismiss, and adjust overlay placement (cursor or screen corner), duration, font scale, and opacity with a live **Preview** button.
 
 > **Security note:** API keys and OAuth tokens are encrypted locally with Windows DPAPI inside `%APPDATA%\PoE2Advisor\config.json`. Keys are never embedded in the app or sent anywhere except your selected AI provider endpoint.
 

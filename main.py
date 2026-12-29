@@ -63,7 +63,7 @@ def _apply_win32_chrome(title: str, icon_path: Path) -> None:
 _WNDPROC_REF = None  # keeps the ctypes callback alive as long as the window
 
 
-def _enable_native_frame(win) -> None:
+def _enable_native_frame(win, on_session_end=None) -> None:
     """Give the frameless window native drag, edge resize, Snap and double-click maximize.
 
     Must run on the GUI thread before the page loads (pywebview's ``before_show``).
@@ -99,6 +99,7 @@ def _enable_native_frame(win) -> None:
     user32.GetDpiForWindow.argtypes = [wintypes.HWND]
 
     GWL_STYLE, GWLP_WNDPROC = -16, -4
+    WM_QUERYENDSESSION, WM_ENDSESSION = 0x0011, 0x0016
     WM_WINDOWPOSCHANGING, WM_WINDOWPOSCHANGED = 0x0046, 0x0047
     WM_NCDESTROY, WM_NCCALCSIZE, WM_NCHITTEST = 0x0082, 0x0083, 0x0084
     HTCLIENT, HTCAPTION, HTTOP = 1, 2, 12
@@ -114,6 +115,11 @@ def _enable_native_frame(win) -> None:
 
     def wnd_proc(h, msg, wparam, lparam):
         nonlocal was_normal, restoring
+        if msg in (WM_QUERYENDSESSION, WM_ENDSESSION) and on_session_end is not None:
+            try:
+                on_session_end()
+            except Exception:
+                pass
         if msg == WM_WINDOWPOSCHANGED:
             # Windows has already restored the right size. WinForms then sets its own, computed
             # without a frame, and the window would shrink on every restore: ignore that one.
@@ -253,7 +259,9 @@ def main() -> None:
         pass
 
     import webview
+    from poe2advisor.tray import SystemTray
 
+    start_minimized = "--minimized" in sys.argv and sys.platform == "win32"
     title = "PoE2 Порадник" if settings.language == "uk" else "PoE2 Advisor"
     win = webview.create_window(
         title,
@@ -265,8 +273,10 @@ def main() -> None:
         frameless=True,
         easy_drag=False,
         resizable=True,
+        hidden=start_minimized,
         background_color="#141416",
     )
+    bridge._window_hidden = start_minimized
     bridge._attach_window(win)
     bridge._on_exit_hook = _release_single_instance
 
@@ -279,15 +289,41 @@ def main() -> None:
 
     def on_before_show():
         if sys.platform == "win32":
-            _enable_native_frame(win)
+            _enable_native_frame(win, on_session_end=lambda: setattr(bridge, "_allow_close", True))
+            tray = SystemTray(
+                win.native,
+                ico_path,
+                callbacks={
+                    "toggle_window": bridge._toggle_window,
+                    "toggle_watch": lambda: bridge._toggle_setting_from_tray("watch_clipboard"),
+                    "toggle_overlay": lambda: bridge._toggle_setting_from_tray("show_popup"),
+                    "toggle_auto_price": lambda: bridge._toggle_setting_from_tray("auto_price_check"),
+                    "exit": bridge._quit_app,
+                },
+            )
+            if tray.start(bridge._tray_state()):
+                bridge._attach_tray(tray)
+            elif start_minimized:
+                bridge._window_hidden = False
+                threading.Timer(0.25, bridge._show_window).start()
+
+    def on_closing():
+        return bridge._handle_window_closing()
+
+    def on_minimized():
+        if bridge._can_minimize_to_tray():
+            bridge._hide_window()
 
     win.events.before_show += on_before_show
     win.events.shown += on_shown
+    win.events.closing += on_closing
+    win.events.minimized += on_minimized
     win.events.closed += on_closed
     bridge._start_background()
     try:
         webview.start(gui="edgechromium")
     finally:
+        bridge._stop_background()
         _release_single_instance()
 
 

@@ -882,7 +882,7 @@ Implicits: 0
                 self.assertNotIn("api_keys", ser)
                 self.assertTrue(ser["api_keys_configured"]["gemini"])
                 self.assertNotIn("AIzaSecret123456", ser["api_keys_masked"]["gemini"])
-                self.assertEqual(ser["version"], "0.7.2")
+                self.assertEqual(ser["version"], "0.7.3")
 
                 # Blank string preserves existing key
                 br.save_settings({"api_keys": {"gemini": ""}})
@@ -3676,6 +3676,329 @@ class TestCoreReliability(unittest.TestCase):
         self.assertTrue(toast._q.empty())
         toast.stop()
         self.assertFalse(toast._thread.is_alive())
+
+
+class TestV073CompanionUX(unittest.TestCase):
+    def test_settings_v073_roundtrip_and_overlay_clamping(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg_p = Path(td) / "config.json"
+            with mock.patch.object(config, "_path", return_value=cfg_p):
+                s = config.Settings(
+                    minimize_to_tray=False,
+                    start_with_windows=True,
+                    hotkey_toggle_window="Ctrl+Alt+W",
+                    hotkey_toggle_overlay="F9",
+                    hotkey_dismiss_esc=False,
+                    toast_duration_sec=15.5,
+                    toast_placement="top-right",
+                    toast_font_scale=1.25,
+                    toast_opacity=0.8,
+                )
+                config.save(s)
+                loaded = config.load()
+                self.assertFalse(loaded.minimize_to_tray)
+                self.assertTrue(loaded.start_with_windows)
+                self.assertEqual(loaded.hotkey_toggle_window, "Ctrl+Alt+W")
+                self.assertEqual(loaded.hotkey_toggle_overlay, "F9")
+                self.assertFalse(loaded.hotkey_dismiss_esc)
+                self.assertEqual(loaded.toast_duration_sec, 15.5)
+                self.assertEqual(loaded.toast_placement, "top-right")
+                self.assertEqual(loaded.toast_font_scale, 1.25)
+                self.assertEqual(loaded.toast_opacity, 0.8)
+
+                # Out-of-range values and bool-as-float must be clamped/rejected safely
+                cfg_p.write_text(
+                    json.dumps({
+                        "toast_duration_sec": 999,
+                        "toast_placement": "middle-nowhere",
+                        "toast_font_scale": 0.1,
+                        "toast_opacity": True,
+                    }),
+                    encoding="utf-8",
+                )
+                clamped = config.load()
+                self.assertEqual(clamped.toast_duration_sec, 30.0)
+                self.assertEqual(clamped.toast_placement, "cursor")
+                self.assertEqual(clamped.toast_font_scale, 0.8)
+                self.assertEqual(clamped.toast_opacity, 0.95)
+
+    def test_hotkeys_parse_normalize_validation_and_manager(self):
+        import queue
+        import threading
+        from poe2advisor import hotkeys
+
+        self.assertIsNone(hotkeys.parse_hotkey(""))
+        self.assertIsNone(hotkeys.parse_hotkey("   "))
+        self.assertEqual(hotkeys.normalize_hotkey("shift+alt+p"), "Alt+Shift+P")
+        self.assertEqual(hotkeys.normalize_hotkey("control+win+space"), "Ctrl+Win+Space")
+        self.assertEqual(hotkeys.normalize_hotkey("f8"), "F8")
+        mods, vk, canon = hotkeys.parse_hotkey("Alt+Shift+P")
+        self.assertEqual(canon, "Alt+Shift+P")
+        self.assertEqual(mods, hotkeys.MOD_ALT | hotkeys.MOD_SHIFT | hotkeys.MOD_NOREPEAT)
+        self.assertEqual(vk, ord("P"))
+
+        with self.assertRaises(ValueError) as ctx_mod:
+            hotkeys.parse_hotkey("P")
+        self.assertEqual(str(ctx_mod.exception), "modifier_required")
+        for bad_esc in ("Esc", "Escape", "Ctrl+Esc"):
+            with self.assertRaises(ValueError) as ctx_esc:
+                hotkeys.parse_hotkey(bad_esc)
+            self.assertEqual(str(ctx_esc.exception), "esc_reserved")
+        with self.assertRaises(ValueError):
+            hotkeys.parse_hotkey("Alt+NoSuchKey")
+
+        # Fake Win32 message queue to exercise HotkeyManager registration, conflict, dispatch, and stop
+        msg_q: queue.Queue = queue.Queue()
+        fired = threading.Event()
+        registered: list[tuple[int, int, int]] = []
+        unregistered: list[int] = []
+
+        class _FakeUser32:
+            def PeekMessageW(self, *_args):
+                return 0
+
+            def PostThreadMessageW(self, _tid, msg, wparam=0, lparam=0):
+                msg_q.put((msg, wparam, lparam))
+                return 1
+
+            def GetMessageW(self, msg_ptr, *_args):
+                msg_id, wp, lp = msg_q.get(timeout=3.0)
+                if msg_id == hotkeys.WM_QUIT:
+                    return 0
+                m = ctypes.cast(msg_ptr, ctypes.POINTER(hotkeys._MSG)).contents
+                m.message = msg_id
+                m.wParam = wp
+                m.lParam = lp
+                return 1
+
+            def RegisterHotKey(self, _hwnd, hk_id, mods_val, vk_val):
+                # Force conflict on Alt+Shift+O
+                if vk_val == ord("O"):
+                    return 0
+                registered.append((hk_id, mods_val, vk_val))
+                return 1
+
+            def UnregisterHotKey(self, _hwnd, hk_id):
+                unregistered.append(hk_id)
+                return 1
+
+        class _FakeKernel32:
+            def GetCurrentThreadId(self):
+                return 42
+
+        import ctypes
+
+        mgr = hotkeys.HotkeyManager(user32=_FakeUser32(), kernel32=_FakeKernel32())
+        mgr.start()
+        try:
+            st = mgr.update({
+                "toggle_window": ("Alt+Shift+P", fired.set),
+                "toggle_overlay": ("Alt+Shift+O", lambda: None),
+                "unused": ("", lambda: None),
+            })
+            self.assertEqual(st, {
+                "toggle_window": "registered",
+                "toggle_overlay": "conflict",
+                "unused": "disabled",
+            })
+            self.assertEqual(len(registered), 1)
+            msg_q.put((hotkeys.WM_HOTKEY, registered[0][0], 0))
+            self.assertTrue(fired.wait(timeout=2.0))
+        finally:
+            mgr.stop()
+        self.assertIn(registered[0][0], unregistered)
+
+    def test_tray_startup_registry_and_labels(self):
+        from poe2advisor import tray
+
+        frozen_cmd = tray.startup_command(executable="/opt/PoE2Advisor.exe", frozen=True)
+        self.assertTrue(frozen_cmd.endswith(' --minimized'))
+        self.assertIn("PoE2Advisor.exe", frozen_cmd)
+
+        src_cmd = tray.startup_command(executable="/usr/bin/python3", frozen=False, main_script=Path("main.py"))
+        self.assertTrue(src_cmd.endswith(' --minimized'))
+        self.assertIn("main.py", src_cmd)
+
+        store: dict[str, str] = {}
+
+        class _FakeKey:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_a):
+                return False
+
+        class _FakeWinReg:
+            HKEY_CURRENT_USER = 1
+            KEY_READ = 2
+            KEY_SET_VALUE = 4
+            REG_SZ = 1
+
+            def OpenKey(self, _hive, _path, _res, _access):
+                return _FakeKey()
+
+            def CreateKey(self, _hive, _path):
+                return _FakeKey()
+
+            def QueryValueEx(self, _key, name):
+                if name not in store:
+                    raise FileNotFoundError(name)
+                return store[name], self.REG_SZ
+
+            def SetValueEx(self, _key, name, _res, _typ, val):
+                store[name] = val
+
+            def DeleteValue(self, _key, name):
+                if name not in store:
+                    raise FileNotFoundError(name)
+                del store[name]
+
+        reg = _FakeWinReg()
+        self.assertFalse(tray.get_start_with_windows(winreg_mod=reg))
+        self.assertTrue(tray.set_start_with_windows(True, command='"C:\\App.exe" --minimized', winreg_mod=reg))
+        self.assertTrue(tray.get_start_with_windows(winreg_mod=reg))
+        self.assertEqual(store[tray.RUN_VALUE_NAME], '"C:\\App.exe" --minimized')
+        self.assertTrue(tray.set_start_with_windows(False, winreg_mod=reg))
+        self.assertFalse(tray.get_start_with_windows(winreg_mod=reg))
+        # Deleting an already-missing value must succeed cleanly
+        self.assertTrue(tray.set_start_with_windows(False, winreg_mod=reg))
+
+        uk_vis = tray.tray_labels("uk", window_visible=True)
+        uk_hid = tray.tray_labels("uk", window_visible=False)
+        en_vis = tray.tray_labels("en", window_visible=True)
+        en_hid = tray.tray_labels("en", window_visible=False)
+        self.assertNotEqual(uk_vis["toggle_window"], uk_hid["toggle_window"])
+        self.assertNotEqual(en_vis["toggle_window"], en_hid["toggle_window"])
+        self.assertEqual(en_vis["exit"], "Exit")
+        self.assertEqual(uk_vis["exit"], "Вихід")
+
+    def test_popup_corners_scale_opacity_config_hide_and_esc(self):
+        from poe2advisor import popup
+
+        primary = (0, 0, 1920, 1040)
+        left_mon = (-1920, 0, 0, 1040)
+        self.assertEqual(popup.compute_toast_pos(500, 500, 300, 200, primary, placement="top-left"), (16, 16))
+        self.assertEqual(popup.compute_toast_pos(500, 500, 300, 200, primary, placement="top-right"), (1604, 16))
+        self.assertEqual(popup.compute_toast_pos(500, 500, 300, 200, primary, placement="bottom-left"), (16, 824))
+        self.assertEqual(popup.compute_toast_pos(500, 500, 300, 200, primary, placement="bottom-right"), (1604, 824))
+        self.assertEqual(popup.compute_toast_pos(-500, 500, 300, 200, left_mon, placement="top-left"), (-1904, 16))
+        self.assertEqual(popup.compute_toast_pos(-500, 500, 300, 200, left_mon, placement="bottom-right"), (-316, 824))
+
+        self.assertEqual(popup.scaled_font_size(10, 0.5), 8)
+        self.assertEqual(popup.scaled_font_size(10, 1.0), 10)
+        self.assertEqual(popup.scaled_font_size(10, 2.0), 16)
+
+        toast = popup.CompareToast()
+        toast._started = True
+        toast.configure(duration_sec=12.0, placement="top-right", font_scale=1.3, opacity=0.75, dismiss_esc=False)
+        kind, cfg = toast._q.get_nowait()
+        self.assertEqual(kind, "config")
+        self.assertEqual(cfg["duration_ms"], 12000)
+        self.assertEqual(cfg["placement"], "top-right")
+        self.assertEqual(cfg["font_scale"], 1.3)
+        self.assertEqual(cfg["opacity"], 0.75)
+        self.assertFalse(cfg["dismiss_esc"])
+
+        toast.show_comparison(
+            "Helm", "Helmet", "Upgrade", "#5b9a62", [],
+            style_override={"placement": "bottom-left", "font_scale": 1.1, "opacity": 0.6},
+        )
+        kind, payload = toast._q.get_nowait()
+        self.assertEqual(kind, "toast")
+        self.assertEqual(payload["duration_ms"], 12000)
+        self.assertEqual(payload["style_override"]["placement"], "bottom-left")
+
+        toast.hide()
+        self.assertEqual(toast._q.get_nowait()[0], "hide")
+
+        # Edge-triggered Escape polling ignores keys already held when toast opens
+        seq = iter([0x8000, 0x8000, 0x0000, 0x8001, 0x8000])
+        fake_u32 = mock.MagicMock()
+        fake_u32.GetAsyncKeyState.side_effect = lambda _vk: next(seq)
+        st = {"esc_down": False}
+        popup._prime_escape_state(st, user32_mod=fake_u32)
+        self.assertFalse(popup._poll_escape_pressed(st, user32_mod=fake_u32))  # still held
+        self.assertFalse(popup._poll_escape_pressed(st, user32_mod=fake_u32))  # released
+        self.assertTrue(popup._poll_escape_pressed(st, user32_mod=fake_u32))   # fresh press
+        self.assertFalse(popup._poll_escape_pressed(st, user32_mod=fake_u32))  # held again
+
+    def test_bridge_tray_minimize_hotkeys_and_preview_toast(self):
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            with mock.patch.object(config, "_path", return_value=tdp / "c.json"), \
+                 mock.patch.object(config, "manual_profile_path", return_value=tdp / "m.json"), \
+                 mock.patch.object(config, "goals_path", return_value=tdp / "g.json"), \
+                 mock.patch.object(config, "chat_path", return_value=tdp / "ch.json"), \
+                 mock.patch.object(app_api.tray_mod, "set_start_with_windows", return_value=True) as mp_reg:
+                br = app_api.Bridge(config.Settings(language="en", minimize_to_tray=True, show_popup=True))
+                events = []
+                br._emit = lambda kind, data=None: events.append((kind, data))
+                fake_win = mock.MagicMock()
+                fake_tray = mock.MagicMock(is_running=True)
+                fake_toast = mock.MagicMock()
+                br._win = fake_win
+                br._toast = fake_toast
+                br._attach_tray(fake_tray)
+
+                # With active tray + minimize_to_tray=True, close/minimize hide to tray
+                self.assertFalse(br._handle_window_closing())
+                fake_win.hide.assert_called_once()
+                self.assertTrue(br.win_close()["minimized_to_tray"])
+                self.assertTrue(br.win_minimize()["minimized_to_tray"])
+                fake_tray.notify_minimized.assert_called_once()
+                fake_win.destroy.assert_not_called()
+
+                # Toggle overlay hotkey disables overlay, hides toast, syncs tray, emits events
+                br._toggle_overlay_shortcut()
+                self.assertFalse(br._s.show_popup)
+                fake_toast.hide.assert_called_once()
+                self.assertTrue(any(k == "settings_updated" and d["show_popup"] is False for k, d in events))
+                self.assertTrue(any(k == "tray_notice" for k, _ in events))
+
+                # Invalid or duplicate hotkeys rejected without mutating saved state
+                bad_res = br.save_settings({"hotkey_toggle_window": "P"})
+                self.assertFalse(bad_res["ok"])
+                self.assertEqual(br._s.hotkey_toggle_window, "Alt+Shift+P")
+                dup_res = br.save_settings({"hotkey_toggle_window": "Alt+Shift+O"})
+                self.assertFalse(dup_res["ok"])
+                self.assertEqual(br._s.hotkey_toggle_window, "Alt+Shift+P")
+
+                # Valid save updates startup registry and configures toast
+                ok_res = br.save_settings({
+                    "start_with_windows": True,
+                    "hotkey_toggle_window": "shift+ctrl+k",
+                    "toast_placement": "bottom-left",
+                    "toast_duration_sec": 14,
+                    "toast_font_scale": 1.25,
+                    "toast_opacity": 0.85,
+                })
+                self.assertTrue(ok_res["ok"])
+                self.assertEqual(br._s.hotkey_toggle_window, "Ctrl+Shift+K")
+                mp_reg.assert_called_once_with(True)
+                fake_toast.configure.assert_called()
+
+                # preview_toast sends style_override without mutating saved config
+                prev = br.preview_toast({"placement": "top-left", "duration_sec": 5, "font_scale": 1.4, "opacity": 0.7})
+                self.assertTrue(prev["ok"])
+                self.assertEqual(br._s.toast_placement, "bottom-left")
+                ov = fake_toast.show_comparison.call_args.kwargs["style_override"]
+                self.assertEqual(ov["placement"], "top-left")
+                self.assertEqual(ov["font_scale"], 1.4)
+                self.assertEqual(ov["opacity"], 0.7)
+
+                # _exit_for_update and _quit_app always bypass minimize-to-tray
+                br._exit_for_update()
+                self.assertTrue(br._allow_close)
+                fake_win.destroy.assert_called_once()
+
+                fake_win.destroy.reset_mock()
+                br._allow_close = False
+                br._s.minimize_to_tray = False
+                self.assertTrue(br._handle_window_closing())
+                self.assertFalse(br.win_close()["minimized_to_tray"])
+                fake_win.destroy.assert_called_once()
 
 
 if __name__ == "__main__":

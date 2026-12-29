@@ -13,7 +13,7 @@
       <div class="titlebar-left pywebview-drag-region">
         <img src="icon.png" class="titlebar-icon" alt="" />
         <span class="titlebar-title" data-i18n="app_title">PoE2 Порадник</span>
-        <span class="titlebar-ver" id="app-ver">v0.7.2</span>
+        <span class="titlebar-ver" id="app-ver">v0.7.3</span>
         <button class="update-pill" id="btn-update-pill" hidden></button>
         <span id="status-text" class="status-chip"></span>
       </div>
@@ -459,10 +459,79 @@
           </label>
         </div>
         <div id="s-test-out" class="muted small" style="margin-top:8px"></div>
+        <div class="settings-section" id="s-tray-section">
+          <h3 data-i18n="s_tray_title">Системний трей і автозапуск</h3>
+          <div class="form-grid">
+            <label class="check-row span-2">
+              <input type="checkbox" id="s-minimize-tray" />
+              <span data-i18n="s_minimize_tray">Згортати в системний трей при закритті/згортанні</span>
+            </label>
+            <label class="check-row span-2">
+              <input type="checkbox" id="s-start-windows" />
+              <span data-i18n="s_start_windows">Запускати разом із Windows (згорнутим у трей)</span>
+            </label>
+          </div>
+        </div>
+        <div class="settings-section" id="s-hotkeys-section">
+          <h3 data-i18n="s_hotkeys_title">Локальні гарячі клавіші</h3>
+          <p class="muted small" data-i18n="s_hotkeys_hint" style="margin-bottom:10px">Натисни поле й комбінацію клавіш. Без макросів — лише показ/приховування вікон.</p>
+          <div class="form-grid">
+            <label>
+              <span data-i18n="s_hk_window">Показати / сховати вікно</span>
+              <div class="inline-row">
+                <input id="s-hk-window" class="hotkey-input" type="text" readonly data-i18n-ph="s_hk_ph" placeholder="Натисни клавіші…" />
+                <button type="button" class="btn-ghost small" id="btn-hk-window-clear" data-i18n="s_hk_clear">Скинути</button>
+              </div>
+              <small id="s-hk-window-status" class="hk-status"></small>
+            </label>
+            <label>
+              <span data-i18n="s_hk_overlay">Увімк. / вимк. міні-вікно</span>
+              <div class="inline-row">
+                <input id="s-hk-overlay" class="hotkey-input" type="text" readonly data-i18n-ph="s_hk_ph" placeholder="Натисни клавіші…" />
+                <button type="button" class="btn-ghost small" id="btn-hk-overlay-clear" data-i18n="s_hk_clear">Скинути</button>
+              </div>
+              <small id="s-hk-overlay-status" class="hk-status"></small>
+            </label>
+            <label class="check-row span-2">
+              <input type="checkbox" id="s-hk-esc" />
+              <span data-i18n="s_hk_esc">Закривати активне міні-вікно клавішею Esc (не перехоплює клавішу в грі)</span>
+            </label>
+          </div>
+        </div>
+        <div class="settings-section" id="s-overlay-section">
+          <div class="settings-section-head">
+            <h3 data-i18n="s_overlay_title">Вигляд міні-вікна поверх гри</h3>
+            <button type="button" class="btn-secondary small" id="btn-preview-overlay" data-i18n="s_overlay_preview">Перевірити</button>
+          </div>
+          <div class="form-grid">
+            <label class="span-2">
+              <span data-i18n="s_toast_placement">Розташування</span>
+              <select id="s-toast-placement">
+                <option value="cursor" data-i18n="s_pos_cursor">Біля курсора</option>
+                <option value="top-left" data-i18n="s_pos_tl">Лівий верхній кут</option>
+                <option value="top-right" data-i18n="s_pos_tr">Правий верхній кут</option>
+                <option value="bottom-left" data-i18n="s_pos_bl">Лівий нижній кут</option>
+                <option value="bottom-right" data-i18n="s_pos_br">Правий нижній кут</option>
+              </select>
+            </label>
+            <label class="range-field span-2">
+              <span class="range-head"><span data-i18n="s_toast_duration">Тривалість показу</span><b id="s-toast-duration-val">8s</b></span>
+              <input id="s-toast-duration" type="range" min="2" max="30" step="1" value="8" />
+            </label>
+            <label class="range-field">
+              <span class="range-head"><span data-i18n="s_toast_scale">Масштаб шрифту</span><b id="s-toast-scale-val">100%</b></span>
+              <input id="s-toast-scale" type="range" min="80" max="160" step="5" value="100" />
+            </label>
+            <label class="range-field">
+              <span class="range-head"><span data-i18n="s_toast_opacity">Непрозорість</span><b id="s-toast-opacity-val">95%</b></span>
+              <input id="s-toast-opacity" type="range" min="40" max="100" step="5" value="95" />
+            </label>
+          </div>
+        </div>
         <div class="update-box" id="update-box">
           <div class="update-head">
             <h3 data-i18n="s_updates">Оновлення</h3>
-            <span class="titlebar-ver" id="s-cur-ver">v0.7.2</span>
+            <span class="titlebar-ver" id="s-cur-ver">v0.7.3</span>
           </div>
           <div id="s-update-status" class="muted small"></div>
           <div id="s-update-notes" class="update-notes md" hidden></div>

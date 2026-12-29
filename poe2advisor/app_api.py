@@ -5,6 +5,7 @@ import base64
 import io
 import json
 import os
+import sys
 import threading
 import time
 import webbrowser
@@ -15,7 +16,24 @@ from pathlib import Path
 
 from . import __version__
 from . import analysis as analysis_mod
-from . import client_log, clipboard, config, goals as goals_mod, i18n, llm, manual, oauth, pob, profiles as profiles_mod, prompts, trade, tree as tree_mod, updater
+from . import (
+    client_log,
+    clipboard,
+    config,
+    goals as goals_mod,
+    hotkeys as hotkeys_mod,
+    i18n,
+    llm,
+    manual,
+    oauth,
+    pob,
+    profiles as profiles_mod,
+    prompts,
+    trade,
+    tray as tray_mod,
+    tree as tree_mod,
+    updater,
+)
 from .compare import Comparison, compare, res_after
 from .items import GEAR_SLOTS, STAT_LABELS, empty_sockets, extract_stats, parse_game_item
 
@@ -70,6 +88,12 @@ class Bridge:
         self._tree_payload_cache: dict[str, dict] = {}
         self._win = None
         self._toast = None
+        self._tray = None
+        self._hotkeys: hotkeys_mod.HotkeyManager | None = None
+        self._hotkey_status: dict[str, str] = {}
+        self._allow_close: bool = False
+        self._window_hidden: bool = False
+        self._tray_notified: bool = False
         self._watcher: clipboard.ClipboardWatcher | None = None
         self._log_watcher: client_log.ClientLogWatcher | None = None
         self._on_exit_hook = None
@@ -339,17 +363,225 @@ class Bridge:
             self._update_info = info
             self._emit("update_available", info)
 
+    def _tray_active(self) -> bool:
+        return bool(self._tray is not None and getattr(self._tray, "is_running", False))
+
+    def _can_minimize_to_tray(self) -> bool:
+        return bool(self._s.minimize_to_tray and self._tray_active())
+
+    def _tray_state(self) -> dict:
+        return {
+            "language": self._s.language,
+            "window_visible": not self._window_hidden,
+            "watch_clipboard": self._s.watch_clipboard,
+            "show_popup": self._s.show_popup,
+            "auto_price_check": self._s.auto_price_check,
+        }
+
+    def _attach_tray(self, tray_obj) -> None:
+        self._tray = tray_obj
+        self._sync_tray()
+
+    def _sync_tray(self) -> None:
+        if self._tray_active():
+            try:
+                self._tray.refresh(self._tray_state())
+            except Exception:
+                pass
+
+    def _sync_toast_config(self) -> None:
+        if self._toast is not None:
+            try:
+                self._toast.configure(
+                    duration_sec=self._s.toast_duration_sec,
+                    placement=self._s.toast_placement,
+                    font_scale=self._s.toast_font_scale,
+                    opacity=self._s.toast_opacity,
+                    dismiss_esc=self._s.hotkey_dismiss_esc,
+                )
+            except Exception:
+                pass
+
+    def _sync_hotkeys(self) -> None:
+        if self._hotkeys is None:
+            return
+        self._hotkey_status = self._hotkeys.update({
+            "toggle_window": (self._s.hotkey_toggle_window, self._toggle_window),
+            "toggle_overlay": (self._s.hotkey_toggle_overlay, self._toggle_overlay_shortcut),
+        })
+
+    def _show_window(self) -> None:
+        self._window_hidden = False
+        win = self._win
+        if win is not None:
+            native = getattr(win, "native", None)
+            if native is not None and sys.platform == "win32":
+                try:
+                    import ctypes
+                    from System import Func, Type
+
+                    def _do_show():
+                        native.Show()
+                        if str(native.WindowState) == "Minimized":
+                            import System.Windows.Forms as WinForms
+                            native.WindowState = WinForms.FormWindowState.Normal
+                        native.TopMost = True
+                        native.TopMost = False
+                        native.Activate()
+                        try:
+                            ctypes.windll.user32.SetForegroundWindow(native.Handle.ToInt64())
+                        except Exception:
+                            pass
+
+                    if getattr(native, "InvokeRequired", False):
+                        native.Invoke(Func[Type](_do_show))
+                    else:
+                        _do_show()
+                except Exception:
+                    try:
+                        win.show()
+                    except Exception:
+                        pass
+            elif hasattr(win, "show"):
+                try:
+                    win.show()
+                except Exception:
+                    pass
+            elif hasattr(win, "restore"):
+                try:
+                    win.restore()
+                except Exception:
+                    pass
+        self._sync_tray()
+
+    def _hide_window(self, from_gui_thread: bool = False) -> None:
+        self._window_hidden = True
+        win = self._win
+        if win is not None:
+            native = getattr(win, "native", None)
+            if native is not None and sys.platform == "win32":
+                try:
+                    if from_gui_thread:
+                        native.Hide()
+                    else:
+                        from System import Func, Type
+                        if getattr(native, "InvokeRequired", False):
+                            native.Invoke(Func[Type](native.Hide))
+                        else:
+                            native.Hide()
+                except Exception:
+                    try:
+                        win.hide()
+                    except Exception:
+                        pass
+            elif hasattr(win, "hide"):
+                try:
+                    win.hide()
+                except Exception:
+                    pass
+            elif hasattr(win, "minimize"):
+                try:
+                    win.minimize()
+                except Exception:
+                    pass
+        if not self._tray_notified and self._tray_active():
+            self._tray_notified = True
+            try:
+                self._tray.notify_minimized(self._s.language)
+            except Exception:
+                pass
+        self._sync_tray()
+
+    def _toggle_window(self) -> None:
+        win = self._win
+        visible = not self._window_hidden
+        if win is not None:
+            native = getattr(win, "native", None)
+            if native is not None and sys.platform == "win32":
+                try:
+                    visible = bool(native.Visible) and str(native.WindowState) != "Minimized"
+                except Exception:
+                    pass
+        if visible:
+            self._hide_window()
+        else:
+            self._show_window()
+
+    def _toggle_setting_from_tray(self, field_name: str) -> None:
+        if field_name not in ("watch_clipboard", "show_popup", "auto_price_check"):
+            return
+        new_val = not bool(getattr(self._s, field_name))
+        setattr(self._s, field_name, new_val)
+        config.save(self._s)
+        if field_name == "show_popup" and not new_val and self._toast is not None:
+            try:
+                self._toast.hide()
+            except Exception:
+                pass
+        self._sync_tray()
+        self._emit("settings_updated", self._serialize_settings())
+
+    def _toggle_overlay_shortcut(self) -> None:
+        self._toggle_setting_from_tray("show_popup")
+        enabled = bool(self._s.show_popup)
+        if self._s.language == "uk":
+            title = "Міні-вікно: УВІМК" if enabled else "Міні-вікно: ВИМК"
+        else:
+            title = "Overlay: ON" if enabled else "Overlay: OFF"
+        color = "#5b9a62" if enabled else "#aaaaaa"
+        if enabled and self._toast is not None:
+            try:
+                self._toast.show_message(title, self._s.hotkey_toggle_overlay or "", color, 1500)
+            except Exception:
+                pass
+        self._emit("tray_notice", {"message": title, "kind": "ok" if enabled else "info"})
+
+    def _handle_window_closing(self) -> bool:
+        if not self._allow_close and self._can_minimize_to_tray():
+            self._hide_window(from_gui_thread=True)
+            return False
+        return True
+
+    def _quit_app(self) -> None:
+        self._allow_close = True
+        self._stop_background()
+        if self._win:
+            try:
+                self._win.destroy()
+            except Exception:
+                pass
+
     def _start_background(self) -> None:
         from .popup import CompareToast
         self._toast = CompareToast()
+        self._sync_toast_config()
         self._toast.start()
         self._watcher = clipboard.ClipboardWatcher(self._on_clipboard_change)
         self._watcher.start()
         self._restart_log_watcher()
+        self._hotkeys = hotkeys_mod.HotkeyManager()
+        self._hotkeys.start()
+        self._sync_hotkeys()
+        if sys.platform == "win32" and self._s.start_with_windows:
+            try:
+                tray_mod.set_start_with_windows(True)
+            except Exception:
+                pass
         threading.Thread(target=self._load_leagues_bg, daemon=True).start()
         threading.Thread(target=self._check_updates_bg, daemon=True).start()
 
     def _stop_background(self) -> None:
+        if self._hotkeys:
+            try:
+                self._hotkeys.stop()
+            except Exception:
+                pass
+            self._hotkeys = None
+        if self._tray:
+            try:
+                self._tray.stop()
+            except Exception:
+                pass
         if self._watcher:
             self._watcher.stop()
         if self._log_watcher:
@@ -663,6 +895,16 @@ class Bridge:
             "oauth_contact_email": self._s.oauth_contact_email,
             "oauth_signed_in": bool(self._s.oauth_access_token),
             "oauth_last_character": self._s.oauth_last_character,
+            "minimize_to_tray": self._s.minimize_to_tray,
+            "start_with_windows": self._s.start_with_windows,
+            "hotkey_toggle_window": self._s.hotkey_toggle_window,
+            "hotkey_toggle_overlay": self._s.hotkey_toggle_overlay,
+            "hotkey_dismiss_esc": self._s.hotkey_dismiss_esc,
+            "hotkey_status": dict(self._hotkey_status),
+            "toast_duration_sec": self._s.toast_duration_sec,
+            "toast_placement": self._s.toast_placement,
+            "toast_font_scale": self._s.toast_font_scale,
+            "toast_opacity": self._s.toast_opacity,
             "providers": [{"id": p, "name": llm.PROVIDER_NAMES[p]} for p in llm.PROVIDERS],
             "default_models": dict(config.DEFAULT_MODELS),
             "has_api_key": bool(self._s.provider == "ollama" or self._s.api_key),
@@ -864,6 +1106,49 @@ class Bridge:
         }
 
     def save_settings(self, data: dict) -> dict:
+        eff_lang = data["language"] if data.get("language") in ("uk", "en") else self._s.language
+
+        def _hk_err(code: str) -> str:
+            if code == "esc_reserved":
+                return (
+                    "Esc зарезервовано для закриття міні-вікна. Оберіть іншу клавішу."
+                    if eff_lang == "uk"
+                    else "Esc is reserved for dismissing the overlay. Pick another key."
+                )
+            if code == "modifier_required":
+                return (
+                    "Додайте модифікатор (Ctrl, Alt, Shift або Win), або використайте F1–F12."
+                    if eff_lang == "uk"
+                    else "Include a modifier (Ctrl, Alt, Shift, or Win), or use F1–F12."
+                )
+            if code == "duplicate":
+                return (
+                    "Гарячі клавіші мають відрізнятися."
+                    if eff_lang == "uk"
+                    else "Global hotkeys must be different."
+                )
+            return (
+                "Непідтримувана комбінація клавіш."
+                if eff_lang == "uk"
+                else "Unsupported hotkey combination."
+            )
+
+        hk_changed = False
+        new_hk_win = self._s.hotkey_toggle_window
+        new_hk_ovl = self._s.hotkey_toggle_overlay
+        if "hotkey_toggle_window" in data:
+            try:
+                new_hk_win = hotkeys_mod.normalize_hotkey(data.get("hotkey_toggle_window") or "")
+            except ValueError as e:
+                return {"ok": False, "error": _hk_err(str(e))}
+        if "hotkey_toggle_overlay" in data:
+            try:
+                new_hk_ovl = hotkeys_mod.normalize_hotkey(data.get("hotkey_toggle_overlay") or "")
+            except ValueError as e:
+                return {"ok": False, "error": _hk_err(str(e))}
+        if new_hk_win and new_hk_ovl and new_hk_win == new_hk_ovl:
+            return {"ok": False, "error": _hk_err("duplicate")}
+
         if "language" in data and data["language"] in ("uk", "en"):
             self._s.language = data["language"]
             i18n.set_lang(self._s.language)
@@ -887,6 +1172,28 @@ class Bridge:
             self._s.show_popup = bool(data["show_popup"])
         if "auto_price_check" in data:
             self._s.auto_price_check = bool(data["auto_price_check"])
+        if "minimize_to_tray" in data:
+            self._s.minimize_to_tray = bool(data["minimize_to_tray"])
+        if "start_with_windows" in data:
+            self._s.start_with_windows = bool(data["start_with_windows"])
+            tray_mod.set_start_with_windows(self._s.start_with_windows)
+        if "hotkey_toggle_window" in data and new_hk_win != self._s.hotkey_toggle_window:
+            self._s.hotkey_toggle_window = new_hk_win
+            hk_changed = True
+        if "hotkey_toggle_overlay" in data and new_hk_ovl != self._s.hotkey_toggle_overlay:
+            self._s.hotkey_toggle_overlay = new_hk_ovl
+            hk_changed = True
+        if "hotkey_dismiss_esc" in data:
+            self._s.hotkey_dismiss_esc = bool(data["hotkey_dismiss_esc"])
+        if "toast_duration_sec" in data:
+            self._s.toast_duration_sec = data["toast_duration_sec"]
+        if "toast_placement" in data:
+            self._s.toast_placement = str(data["toast_placement"] or "cursor")
+        if "toast_font_scale" in data:
+            self._s.toast_font_scale = data["toast_font_scale"]
+        if "toast_opacity" in data:
+            self._s.toast_opacity = data["toast_opacity"]
+        config.clamp_overlay_settings(self._s)
         log_changed = False
         if "watch_client_log" in data:
             new_watch = bool(data["watch_client_log"])
@@ -912,6 +1219,15 @@ class Bridge:
         if "budget_currency" in data and data["budget_currency"] in ("exalted", "divine", "chaos"):
             self._s.budget_currency = data["budget_currency"]
         config.save(self._s)
+        self._sync_toast_config()
+        self._sync_tray()
+        if hk_changed:
+            self._sync_hotkeys()
+        if not self._s.show_popup and self._toast is not None:
+            try:
+                self._toast.hide()
+            except Exception:
+                pass
         if log_changed:
             self._restart_log_watcher()
         log_path = self._resolve_client_log()
@@ -2098,6 +2414,7 @@ class Bridge:
         return {"ok": True, "update_info": info}
 
     def _exit_for_update(self) -> None:
+        self._allow_close = True
         try:
             self._stop_background()
         except Exception:
@@ -2322,14 +2639,61 @@ class Bridge:
         ok = clipboard.set_clipboard_text(str(text))
         return {"ok": ok}
 
+    def preview_toast(self, opts: dict | None = None) -> dict:
+        o = opts if isinstance(opts, dict) else {}
+        tmp = config.Settings(
+            toast_duration_sec=o.get("duration_sec", self._s.toast_duration_sec),
+            toast_placement=str(o.get("placement", self._s.toast_placement) or "cursor"),
+            toast_font_scale=o.get("font_scale", self._s.toast_font_scale),
+            toast_opacity=o.get("opacity", self._s.toast_opacity),
+        )
+        config.clamp_overlay_settings(tmp)
+        shown = False
+        if self._toast is not None:
+            is_uk = self._s.language == "uk"
+            slot_lbl = i18n.slot("Helmet")
+            verdict = "Схоже на апгрейд" if is_uk else "Looks like an upgrade"
+            price_line = i18n.t("price_line", text="~12 exalted (preview)" if not is_uk else "~12 exalted (приклад)")
+            rows = [
+                ("Life", "+85", "#5b9a62"),
+                ("Fire Res", "+38%", "#5b9a62"),
+                ("Armour", "+140", "#5b9a62"),
+            ]
+            self._toast.show_comparison(
+                "Doom Crown",
+                slot_lbl,
+                verdict,
+                VERDICT_COLOR["up"],
+                rows,
+                duration_ms=int(round(tmp.toast_duration_sec * 1000)),
+                price_line=price_line,
+                style_override={
+                    "placement": tmp.toast_placement,
+                    "font_scale": tmp.toast_font_scale,
+                    "opacity": tmp.toast_opacity,
+                },
+            )
+            shown = True
+        return {
+            "ok": True,
+            "shown": shown,
+            "placement": tmp.toast_placement,
+            "duration_sec": tmp.toast_duration_sec,
+            "font_scale": tmp.toast_font_scale,
+            "opacity": tmp.toast_opacity,
+        }
+
     # ------------------------------------------------------------ window chrome
     def win_minimize(self) -> dict:
+        if self._can_minimize_to_tray():
+            self._hide_window()
+            return {"ok": True, "minimized_to_tray": True}
         if self._win:
             try:
                 self._win.minimize()
             except Exception:
                 pass
-        return {"ok": True}
+        return {"ok": True, "minimized_to_tray": False}
 
     def win_toggle_maximize(self) -> dict:
         if self._win:
@@ -2349,9 +2713,8 @@ class Bridge:
         return {"ok": True, "maximized": self._is_max}
 
     def win_close(self) -> dict:
-        if self._win:
-            try:
-                self._win.destroy()
-            except Exception:
-                pass
-        return {"ok": True}
+        if self._can_minimize_to_tray():
+            self._hide_window()
+            return {"ok": True, "minimized_to_tray": True}
+        self._quit_app()
+        return {"ok": True, "minimized_to_tray": False}

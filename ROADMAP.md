@@ -24,9 +24,6 @@ Focus: smoother workflows during long play sessions (strictly GGG ToS read-only)
   - Configurable local window/overlay shortcuts (no game automation or macros): toggle main window, pause/resume overlay, dismiss active toast with `Esc`.
 - [ ] **Overlay customization**
   - Configure toast duration, placement (cursor-anchored vs fixed screen corner), font scale, and opacity.
-- [ ] **Complete GGG OAuth 2.1 integration**
-  - Bundle the approved public `client_id` once GGG approves registration (one-click sign-in without emailing GGG manually).
-  - Extend `poe2advisor/oauth.py:parse_ggg_character()` to parse Flasks / Charms / Jewels and apply campaign resistance penalties (ascendancy auto-detection shipped in `v0.6.3`).
 
 ---
 
@@ -45,6 +42,15 @@ Focus: long-term maintainability, user diagnostics, and trusted Windows distribu
   - Open-source code signing (e.g., SignPath Foundation) to remove Windows SmartScreen warnings.
   - Publish to `winget` (`winget install LipkeTiesto.PoE2Advisor`).
   - Profile export/import (`.json` / `.zip`, strictly excluding API keys and OAuth tokens).
+
+---
+
+### On Hold — Blocked by External Dependencies
+
+- [ ] **Complete GGG OAuth 2.1 integration** *(paused — GGG new app registrations closed as of 2026-12-29)*
+  - **Status:** On 2026-12-29, GGG OAuth Team (`oauth@grindinggear.com`) confirmed that registrations for new OAuth applications are currently closed with no ETA (matching `"We are currently unable to process new applications."` under *Registering your Application* in the [Path of Exile Developer Docs](https://www.pathofexile.com/developer/docs)).
+  - **Current path (no OAuth):** All upcoming milestones proceed without GGG OAuth, relying on Path of Building 2 (PoB2) import codes, local `Client.txt` level/class sync, `Ctrl+C` clipboard gear inspection, and the interactive Passive Skill Tree tab. Existing OAuth plumbing in `poe2advisor/oauth.py` remains intact for users with an existing `client_id` or once registrations reopen.
+  - **Planned once registrations reopen:** Register and bundle an approved public `client_id` for one-click sign-in, and extend `poe2advisor/oauth.py:parse_ggg_character()` to parse Flasks / Charms / Jewels and apply campaign resistance penalties (ascendancy auto-detection shipped in `v0.6.3`).
 
 ---
 

@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.8.0"
+  #define AppVersion "0.8.1"
 #endif
 
 #define AppName "PoE2 Advisor"
@@ -16,6 +16,13 @@ AppPublisher=LipkeTiesto
 AppPublisherURL=https://github.com/LipkeTiesto/poe2-advisor
 AppSupportURL=https://github.com/LipkeTiesto/poe2-advisor/issues
 AppUpdatesURL=https://github.com/LipkeTiesto/poe2-advisor/releases
+VersionInfoVersion={#AppVersion}.0
+VersionInfoCompany=LipkeTiesto
+VersionInfoDescription={#AppName} Installer
+VersionInfoCopyright=Copyright (c) 2026 LipkeTiesto (MIT License)
+VersionInfoProductName={#AppName}
+VersionInfoProductVersion={#AppVersion}
+VersionInfoOriginalFileName={#OutputBaseFilename}.exe
 DefaultDirName={autopf}\PoE2Advisor
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes

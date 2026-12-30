@@ -12,7 +12,7 @@ import time
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-from . import __version__
+from . import __version__, msix
 
 log = logging.getLogger(__name__)
 
@@ -92,6 +92,10 @@ def unprotect_secret(stored: str) -> str:
 
 
 def app_dir() -> Path:
+    pkg_dir = msix.local_state_dir()
+    if pkg_dir is not None:
+        pkg_dir.mkdir(parents=True, exist_ok=True)
+        return pkg_dir
     base = os.environ.get("APPDATA") or str(Path.home())
     p = Path(base) / APP_NAME
     p.mkdir(parents=True, exist_ok=True)

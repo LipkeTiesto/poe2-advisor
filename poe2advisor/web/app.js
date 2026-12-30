@@ -425,7 +425,6 @@ async function init() {
   state.captureMode = s.capture_mode;
   state.detectedClientLog = s.detected_client_log || "";
   state.recentClientChars = s.recent_client_chars || [];
-  state.oauthEmailTpl = s.oauth_email_template;
   $("pob-code").value = s.pob_code || (state.activeProfileId === "default" ? state.settings?.last_pob_code || "" : "");
   renderAll();
   document.documentElement.dataset.appReady = "1";

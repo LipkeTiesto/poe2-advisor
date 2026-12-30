@@ -71,9 +71,6 @@ export const I18N = {
     oauth_import: "Завантажити персонажа",
     oauth_connected: "Підключено",
     oauth_disconnected: "Не підключено",
-    oauth_template_title: "Немає Client ID? Надішли запит у GGG",
-    oauth_template_hint: "Надішли цей текст на oauth@grindinggear.com. Коли отримаєш client_id, встав його вище.",
-    copy_email: "Скопіювати лист",
     pob_title: "Імпорт із Path of Building 2",
     pob_desc: "Запасний варіант із найточнішими цифрами DPS/EHP та повним деревом пасивок. Встав код PoB2 або посилання pobb.in.",
     pob_ph: "Встав код PoB2 або посилання pobb.in…",
@@ -275,6 +272,9 @@ export const I18N = {
     backup_exported: "Експортовано",
     backup_imported: "Імпортовано профілів",
     logs_opened: "Папку логів відкрито",
+    s_update_store_managed: "Оновлення керуються автоматично через Microsoft Store.",
+    s_store_startup_hint: "Для версії з Microsoft Store автозапуск керується в налаштуваннях Windows.",
+    s_open_startup_settings: "Автозапуск Windows ↗",
   },
   en: {
     hl_weakest: "Weakest slot: {slot}",
@@ -345,9 +345,6 @@ export const I18N = {
     oauth_import: "Import character",
     oauth_connected: "Connected",
     oauth_disconnected: "Not connected",
-    oauth_template_title: "No Client ID yet? Request one from GGG",
-    oauth_template_hint: "Email this template to oauth@grindinggear.com. Paste your client_id above once approved.",
-    copy_email: "Copy email",
     pob_title: "Import from Path of Building 2",
     pob_desc: "Fallback with exact DPS/EHP and full passive tree. Paste a PoB2 code or pobb.in link.",
     pob_ph: "Paste PoB2 code or pobb.in link…",
@@ -549,6 +546,9 @@ export const I18N = {
     backup_exported: "Exported",
     backup_imported: "Imported profiles",
     logs_opened: "Opened logs folder",
+    s_update_store_managed: "Updates are managed automatically through Microsoft Store.",
+    s_store_startup_hint: "For the Microsoft Store edition, startup is managed in Windows Settings.",
+    s_open_startup_settings: "Windows Startup ↗",
   }
 };
 

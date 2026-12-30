@@ -12,6 +12,11 @@ let curModalProvider = "gemini";
 export function renderUpdatePill() {
   const btn = $("btn-update-pill");
   if (!btn) return;
+  if (state.settings?.is_store_package) {
+    btn.hidden = true;
+    renderUpdateBox();
+    return;
+  }
   const u = state.updateInfo;
   if (u && u.available && u.latest) {
     btn.textContent = `↑ ${u.latest}`;
@@ -36,6 +41,17 @@ export function renderUpdateBox() {
   const instBtn = $("btn-install-update");
   const openBtn = $("btn-open-release");
   if (!statusEl || !chkBtn || !instBtn || !openBtn) return;
+
+  if (state.settings?.is_store_package) {
+    chkBtn.hidden = true;
+    instBtn.hidden = true;
+    openBtn.hidden = true;
+    if (notesEl) notesEl.hidden = true;
+    if (progEl) progEl.hidden = true;
+    statusEl.textContent = tr("s_update_store_managed");
+    return;
+  }
+  chkBtn.hidden = false;
 
   const u = state.updateInfo;
   const p = state.updateProgress;
@@ -212,6 +228,8 @@ export function openSettings() {
   $("s-log-path").placeholder = state.detectedClientLog || "A:\\SteamLibrary\\...\\Path of Exile 2\\logs\\Client.txt";
   if ($("s-minimize-tray")) $("s-minimize-tray").checked = s.minimize_to_tray !== false;
   if ($("s-start-windows")) $("s-start-windows").checked = !!s.start_with_windows;
+  if ($("s-start-windows-row")) $("s-start-windows-row").hidden = !!s.is_store_package;
+  if ($("s-store-startup-row")) $("s-store-startup-row").hidden = !s.is_store_package;
   if ($("s-hk-window")) $("s-hk-window").value = s.hotkey_toggle_window || "";
   if ($("s-hk-overlay")) $("s-hk-overlay").value = s.hotkey_toggle_overlay || "";
   if ($("s-hk-esc")) $("s-hk-esc").checked = s.hotkey_dismiss_esc !== false;
@@ -338,6 +356,11 @@ export function wireSettingsView() {
       renderUpdateBox();
     }
   };
+  if ($("btn-open-startup-settings")) {
+    $("btn-open-startup-settings").onclick = async () => {
+      await api().open_startup_settings();
+    };
+  }
   $("btn-open-release").onclick = () => {
     if (state.updateInfo?.url) api().open_url(state.updateInfo.url);
   };
@@ -473,7 +496,6 @@ export function wireSettingsView() {
       state.settings = res.settings;
       state.analysis = res.analysis;
       state.detectedClientLog = res.detected_client_log || "";
-      state.oauthEmailTpl = res.oauth_email_template;
       $("settings-modal").hidden = true;
       hooks.renderAll();
       toast(tr("saved"), "ok");

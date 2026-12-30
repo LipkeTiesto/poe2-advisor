@@ -53,7 +53,6 @@ export let state = {
   highlightTradeSlot: "",
   selectedSlot: null,
   captureMode: false,
-  oauthEmailTpl: "",
 };
 
 export const treeView = {

@@ -8,7 +8,7 @@ import threading
 import webbrowser
 from collections import deque
 
-from . import __version__, client_log, clipboard, config, i18n, llm, manual, oauth, pob, trade, updater
+from . import __version__, client_log, clipboard, config, i18n, llm, manual, msix, oauth, pob, trade, updater
 from . import analysis as analysis_mod
 from . import goals as goals_mod
 from . import hotkeys as hotkeys_mod
@@ -332,6 +332,7 @@ class Bridge(
             "toast_font_scale": self._s.toast_font_scale,
             "toast_opacity": self._s.toast_opacity,
             "logs_dir": str(config.logs_dir()),
+            "is_store_package": msix.is_packaged(),
             "providers": [{"id": p, "name": llm.PROVIDER_NAMES[p]} for p in llm.PROVIDERS],
             "default_models": dict(config.DEFAULT_MODELS),
             "has_api_key": bool(self._s.provider == "ollama" or self._s.api_key),
@@ -435,7 +436,8 @@ class Bridge(
             self._s.minimize_to_tray = bool(data["minimize_to_tray"])
         if "start_with_windows" in data:
             self._s.start_with_windows = bool(data["start_with_windows"])
-            tray_mod.set_start_with_windows(self._s.start_with_windows)
+            if not msix.is_packaged():
+                tray_mod.set_start_with_windows(self._s.start_with_windows)
         if "hotkey_toggle_window" in data and new_hk_win != self._s.hotkey_toggle_window:
             self._s.hotkey_toggle_window = new_hk_win
             hk_changed = True

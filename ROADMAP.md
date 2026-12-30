@@ -1,8 +1,8 @@
 # PoE2 Advisor Roadmap
 
-**Current release:** `v0.8.0` (2026-12-30)  
-**Platform:** Windows 10/11 desktop companion (Python 3.12 + WebView2 / `pywebview`, Inno Setup installer)  
-**CI & Tests:** 95 unit tests (modular `tests/test_*.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + `ruff` lint + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
+**Current release:** `v0.8.1` (2026-12-30)  
+**Platform:** Windows 10/11 desktop companion (Python 3.12 + WebView2 / `pywebview`, Inno Setup installer & Microsoft Store MSIX)  
+**CI & Tests:** 104 unit tests (modular `tests/test_*.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + `ruff` lint + PE metadata, MSIX package & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
 
 > **How to maintain this file**
 > - Update `ROADMAP.md` in **every** feature PR or release commit.
@@ -19,8 +19,9 @@
 Focus: removing SmartScreen friction and enabling package-manager installs.
 
 - [ ] **Distribution**
-  - Open-source code signing (e.g., SignPath Foundation) to remove Windows SmartScreen warnings.
-  - Publish to `winget` (`winget install LipkeTiesto.PoE2Advisor`).
+  - Complete Microsoft Partner Center submission for the `msix-store-package` artifact (`docs/MICROSOFT_STORE.md`) so Microsoft signs the Store MSIX package automatically and removes Windows SmartScreen warnings.
+  - Set GitHub repository variables `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER`, and `MSIX_PUBLISHER_DISPLAY_NAME` from Partner Center.
+  - Verify `winget` (`msstore` source) availability after Store publication (and optionally add standalone manifest if desired).
 
 ---
 
@@ -34,6 +35,15 @@ Focus: removing SmartScreen friction and enabling package-manager installs.
 ---
 
 ## Completed Milestones
+
+### `v0.8.1` (2026-12-30)
+
+Microsoft Store MSIX packaging & runtime compliance, Windows PE version metadata, SLSA build provenance, and OAuth UI cleanup.
+
+- [x] **Removed obsolete GGG OAuth email template UI card** — Dropped the *"No Client ID yet? Request one from GGG"* card, `#btn-copy-email`, `#oauth-email-tpl`, and related frontend strings/state while keeping backend `oauth.ggg_email_template()` helpers intact.
+- [x] **MSIX runtime detection & Store Policy 10.2.5 compliance** (`poe2advisor/msix.py`) — Detects package identity via `GetCurrentPackageFamilyName`, stores data/logs unvirtualized under `%LOCALAPPDATA%\Packages\<PFN>\LocalState\PoE2Advisor\`, skips `SetCurrentProcessExplicitAppUserModelID` and `HKCU\...\Run` writes when packaged, disables self-update checks/downloads inside the Store package, and links startup management to `ms-settings:startupapps`.
+- [x] **PE version metadata, MSIX build pipeline & build provenance** — Added `scripts/generate_version_info.py` + `build_exe.ps1 --version-file` + Inno Setup `VersionInfo*` metadata (verified in CI), `scripts/generate_msix_assets.py` (18 Store PNGs), `installer/msix/AppxManifest.template.xml`, `build_msix.ps1` (Windows SDK `makepri`/`makeappx` + archive validation + optional `-SelfSign`), `msix-store-package` release workflow artifact, and `actions/attest-build-provenance@v3` attestations.
+- [x] **Policy & publishing docs** — Added [PRIVACY.md](PRIVACY.md) (bilingual), [SECURITY.md](SECURITY.md), and [docs/MICROSOFT_STORE.md](docs/MICROSOFT_STORE.md).
 
 ### `v0.8.0` (2026-12-30)
 

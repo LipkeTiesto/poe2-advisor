@@ -1,13 +1,13 @@
-# PoE2 Advisor v0.8.0
+# PoE2 Advisor v0.8.1
 
 A Windows desktop companion (dark UI built on WebView2, English & Ukrainian) for **Path of Exile 2**. Press `Ctrl+C` on any item or gem in-game to see what it is, where to use it, and how it compares to your equipped gear without stealing focus — plus live market Price Check, cached economy rates, interactive Passive Skill Tree with manual node editing, PoE2 Trade search links, streaming AI build advice with upgrade goals, multi-character profiles with secret-free backup/restore, rotating diagnostics logs, system tray, local global hotkeys, overlay customization, and one-click in-app updates.
 
 ## Getting Started
 
-1. Download **`PoE2Advisor-Setup-v0.8.0.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
+1. Download **`PoE2Advisor-Setup-v0.8.1.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
 2. Run it (**Next → Install → Finish**) — per-user install (`%LOCALAPPDATA%\Programs\PoE2Advisor`) with no Python or administrator rights required. The wizard supports English and Ukrainian, creates Start Menu and optional Desktop shortcuts, and supports clean in-place upgrades and standard Windows uninstall.
 
-Settings, encrypted API keys, and character profiles are stored locally in `%APPDATA%\PoE2Advisor\`.
+Settings, encrypted API keys, and character profiles are stored locally in `%APPDATA%\PoE2Advisor\` (or `%LOCALAPPDATA%\Packages\<PackageFamilyName>\LocalState\PoE2Advisor\` for the Microsoft Store MSIX edition).
 
 See the **[Full Installation & Setup Guide](docs/INSTALL.md)** for Windows SmartScreen / SHA-256 verification, AI provider setup, troubleshooting, and updating.
 
@@ -19,9 +19,10 @@ See the **[Full Installation & Setup Guide](docs/INSTALL.md)** for Windows Smart
 
 ## What's New in v0.8
 
-- **Rotating Diagnostics Logs:** logs are written to `%APPDATA%\PoE2Advisor\logs\app.log` with automatic rotation, secret redaction (`API keys`, `DPAPI` blobs, `Bearer`/OAuth tokens), uncaught exception hooks, and an **Open logs folder** button in **Settings**.
-- **Secret-Free Profile Export / Import:** export a single character profile (`.json`) or back up all profiles (`.zip`) from **Settings → Backup & Diagnostics** — strictly excluding API keys and OAuth tokens, and always importing as fresh profile(s) without overwriting existing data.
-- **Modular Architecture & Quality Gates:** split the backend `Bridge` into cohesive services (`poe2advisor/services/`), modularized the frontend into ES modules (`poe2advisor/web/js/`), extracted bilingual explainer databases to JSON (`poe2advisor/data/`), split unit tests by module, and added `ruff` linting to CI.
+- **Microsoft Store MSIX Readiness & Build Provenance (`v0.8.1`):** added MSIX package detection (`poe2advisor/msix.py`) with unvirtualized `LocalState` storage, Store-compliant update/startup handling, automated Windows SDK `.msix` packaging (`build_msix.ps1`, `docs/MICROSOFT_STORE.md`), PE version metadata on both `PoE2Advisor.exe` and the setup installer, GitHub SLSA build provenance attestations (`actions/attest-build-provenance`), [PRIVACY.md](PRIVACY.md), [SECURITY.md](SECURITY.md), and removed the outdated GGG OAuth email template card from the UI.
+- **Rotating Diagnostics Logs (`v0.8.0`):** logs are written to `%APPDATA%\PoE2Advisor\logs\app.log` with automatic rotation, secret redaction (`API keys`, `DPAPI` blobs, `Bearer`/OAuth tokens), uncaught exception hooks, and an **Open logs folder** button in **Settings**.
+- **Secret-Free Profile Export / Import (`v0.8.0`):** export a single character profile (`.json`) or back up all profiles (`.zip`) from **Settings → Backup & Diagnostics** — strictly excluding API keys and OAuth tokens, and always importing as fresh profile(s) without overwriting existing data.
+- **Modular Architecture & Quality Gates (`v0.8.0`):** split the backend `Bridge` into cohesive services (`poe2advisor/services/`), modularized the frontend into ES modules (`poe2advisor/web/js/`), extracted bilingual explainer databases to JSON (`poe2advisor/data/`), split unit tests by module, and added `ruff` linting to CI.
 
 ## What's New in v0.7
 
@@ -56,12 +57,11 @@ See the **[Full Installation & Setup Guide](docs/INSTALL.md)** for Windows Smart
 3. Take a screenshot of your Character (`C`) or Skills (`G`) panel with `Win+Shift+S` and press `Ctrl+V` on the **Import** tab (or click **Paste screenshot from clipboard**). AI fills in Life, ES, Mana, Spirit, DPS, resistances, attributes, and skills — or edit the 15 Core Stats manually and pick passive nodes on the **Passives** tab.
 4. *(Optional)* Bind your character name under **Auto level-up from Client.txt** to track level-ups automatically.
 
-### 2. Path of Exile (OAuth 2.1)
-1. Under **Import** → **Path of Exile (OAuth)**, click **Copy email** to grab the ready-to-send template for `oauth@grindinggear.com` and request a `client_id`.
-2. Paste your `client_id`, click **Save** → **Sign in with Path of Exile** (browser PKCE loopback), and import characters, gear, gems, and passives in one click.
-
-### 3. Path of Building 2 Code
+### 2. Path of Building 2 Code
 Paste a PoB2 build code or `pobb.in` link under **Import** → **PoB2 Code** for the most accurate DPS/EHP numbers and full passive tree.
+
+### 3. Path of Exile (OAuth 2.1 — if you already have a `client_id`)
+If you already have an approved GGG OAuth `client_id`, enter it under **Import** → **Path of Exile (OAuth)**, click **Save** → **Sign in with Path of Exile** (browser PKCE loopback), and import characters, gear, gems, and passives in one click. *(New GGG OAuth app registrations are currently closed.)*
 
 ## AI Setup (Optional)
 
@@ -73,17 +73,18 @@ Paste a PoB2 build code or `pobb.in` link under **Import** → **PoB2 Code** for
 
 ## Updating
 
-When a new GitHub Release is published, a green pill (`↑ vX.Y.Z`) appears in the titlebar. Click it — or go to **Settings → Updates → Check for updates** — to view the release notes and click **Update now**. The app downloads `PoE2Advisor-Setup-vX.Y.Z.exe` from GitHub Releases, verifies its SHA-256 checksum against `SHA256SUMS.txt`, then closes, updates itself in place without a setup wizard, and reopens — preserving all settings, profiles, goals, and chat history in `%APPDATA%\PoE2Advisor\`.
+When a new GitHub Release is published, a green pill (`↑ vX.Y.Z`) appears in the titlebar. Click it — or go to **Settings → Updates → Check for updates** — to view the release notes and click **Update now**. The app downloads `PoE2Advisor-Setup-vX.Y.Z.exe` from GitHub Releases, verifies its SHA-256 checksum against `SHA256SUMS.txt`, then closes, updates itself in place without a setup wizard, and reopens — preserving all settings, profiles, goals, and chat history in `%APPDATA%\PoE2Advisor\`. *(In the Microsoft Store edition, updates are handled automatically by Microsoft Store.)*
 
 ## Building from Source & Tests
 
-Requires Python 3.12+ (plus [Inno Setup](https://jrsoftware.org/isinfo.php) to build the Windows installer):
+Requires Python 3.12+ (plus [Inno Setup](https://jrsoftware.org/isinfo.php) to build the Windows installer, or Windows 10/11 SDK to build the `.msix` package):
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe main.py         # Run from source
 .\build_installer.ps1                      # Build Windows Installer (requires Inno Setup)
+.\build_msix.ps1                           # Build Store-ready MSIX package (requires Windows SDK)
 ```
 
 Run tests and smoke test:
@@ -93,14 +94,16 @@ Run tests and smoke test:
 .\.venv\Scripts\python.exe main.py --smoke-test
 ```
 
-## Security & Windows SmartScreen
+## Security, Privacy & Windows SmartScreen
 
-- Releases publish **`PoE2Advisor-Setup-vX.Y.Z.exe`** and **`SHA256SUMS.txt`**, built automatically from source by GitHub Actions. Verify locally in PowerShell (the in-app updater also verifies SHA-256 automatically):
+- Releases publish **`PoE2Advisor-Setup-vX.Y.Z.exe`** and **`SHA256SUMS.txt`**, built automatically from source by GitHub Actions with SLSA build provenance attestations. Verify locally in PowerShell (the in-app updater also verifies SHA-256 automatically):
   ```powershell
-  Get-FileHash PoE2Advisor-Setup-v0.8.0.exe -Algorithm SHA256
+  Get-FileHash PoE2Advisor-Setup-v0.8.1.exe -Algorithm SHA256
+  gh attestation verify PoE2Advisor-Setup-v0.8.1.exe --repo LipkeTiesto/poe2-advisor
   ```
-- Because the installer is currently unsigned, Windows SmartScreen may show a warning on first launch (**More info → Run anyway**). You can also build it from source with `.\build_installer.ps1`.
-- API keys and OAuth tokens are encrypted locally via Windows DPAPI in `%APPDATA%\PoE2Advisor\config.json` and are only sent directly to your configured AI provider or Path of Exile API endpoints.
+- Because the standalone GitHub installer is currently unsigned, Windows SmartScreen may show a warning on first launch (**More info → Run anyway**). The repository also builds a Microsoft Store-ready MSIX package (see [docs/MICROSOFT_STORE.md](docs/MICROSOFT_STORE.md)), which Microsoft signs automatically upon Store publication to eliminate SmartScreen warnings.
+- See [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md) for data handling and vulnerability reporting.
+- API keys and OAuth tokens are encrypted locally via Windows DPAPI and are only sent directly to your configured AI provider or Path of Exile API endpoints.
 
 ## License & Disclaimer
 

@@ -13,6 +13,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   build-and-release:
@@ -90,6 +92,48 @@ jobs:
           }
           New-Item -ItemType Directory -Force -Path ".\dist\release" | Out-Null
           Copy-Item $setup ".\dist\release\PoE2Advisor-Setup-$tag.exe" -Force
+
+      - name: Verify PE version metadata
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $ver = "${{ steps.meta.outputs.ver }}"
+          foreach ($f in @((Get-Item "dist\PoE2Advisor\PoE2Advisor.exe"), (Get-Item ".\dist\release\PoE2Advisor-Setup-$tag.exe"))) {
+            $vi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($f.FullName)
+            Write-Host "$($f.Name): ProductName='$($vi.ProductName)' FileVersion='$($vi.FileVersion)' CompanyName='$($vi.CompanyName)'"
+            if ($vi.ProductName -ne "PoE2 Advisor") { throw "Unexpected ProductName on $($f.Name): '$($vi.ProductName)'" }
+            if (-not $vi.FileVersion.StartsWith($ver)) { throw "Unexpected FileVersion on $($f.Name): '$($vi.FileVersion)' (expected prefix '$ver')" }
+          }
+
+      - name: Build Microsoft Store MSIX package
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_DISPLAY_NAME: ${{ vars.MSIX_DISPLAY_NAME }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          $ver = "${{ steps.meta.outputs.ver }}"
+          $idName = if ($env:MSIX_IDENTITY_NAME) { $env:MSIX_IDENTITY_NAME } else { "LipkeTiesto.PoE2Advisor" }
+          $pub = if ($env:MSIX_PUBLISHER) { $env:MSIX_PUBLISHER } else { "CN=LipkeTiesto" }
+          $dispName = if ($env:MSIX_DISPLAY_NAME) { $env:MSIX_DISPLAY_NAME } else { "PoE2 Advisor" }
+          $pubDisp = if ($env:MSIX_PUBLISHER_DISPLAY_NAME) { $env:MSIX_PUBLISHER_DISPLAY_NAME } else { "LipkeTiesto" }
+          .\build_msix.ps1 -Version $ver -IdentityName $idName -Publisher $pub -DisplayName $dispName -PublisherDisplayName $pubDisp -SkipExeBuild
+
+      - name: Upload Microsoft Store MSIX artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: msix-store-package
+          path: dist/msix/PoE2Advisor-v*-x64.msix
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: |
+            dist/release/PoE2Advisor-Setup-*.exe
+            dist/msix/PoE2Advisor-v*-x64.msix
 
       - name: Generate SHA256SUMS.txt
         shell: pwsh

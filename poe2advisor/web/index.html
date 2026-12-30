@@ -13,7 +13,7 @@
       <div class="titlebar-left pywebview-drag-region">
         <img src="icon.png" class="titlebar-icon" alt="" />
         <span class="titlebar-title" data-i18n="app_title">PoE2 Порадник</span>
-        <span class="titlebar-ver" id="app-ver">v0.8.0</span>
+        <span class="titlebar-ver" id="app-ver">v0.8.1</span>
         <button class="update-pill" id="btn-update-pill" hidden></button>
         <span id="status-text" class="status-chip"></span>
       </div>
@@ -234,15 +234,6 @@
                 <button class="btn-primary" id="btn-oauth-import" data-i18n="oauth_import">Завантажити персонажа</button>
               </div>
               <div id="oauth-status" class="muted small" style="margin-top:10px"></div>
-            </div>
-
-            <div class="card">
-              <div class="card-head">
-                <h3 data-i18n="oauth_template_title">Немає Client ID? Надішли запит у GGG</h3>
-                <button class="btn-secondary" id="btn-copy-email" data-i18n="copy_email">Скопіювати лист</button>
-              </div>
-              <p class="muted small" data-i18n="oauth_template_hint">Надішли цей текст на oauth@grindinggear.com. Коли отримаєш client_id, встав його вище.</p>
-              <pre id="oauth-email-tpl" class="code-box"></pre>
             </div>
             <p class="ggg-notice" data-i18n="ggg_notice">Неофіційний фанатський проєкт; не пов'язаний із Grinding Gear Games.</p>
           </div>
@@ -466,10 +457,14 @@
               <input type="checkbox" id="s-minimize-tray" />
               <span data-i18n="s_minimize_tray">Згортати в системний трей при закритті/згортанні</span>
             </label>
-            <label class="check-row span-2">
+            <label class="check-row span-2" id="s-start-windows-row">
               <input type="checkbox" id="s-start-windows" />
               <span data-i18n="s_start_windows">Запускати разом із Windows (згорнутим у трей)</span>
             </label>
+            <div class="inline-row span-2" id="s-store-startup-row" hidden>
+              <span class="muted small" data-i18n="s_store_startup_hint">Для версії з Microsoft Store автозапуск керується в налаштуваннях Windows.</span>
+              <button type="button" class="btn-secondary small" id="btn-open-startup-settings" data-i18n="s_open_startup_settings">Автозапуск Windows ↗</button>
+            </div>
           </div>
         </div>
         <div class="settings-section" id="s-hotkeys-section">
@@ -541,7 +536,7 @@
         <div class="update-box" id="update-box">
           <div class="update-head">
             <h3 data-i18n="s_updates">Оновлення</h3>
-            <span class="titlebar-ver" id="s-cur-ver">v0.8.0</span>
+            <span class="titlebar-ver" id="s-cur-ver">v0.8.1</span>
           </div>
           <div id="s-update-status" class="muted small"></div>
           <div id="s-update-notes" class="update-notes md" hidden></div>

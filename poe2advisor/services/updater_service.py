@@ -7,19 +7,25 @@ import threading
 import time
 import webbrowser
 
-from .. import updater
+from .. import __version__, msix, updater
 
 log = logging.getLogger(__name__)
 
 
 class UpdaterServiceMixin:
     def _check_updates_bg(self) -> None:
+        if msix.is_packaged():
+            return
         info = updater.check_latest_release()
         if info and info.get("available"):
             self._update_info = info
             self._emit("update_available", info)
 
     def check_updates(self) -> dict:
+        if msix.is_packaged():
+            info = {"managed_by_store": True, "available": False, "current": __version__}
+            self._update_info = info
+            return {"ok": True, "managed_by_store": True, "update_info": info}
         info = updater.check_latest_release()
         if info is None:
             msg = (
@@ -50,6 +56,14 @@ class UpdaterServiceMixin:
                 log.debug("win.destroy() failed before update: %s", exc)
 
     def install_update(self) -> dict:
+        if msix.is_packaged():
+            msg = (
+                "Оновлення керуються автоматично через Microsoft Store."
+                if self._s.language == "uk"
+                else "Updates are managed automatically through Microsoft Store."
+            )
+            return {"ok": False, "managed_by_store": True, "error": msg}
+
         with self._lock:
             if self._updating:
                 msg = (

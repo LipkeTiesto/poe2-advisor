@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from poe2advisor import analysis as analysis_mod
-from poe2advisor import app_api, config, pob
+from poe2advisor import app_api, config, msix, pob
 from poe2advisor import tree as tree_mod
 
 try:
@@ -138,12 +138,12 @@ class TestWebUIE2E(unittest.TestCase):
                             page.evaluate(f"window.onAppEvent && window.onAppEvent({payload});")
 
                         # 1. Version badge + update pill opens Settings update box + check/progress UI
-                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.8.0")
+                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.8.1")
                         self.assertTrue(page.locator("#btn-update-pill").is_hidden())
                         emit("update_available", {
                             "available": True,
                             "latest": "v9.9.9",
-                            "current": "0.8.0",
+                            "current": "0.8.1",
                             "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v9.9.9",
                             "notes": "Updater release notes",
                             "is_installer": True,
@@ -160,7 +160,7 @@ class TestWebUIE2E(unittest.TestCase):
                             "update_info": {
                                 "available": True,
                                 "latest": "v9.9.9",
-                                "current": "0.8.0",
+                                "current": "0.8.1",
                                 "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v9.9.9",
                                 "is_installer": True,
                             },
@@ -322,6 +322,8 @@ class TestWebUIE2E(unittest.TestCase):
 
                         # 4. All 15 Core Stats inputs + ascendancy + saving name updates #badge-title
                         page.click(".nav-item[data-view='import']")
+                        self.assertEqual(page.locator("#btn-copy-email").count(), 0)
+                        self.assertEqual(page.locator("#oauth-email-tpl").count(), 0)
                         self.assertEqual(page.locator("#m-ascendancy").count(), 1)
                         for sid in (
                             "Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "CombinedDPS",
@@ -737,6 +739,21 @@ class TestWebUIE2E(unittest.TestCase):
                                     "document.documentElement.scrollWidth - document.documentElement.clientWidth"
                                 )
                                 self.assertLessEqual(overflow, 1, f"Horizontal overflow on {view}: {overflow}px")
+
+                        # 11. Store-packaged (MSIX) mode hides self-updater and HKCU Run toggle
+                        with mock.patch.object(msix, "is_packaged", return_value=True):
+                            page.set_viewport_size({"width": 1280, "height": 800})
+                            page.reload(wait_until="domcontentloaded")
+                            page.evaluate("window.dispatchEvent(new Event('pywebviewready'));")
+                            page.wait_for_function("document.documentElement.dataset.appReady === '1'")
+                            self.assertTrue(page.locator("#btn-update-pill").is_hidden())
+                            page.click("#btn-open-settings")
+                            page.wait_for_selector("#settings-modal:not([hidden])")
+                            self.assertTrue(page.locator("#btn-check-updates").is_hidden())
+                            self.assertTrue(page.locator("#s-start-windows-row").is_hidden())
+                            self.assertTrue(page.locator("#s-store-startup-row").is_visible())
+                            self.assertTrue(page.locator("#btn-open-startup-settings").is_visible())
+                            self.assertIn("Microsoft Store", page.locator("#s-update-status").inner_text())
 
                         browser.close()
         finally:

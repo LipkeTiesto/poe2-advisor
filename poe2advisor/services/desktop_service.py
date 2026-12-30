@@ -9,7 +9,7 @@ import threading
 import webbrowser
 from pathlib import Path
 
-from .. import client_log, clipboard, config, i18n, logging_setup, manual
+from .. import client_log, clipboard, config, i18n, logging_setup, manual, msix
 from .. import hotkeys as hotkeys_mod
 from .. import profiles as profiles_mod
 from .. import tray as tray_mod
@@ -445,13 +445,14 @@ class DesktopServiceMixin:
         self._hotkeys = hotkeys_mod.HotkeyManager()
         self._hotkeys.start()
         self._sync_hotkeys()
-        if sys.platform == "win32" and self._s.start_with_windows:
+        if sys.platform == "win32" and self._s.start_with_windows and not msix.is_packaged():
             try:
                 tray_mod.set_start_with_windows(True)
             except Exception as exc:
                 log.warning("Failed to ensure startup registry entry: %s", exc)
         threading.Thread(target=self._load_leagues_bg, daemon=True).start()
-        threading.Thread(target=self._check_updates_bg, daemon=True).start()
+        if not msix.is_packaged():
+            threading.Thread(target=self._check_updates_bg, daemon=True).start()
 
     def _stop_background(self) -> None:
         if self._hotkeys:
@@ -492,6 +493,17 @@ class DesktopServiceMixin:
         except Exception as exc:
             log.warning("Failed to open logs folder %s: %s", target, exc)
             return {"ok": False, "error": i18n.t("logs_open_err", err=str(exc)), "path": str(target)}
+
+    def open_startup_settings(self) -> dict:
+        if os.name != "nt":
+            return {"ok": False, "error": "Windows only"}
+        uri = "ms-settings:startupapps"
+        try:
+            os.startfile(uri)  # type: ignore[attr-defined]
+            return {"ok": True, "uri": uri}
+        except Exception as exc:
+            log.warning("Failed to open startup settings (%s): %s", uri, exc)
+            return {"ok": False, "error": str(exc)}
 
     def get_clipboard_text(self) -> dict:
         return {"ok": True, "text": clipboard.get_clipboard_text()}

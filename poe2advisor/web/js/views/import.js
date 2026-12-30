@@ -101,7 +101,6 @@ export function renderOAuth() {
   const pill = $("oauth-state-pill");
   pill.textContent = s.oauth_signed_in ? tr("oauth_connected") : tr("oauth_disconnected");
   pill.className = `status-pill ${s.oauth_signed_in ? "ok" : ""}`;
-  $("oauth-email-tpl").textContent = state.oauthEmailTpl || "";
 }
 
 export function fillOAuthChars(chars) {
@@ -265,7 +264,6 @@ export function wireImportView() {
     });
     if (res.ok) {
       state.settings = res.settings;
-      state.oauthEmailTpl = res.oauth_email_template;
       renderOAuth();
       toast(tr("saved"), "ok");
     }
@@ -296,10 +294,6 @@ export function wireImportView() {
       applyImportedCharacter(res);
       toast(name, "ok");
     } else toast(res.error, "err");
-  };
-  $("btn-copy-email").onclick = async () => {
-    await api().copy_text($("oauth-email-tpl").textContent);
-    toast(tr("copied"), "ok");
   };
 
   $("btn-pob-paste").onclick = async () => {

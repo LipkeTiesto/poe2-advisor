@@ -15,7 +15,7 @@ if (-not $Version) {
 $ver = $Version.TrimStart("v", "V")
 
 Write-Host "Building PoE2 Advisor v$ver (onedir)..."
-& ".\build_exe.ps1" -Mode onedir
+& ".\build_exe.ps1" -Mode onedir -Version $ver
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }

@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from poe2advisor import __version__, config, logging_setup
+from poe2advisor import __version__, config, logging_setup, msix
 from poe2advisor.app_api import Bridge
 
 log = logging.getLogger("poe2advisor.main")
@@ -241,7 +241,13 @@ def _release_single_instance() -> None:
 def main() -> None:
     smoke = "--smoke-test" in sys.argv
     logging_setup.setup_logging(install_hooks=not smoke)
-    log.info("Starting PoE2 Advisor v%s (platform=%s, smoke=%s)", __version__, sys.platform, smoke)
+    log.info(
+        "Starting PoE2 Advisor v%s (platform=%s, smoke=%s, packaged=%s)",
+        __version__,
+        sys.platform,
+        smoke,
+        msix.is_packaged(),
+    )
 
     mimetypes.add_type("application/javascript", ".js")
     mimetypes.add_type("application/javascript", ".mjs")
@@ -286,10 +292,11 @@ def main() -> None:
         logging_setup.close_logging()
         return
 
-    try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(f"PoE2Advisor.App.{__version__}")
-    except Exception as exc:
-        log.debug("Failed to set AppUserModelID: %s", exc)
+    if not msix.is_packaged():
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(f"PoE2Advisor.App.{__version__}")
+        except Exception as exc:
+            log.debug("Failed to set AppUserModelID: %s", exc)
 
     import webview
 

@@ -13,3 +13,4 @@ Thumbs.db
 *.pem
 *.key
 config.json
+.ruff_cache/

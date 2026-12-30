@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import ctypes
 import json
+import logging
 import os
 import tempfile
 import time
@@ -11,6 +13,8 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from . import __version__
+
+log = logging.getLogger(__name__)
 
 APP_NAME = "PoE2Advisor"
 USER_AGENT = f"PoE2Advisor/{__version__} (+https://github.com/LipkeTiesto/poe2-advisor)"
@@ -50,7 +54,8 @@ def protect_secret(plain: str) -> str:
         finally:
             ctypes.windll.kernel32.LocalFree(blob_out.pbData)
         return _DPAPI_PREFIX + base64.b64encode(enc).decode("ascii")
-    except Exception:
+    except Exception as exc:
+        log.warning("DPAPI protect_secret failed: %s", exc)
         return plain
 
 
@@ -81,7 +86,8 @@ def unprotect_secret(stored: str) -> str:
         finally:
             ctypes.windll.kernel32.LocalFree(blob_out.pbData)
         return dec.decode("utf-8")
-    except Exception:
+    except Exception as exc:
+        log.warning("DPAPI unprotect_secret failed: %s", exc)
         return ""
 
 
@@ -96,6 +102,16 @@ def cache_dir() -> Path:
     p = app_dir() / "cache"
     p.mkdir(parents=True, exist_ok=True)
     return p
+
+
+def logs_dir() -> Path:
+    p = _path().parent / "logs"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def log_file_path() -> Path:
+    return logs_dir() / "app.log"
 
 
 def manual_profile_path() -> Path:
@@ -220,8 +236,10 @@ def load() -> Settings:
         s.api_keys = {k: unprotect_secret(str(v)) for k, v in (s.api_keys or {}).items() if v}
         s.oauth_access_token = unprotect_secret(str(s.oauth_access_token or ""))
         s.oauth_refresh_token = unprotect_secret(str(s.oauth_refresh_token or ""))
-    except Exception:
+    except FileNotFoundError:
         pass
+    except Exception as exc:
+        log.warning("Failed to load config.json: %s", exc)
     return clamp_overlay_settings(s)
 
 
@@ -244,10 +262,8 @@ def atomic_write_text(path: Path, text: str, encoding: str = "utf-8", chmod_600:
             f.flush()
             os.fsync(f.fileno())
         if chmod_600 and os.name != "nt":
-            try:
+            with contextlib.suppress(OSError):
                 os.chmod(tmp_path, 0o600)
-            except OSError:
-                pass
         for attempt in range(5):
             try:
                 os.replace(tmp_path, target)
@@ -258,10 +274,8 @@ def atomic_write_text(path: Path, text: str, encoding: str = "utf-8", chmod_600:
                 time.sleep(0.05)
     except Exception:
         if tmp_path:
-            try:
+            with contextlib.suppress(OSError):
                 Path(tmp_path).unlink(missing_ok=True)
-            except OSError:
-                pass
         raise
 
 

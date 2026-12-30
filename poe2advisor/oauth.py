@@ -105,7 +105,7 @@ def authorize(settings, timeout: int = 180) -> dict:
                 f"<div style='background:#1b1b1e;border:1px solid #2c2c31;border-radius:8px;padding:28px 36px;text-align:center'>"
                 f"<h2 style='margin:0 0 8px;color:{color}'>PoE2 Advisor</h2>"
                 f"<p style='margin:0;color:#aaaaaa'>{html.escape(msg)}</p></div></body></html>"
-            ).encode("utf-8")
+            ).encode()
             self.send_response(200 if ok else 400)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))

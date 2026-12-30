@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 
 from .analysis import Analysis
 from .items import STAT_LABELS
+
+log = logging.getLogger(__name__)
 
 LANG_NAMES = {"uk": "Ukrainian (keep in-game terms such as skill, gem, item and stat names in English)",
               "en": "English"}
@@ -344,7 +347,8 @@ def extract_structured_all(text: str) -> tuple[str, list, list, list]:
                 passives_spec = parsed.get("passives", []) if isinstance(parsed.get("passives"), list) else []
             else:
                 trade_spec, goals_spec, passives_spec = [], [], []
-        except Exception:
+        except Exception as exc:
+            log.debug("Failed to parse structured JSON block from AI reply: %s", exc)
             trade_spec, goals_spec, passives_spec = [], [], []
         return (text[:last.start()] + text[last.end():]).strip(), trade_spec, goals_spec, passives_spec
 

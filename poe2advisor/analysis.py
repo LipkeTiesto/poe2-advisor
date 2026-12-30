@@ -6,8 +6,15 @@ from dataclasses import dataclass, field
 
 from . import tree as tree_mod
 from .items import (
-    CASTER_WEAPON_CLASSES, GEAR_SLOTS, MARTIAL_WEAPON_CLASSES, WEAPON_SWAP_SLOTS,
-    Item, empty_sockets, extract_stats, infer_item_class, score,
+    CASTER_WEAPON_CLASSES,
+    GEAR_SLOTS,
+    MARTIAL_WEAPON_CLASSES,
+    WEAPON_SWAP_SLOTS,
+    Item,
+    empty_sockets,
+    extract_stats,
+    infer_item_class,
+    score,
 )
 from .pob import Build
 

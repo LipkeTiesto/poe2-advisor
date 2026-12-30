@@ -13,7 +13,7 @@
       <div class="titlebar-left pywebview-drag-region">
         <img src="icon.png" class="titlebar-icon" alt="" />
         <span class="titlebar-title" data-i18n="app_title">PoE2 Порадник</span>
-        <span class="titlebar-ver" id="app-ver">v0.7.3</span>
+        <span class="titlebar-ver" id="app-ver">v0.8.0</span>
         <button class="update-pill" id="btn-update-pill" hidden></button>
         <span id="status-text" class="status-chip"></span>
       </div>
@@ -528,10 +528,20 @@
             </label>
           </div>
         </div>
+        <div class="settings-section" id="s-diagnostics-section">
+          <h3 data-i18n="s_backup_diag_title">Профілі та діагностика</h3>
+          <p class="muted small" data-i18n="s_backup_hint" style="margin-bottom:10px">Експорт зберігає персонажів, цілі, дерево й чат — без API-ключів і OAuth-токенів.</p>
+          <div class="btn-row" style="flex-wrap:wrap">
+            <button type="button" class="btn-secondary small" id="btn-export-profile" data-i18n="s_export_profile">Експорт профілю (.json)</button>
+            <button type="button" class="btn-secondary small" id="btn-export-backup" data-i18n="s_export_backup">Бекап усіх (.zip)</button>
+            <button type="button" class="btn-secondary small" id="btn-import-backup" data-i18n="s_import_backup">Імпорт (.json / .zip)</button>
+            <button type="button" class="btn-secondary small" id="btn-open-logs" data-i18n="s_open_logs">Відкрити папку логів</button>
+          </div>
+        </div>
         <div class="update-box" id="update-box">
           <div class="update-head">
             <h3 data-i18n="s_updates">Оновлення</h3>
-            <span class="titlebar-ver" id="s-cur-ver">v0.7.3</span>
+            <span class="titlebar-ver" id="s-cur-ver">v0.8.0</span>
           </div>
           <div id="s-update-status" class="muted small"></div>
           <div id="s-update-notes" class="update-notes md" hidden></div>
@@ -556,6 +566,6 @@
   <!-- Toast inside app -->
   <div id="app-toast" class="app-toast" hidden></div>
 
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

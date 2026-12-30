@@ -1,7 +1,9 @@
 """Multi-character profiles and per-profile persistent chat history storage."""
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
 import shutil
 import uuid
 from dataclasses import asdict
@@ -9,6 +11,8 @@ from pathlib import Path
 
 from . import config, pob
 from .items import Item
+
+log = logging.getLogger(__name__)
 
 DEFAULT_ID = "default"
 MAX_CHAT_MESSAGES = 40
@@ -40,10 +44,8 @@ def build_snapshot_path(profile_id: str) -> Path:
 def save_build_snapshot(path: Path, source: str, build: pob.Build | None, pob_code: str = "") -> None:
     """Persist an imported PoB2/OAuth build snapshot, or delete it when active source is manual."""
     if source not in ("pob", "oauth") or build is None:
-        try:
+        with contextlib.suppress(OSError):
             Path(path).unlink(missing_ok=True)
-        except OSError:
-            pass
         return
     payload = {
         "source": source,
@@ -143,7 +145,8 @@ def load_build_snapshot(path: Path) -> dict | None:
             "pob_code": str(data.get("pob_code") or ""),
             "build": b,
         }
-    except Exception:
+    except Exception as exc:
+        log.warning("Failed to load build snapshot %s: %s", p, exc)
         return None
 
 
@@ -171,8 +174,8 @@ def load_index() -> dict:
                         if isinstance(x, dict) and x.get("id")
                     ],
                 }
-        except Exception:
-            pass
+        except Exception as exc:
+            log.warning("Failed to load profiles index %s: %s", p, exc)
     return {
         "active_id": DEFAULT_ID,
         "profiles": [{
@@ -279,7 +282,8 @@ def load_chat(path: Path) -> dict:
             "char_snap": char_snap,
             "ai_passives": clean_passives,
         }
-    except Exception:
+    except Exception as exc:
+        log.warning("Failed to load chat %s: %s", path, exc)
         return {"history": [], "started_direct": False, "first_direct_q": "", "char_snap": None, "ai_passives": []}
 
 
@@ -307,5 +311,5 @@ def save_chat(
             "ai_passives": clean_passives,
         }
         config.atomic_write_text(Path(path), json.dumps(payload, ensure_ascii=False, indent=2))
-    except Exception:
-        pass
+    except Exception as exc:
+        log.warning("Failed to save chat %s: %s", path, exc)

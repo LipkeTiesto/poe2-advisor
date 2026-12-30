@@ -1,0 +1,82 @@
+{
+  "uncut_gem": {
+    "color": "#4db6ac",
+    "uk": "Необроблений гем",
+    "en": "Uncut Gem"
+  },
+  "skill_gem": {
+    "color": "#4db6ac",
+    "uk": "Гем вміння",
+    "en": "Skill Gem"
+  },
+  "support_gem": {
+    "color": "#4db6ac",
+    "uk": "Гем підтримки",
+    "en": "Support Gem"
+  },
+  "augment": {
+    "color": "#b8a77f",
+    "uk": "Аугмент / Руна",
+    "en": "Augment / Rune"
+  },
+  "omen": {
+    "color": "#b8a77f",
+    "uk": "Омен (Ритуал)",
+    "en": "Omen (Ritual)"
+  },
+  "currency": {
+    "color": "#b8a77f",
+    "uk": "Валюта / Крафт",
+    "en": "Currency / Craft"
+  },
+  "jewel": {
+    "color": "#8f93f0",
+    "uk": "Самоцвіт (Jewel)",
+    "en": "Jewel"
+  },
+  "waystone": {
+    "color": "#aaaaaa",
+    "uk": "Waystone (Карта)",
+    "en": "Waystone (Map)"
+  },
+  "tablet": {
+    "color": "#aaaaaa",
+    "uk": "Табличка Атласу",
+    "en": "Atlas Tablet"
+  },
+  "trial": {
+    "color": "#b8a77f",
+    "uk": "Випробування",
+    "en": "Trial Key / Relic"
+  },
+  "fragment": {
+    "color": "#b8a77f",
+    "uk": "Фрагмент / Бос",
+    "en": "Fragment / Boss"
+  },
+  "flask": {
+    "color": "#aaaaaa",
+    "uk": "Флакон",
+    "en": "Flask"
+  },
+  "charm": {
+    "color": "#aaaaaa",
+    "uk": "Шарм (Charm)",
+    "en": "Charm"
+  },
+  "weapon": {
+    "color": "#aaaaaa",
+    "uk": "Зброя",
+    "en": "Weapon"
+  },
+  "gear": {
+    "color": "#aaaaaa",
+    "uk": "Екіпіровка",
+    "en": "Gear"
+  },
+  "other": {
+    "color": "#aaaaaa",
+    "uk": "Предмет",
+    "en": "Item"
+  }
+}

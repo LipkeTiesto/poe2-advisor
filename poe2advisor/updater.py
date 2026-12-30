@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import re
 import subprocess
@@ -12,6 +13,8 @@ import requests
 
 from . import __version__, config
 from .config import USER_AGENT
+
+log = logging.getLogger(__name__)
 
 REPO = "LipkeTiesto/poe2-advisor"
 RELEASES_API = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -104,7 +107,8 @@ def check_latest_release(current_version: str | None = None, timeout: int = 8) -
             "notes": str(data.get("body") or "").strip()[:1500],
             "is_installer": bool(asset_name.lower().endswith(".exe")),
         }
-    except Exception:
+    except Exception as exc:
+        log.warning("Failed to check latest GitHub release: %s", exc)
         return None
 
 
@@ -141,7 +145,8 @@ def fetch_expected_sha256(sha256_url: str, asset_name: str, timeout: int = 10) -
         if r.status_code != 200:
             return ""
         return parse_sha256sums(r.text, asset_name)
-    except Exception:
+    except Exception as exc:
+        log.warning("Failed to fetch SHA256SUMS.txt: %s", exc)
         return ""
 
 

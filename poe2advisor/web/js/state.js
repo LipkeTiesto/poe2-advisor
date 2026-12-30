@@ -1,0 +1,121 @@
+// Shared application state, constants, and cross-view hook registry.
+export const GEAR_SLOTS = ["Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt"];
+
+export const MANUAL_STAT_KEYS = [
+  "Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "CombinedDPS",
+  "Armour", "Evasion", "FireResist", "ColdResist", "LightningResist", "ChaosResist",
+  "Str", "Dex", "Int",
+];
+
+export const TREE_KIND_NAME = ["normal", "notable", "keystone", "jewel", "start"];
+
+export let state = {
+  settings: null,
+  leagues: [],
+  manual: null,
+  analysis: null,
+  trade: [],
+  goals: [],
+  chat: [],
+  aiPassives: [],
+  showAiRoute: true,
+  aiRouteFocusId: null,
+  profiles: [],
+  activeProfileId: "default",
+  aiThinking: false,
+  aiStreamingText: "",
+  aiRetryText: "",
+  aiError: null,
+  detectedClientLog: "",
+  recentClientChars: [],
+  compare: null,
+  compareHistory: [],
+  compareAi: "",
+  compareAiThinking: false,
+  compareAiStreaming: "",
+  compareAiRetryText: "",
+  priceCheck: null,
+  priceCheckLoading: false,
+  pcFloor: 0.8,
+  pcSelected: null,
+  weaponSet: 1,
+  treeData: null,
+  treeSummary: null,
+  treeLoading: false,
+  treeError: "",
+  treeFilter: "all",
+  treeSearch: "",
+  treeAutoPath: true,
+  updateInfo: null,
+  updateChecking: false,
+  updateProgress: null,
+  updateError: "",
+  highlightTradeSlot: "",
+  selectedSlot: null,
+  captureMode: false,
+  oauthEmailTpl: "",
+};
+
+export const treeView = {
+  tx: 0,
+  ty: 0,
+  scale: 0.024,
+  dragging: false,
+  moved: false,
+  startX: 0,
+  startY: 0,
+  hoverId: null,
+  pickerNodeId: null,
+  lastSyncedAsc: "",
+  lastSyncedCls: "",
+  nodeMap: new Map(),
+  nodeList: [],
+  adj: new Map(),
+  switchOpts: {},
+  unlockReqs: {},
+  variantReqs: {},
+  variantOpts: {},
+  choiceGroups: {},
+  ascMeta: [],
+  ascMetaMap: new Map(),
+  classStarts: [],
+  ascByClass: {},
+  nearbyIds: new Set(),
+  matchIds: new Set(),
+  hoverPathNodes: new Set(),
+  hoverPathEdgeKeys: new Set(),
+  fitted: false,
+  wired: false,
+};
+
+export function resetTreeFit() {
+  treeView.fitted = false;
+  treeView.lastSyncedAsc = "";
+  treeView.lastSyncedCls = "";
+}
+
+// Cross-view callbacks populated by app.js during module boot to keep ES module imports a strict DAG.
+export const hooks = {
+  renderAll: () => {},
+  renderOverview: () => {},
+  renderGoals: () => {},
+  renderManual: () => {},
+  renderPassives: () => {},
+  renderChat: () => {},
+  renderTrade: () => {},
+  renderCompare: () => {},
+  renderBadge: () => {},
+  renderProfiles: () => {},
+  renderLeagues: () => {},
+  renderUpdatePill: () => {},
+  renderUpdateBox: () => {},
+  renderTreeSidebar: () => {},
+  renderTreeAiRouteCard: () => {},
+  renderAiPassivePlan: () => {},
+  applyImportedCharacter: () => {},
+  switchView: () => {},
+  ensureTreeLoaded: async () => {},
+  resizeTreeCanvas: () => {},
+  drawTreeCanvas: () => {},
+  closeVariantPicker: () => {},
+};

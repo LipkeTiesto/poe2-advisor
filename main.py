@@ -2,13 +2,17 @@
 from __future__ import annotations
 
 import ctypes
+import logging
+import mimetypes
 import sys
 import threading
 import time
 from pathlib import Path
 
-from poe2advisor import __version__, config
+from poe2advisor import __version__, config, logging_setup
 from poe2advisor.app_api import Bridge
+
+log = logging.getLogger("poe2advisor.main")
 
 
 def _resource_path(rel: str) -> Path:
@@ -56,8 +60,8 @@ def _apply_win32_chrome(title: str, icon_path: Path) -> None:
                 user32.SendMessageW(hwnd, WM_SETICON, 0, h_small)
             if h_big:
                 user32.SendMessageW(hwnd, WM_SETICON, 1, h_big)
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("Failed to apply Win32 chrome: %s", exc)
 
 
 _WNDPROC_REF = None  # keeps the ctypes callback alive as long as the window
@@ -79,8 +83,8 @@ def _enable_native_frame(win, on_session_end=None) -> None:
         if args.IsSuccess:
             try:
                 sender.CoreWebView2.Settings.IsNonClientRegionSupportEnabled = True
-            except Exception:
-                pass  # old WebView2 runtime: pywebview's own drag region still moves the window
+            except Exception as exc:
+                log.debug("WebView2 non-client region support unavailable: %s", exc)
 
     form.webview.CoreWebView2InitializationCompleted += on_core_ready
 
@@ -118,8 +122,8 @@ def _enable_native_frame(win, on_session_end=None) -> None:
         if msg in (WM_QUERYENDSESSION, WM_ENDSESSION) and on_session_end is not None:
             try:
                 on_session_end()
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("Session end callback failed: %s", exc)
         if msg == WM_WINDOWPOSCHANGED:
             # Windows has already restored the right size. WinForms then sets its own, computed
             # without a frame, and the window would shrink on every restore: ignore that one.
@@ -186,8 +190,8 @@ def _focus_existing_window() -> None:
                 user32.ShowWindow(hwnd, _SW_RESTORE)
                 user32.SetForegroundWindow(hwnd)
                 return
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("Failed to focus existing window: %s", exc)
 
 
 def _acquire_single_instance(name: str = "Local\\PoE2Advisor_SingleInstance_v1") -> bool:
@@ -214,7 +218,8 @@ def _acquire_single_instance(name: str = "Local\\PoE2Advisor_SingleInstance_v1")
             return False
         _SINGLE_INSTANCE_HANDLE = handle
         return True
-    except Exception:
+    except Exception as exc:
+        log.warning("Failed to acquire single-instance mutex: %s", exc)
         return True
 
 
@@ -227,45 +232,74 @@ def _release_single_instance() -> None:
         return
     try:
         ctypes.windll.kernel32.CloseHandle(handle)
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("Failed to close single-instance mutex handle: %s", exc)
     finally:
         _SINGLE_INSTANCE_HANDLE = None
 
 
 def main() -> None:
+    smoke = "--smoke-test" in sys.argv
+    logging_setup.setup_logging(install_hooks=not smoke)
+    log.info("Starting PoE2 Advisor v%s (platform=%s, smoke=%s)", __version__, sys.platform, smoke)
+
+    mimetypes.add_type("application/javascript", ".js")
+    mimetypes.add_type("application/javascript", ".mjs")
+    mimetypes.add_type("text/css", ".css")
+
     index_path = _resource_path("poe2advisor/web/index.html")
     web_icon = _resource_path("poe2advisor/web/icon.png")
     ico_path = _resource_path("assets/icon.ico")
     settings = config.load()
     bridge = Bridge(settings)
 
-    if "--smoke-test" in sys.argv:
-        assert index_path.exists(), f"Missing UI file: {index_path}"
-        assert web_icon.exists(), f"Missing web icon: {web_icon}"
-        assert ico_path.exists(), f"Missing exe icon: {ico_path}"
-        state = bridge.get_init_state()
-        assert "settings" in state and "manual" in state
-        if sys.stdout is not None:
-            print("SMOKE OK")
+    if smoke:
+        try:
+            assert index_path.exists(), f"Missing UI file: {index_path}"
+            assert _resource_path("poe2advisor/web/app.js").exists(), "Missing web entrypoint: app.js"
+            assert web_icon.exists(), f"Missing web icon: {web_icon}"
+            assert ico_path.exists(), f"Missing exe icon: {ico_path}"
+            for rel in (
+                "poe2advisor/web/js/state.js",
+                "poe2advisor/web/js/i18n.js",
+                "poe2advisor/web/js/api.js",
+                "poe2advisor/web/js/markdown.js",
+                "poe2advisor/web/js/tree_canvas.js",
+                "poe2advisor/data/explain_badges.json",
+                "poe2advisor/data/explain_currency.json",
+                "poe2advisor/data/explain_items.json",
+                "poe2advisor/data/explain_gems.json",
+            ):
+                p = _resource_path(rel)
+                assert p.exists(), f"Missing required asset: {p}"
+            state = bridge.get_init_state()
+            assert "settings" in state and "manual" in state
+            log.info("Smoke test OK")
+            if sys.stdout is not None:
+                print("SMOKE OK")
+        finally:
+            logging_setup.close_logging()
         return
 
     if not _acquire_single_instance():
+        log.info("Another instance is already running; exiting")
+        logging_setup.close_logging()
         return
 
     try:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(f"PoE2Advisor.App.{__version__}")
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("Failed to set AppUserModelID: %s", exc)
 
     import webview
+
     from poe2advisor.tray import SystemTray
 
     start_minimized = "--minimized" in sys.argv and sys.platform == "win32"
     title = "PoE2 Порадник" if settings.language == "uk" else "PoE2 Advisor"
     win = webview.create_window(
         title,
-        url=index_path.as_uri(),
+        url=str(index_path),
         js_api=bridge,
         width=1240,
         height=840,
@@ -321,10 +355,12 @@ def main() -> None:
     win.events.closed += on_closed
     bridge._start_background()
     try:
-        webview.start(gui="edgechromium")
+        webview.start(gui="edgechromium", http_server=True)
     finally:
         bridge._stop_background()
         _release_single_instance()
+        log.info("PoE2 Advisor shutting down")
+        logging_setup.close_logging()
 
 
 if __name__ == "__main__":

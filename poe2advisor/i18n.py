@@ -1,6 +1,10 @@
 """UI strings (Ukrainian / English)."""
 from __future__ import annotations
 
+import logging
+
+log = logging.getLogger(__name__)
+
 # The web UI keeps the same names in app.js (I18N.uk.slots)
 SLOTS_UK = {
     "Weapon 1": "Зброя 1", "Weapon 2": "Зброя 2",
@@ -40,6 +44,10 @@ _T = {
     "issue_empty_sockets": ("Порожні сокети під руни ({count}): {slot}", "{slot}: {count} empty rune socket(s)"),
     "issue_empty_slot": ("Порожній слот: {slot}", "Empty slot: {slot}"),
     "issue_low_rarity": ("{slot} — лише {rarity} предмет", "{slot} is only a {rarity} item"),
+    "backup_invalid": ("Некоректний файл резервної копії.", "Invalid backup file."),
+    "backup_empty": ("У файлі резервної копії немає профілів.", "No profiles found in backup file."),
+    "backup_write_err": ("Не вдалося зберегти резервну копію: {err}", "Failed to save backup: {err}"),
+    "logs_open_err": ("Не вдалося відкрити папку логів: {err}", "Failed to open logs folder: {err}"),
 }
 
 _lang = "uk"
@@ -66,6 +74,7 @@ def t(key: str, **kw) -> str:
     if kw:
         try:
             return s.format(**kw)
-        except Exception:
+        except Exception as exc:
+            log.debug("i18n format error for key %r: %s", key, exc)
             return s
     return s

@@ -4,9 +4,12 @@ from __future__ import annotations
 import base64
 import ctypes
 import io
+import logging
 import threading
 import time
 from ctypes import wintypes
+
+log = logging.getLogger(__name__)
 
 CF_UNICODETEXT = 13
 GMEM_MOVEABLE = 0x0002
@@ -82,7 +85,8 @@ def get_clipboard_text() -> str:
             return ctypes.wstring_at(ptr)
         finally:
             kernel32.GlobalUnlock(handle)
-    except Exception:
+    except Exception as exc:
+        log.debug("get_clipboard_text failed: %s", exc)
         return ""
     finally:
         user32.CloseClipboard()
@@ -105,7 +109,8 @@ def set_clipboard_text(text: str) -> bool:
         ctypes.memmove(ptr, data, len(data))
         kernel32.GlobalUnlock(hmem)
         return bool(user32.SetClipboardData(CF_UNICODETEXT, hmem))
-    except Exception:
+    except Exception as exc:
+        log.debug("set_clipboard_text failed: %s", exc)
         return False
     finally:
         user32.CloseClipboard()
@@ -123,7 +128,8 @@ def get_clipboard_image_b64(max_dim: int = 1600) -> tuple[str, str] | None:
             return None
         try:
             img = Image.open(img[0])
-        except Exception:
+        except Exception as exc:
+            log.debug("Failed to open copied image path %s: %s", img[0], exc)
             return None
     if not isinstance(img, Image.Image):
         return None
@@ -171,6 +177,6 @@ class ClipboardWatcher:
                     if txt and (txt != self._last_text or now - self._last_time > 1.0):
                         self._last_text, self._last_time = txt, now
                         self._on_text(txt)
-            except Exception:
-                pass
+            except Exception as exc:
+                log.warning("ClipboardWatcher error: %s", exc)
             time.sleep(self._interval)

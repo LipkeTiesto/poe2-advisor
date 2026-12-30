@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import difflib
 import json
+import logging
 import re
 import statistics
 import threading
@@ -15,6 +16,8 @@ import requests
 
 from . import economy
 from .config import USER_AGENT, atomic_write_text, cache_dir
+
+log = logging.getLogger(__name__)
 
 BASE = "https://www.pathofexile.com"
 HEADERS = {"User-Agent": USER_AGENT, "Content-Type": "application/json"}
@@ -113,7 +116,7 @@ def _request(method: str, url: str, **kw) -> requests.Response:
         # respect rule state proactively
         state = r.headers.get("X-Rate-Limit-Ip-State", "")
         rules = r.headers.get("X-Rate-Limit-Ip", "")
-        for st, ru in zip(state.split(","), rules.split(",")):
+        for st, ru in zip(state.split(","), rules.split(","), strict=False):
             try:
                 hits, period, _ = map(int, st.split(":"))
                 maxh, _, _ = map(int, ru.split(":"))
@@ -128,8 +131,9 @@ def _request(method: str, url: str, **kw) -> requests.Response:
 def leagues() -> list[str]:
     try:
         r = requests.get(f"{BASE}/api/trade2/data/leagues", headers=HEADERS, timeout=15)
-        return [l["id"] for l in r.json().get("result", []) if l.get("realm") == "poe2"]
-    except Exception:
+        return [lg["id"] for lg in r.json().get("result", []) if lg.get("realm") == "poe2"]
+    except Exception as exc:
+        log.warning("Failed to fetch PoE2 leagues: %s", exc)
         return ["Standard"]
 
 
@@ -154,7 +158,8 @@ def _load_stats() -> list:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             data = data if data.get("result") else None
-        except Exception:
+        except Exception as exc:
+            log.warning("Failed to read cached trade stats %s: %s", path, exc)
             data = None
     if data is None:
         r = requests.get(f"{BASE}/api/trade2/data/stats", headers=HEADERS, timeout=30)
@@ -539,8 +544,8 @@ def _format_age(indexed_iso: str) -> str:
         raw = str(indexed_iso).replace("Z", "+00:00")
         ts = dt.datetime.fromisoformat(raw)
         if ts.tzinfo is None:
-            ts = ts.replace(tzinfo=dt.timezone.utc)
-        secs = max(0.0, (dt.datetime.now(dt.timezone.utc) - ts).total_seconds())
+            ts = ts.replace(tzinfo=dt.UTC)
+        secs = max(0.0, (dt.datetime.now(dt.UTC) - ts).total_seconds())
         if secs < 60:
             return "<1m"
         if secs < 3600:
@@ -554,17 +559,18 @@ def _format_age(indexed_iso: str) -> str:
 
 def _median_age_seconds(indexed_list: list[str]) -> str:
     ages: list[tuple[float, str]] = []
-    now = dt.datetime.now(dt.timezone.utc)
+    now = dt.datetime.now(dt.UTC)
     for iso in indexed_list:
         if not iso:
             continue
         try:
-            ts = dt.datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+            ts = dt.datetime.fromisoformat(str(iso))
             if ts.tzinfo is None:
-                ts = ts.replace(tzinfo=dt.timezone.utc)
+                ts = ts.replace(tzinfo=dt.UTC)
             secs = max(0.0, (now - ts).total_seconds())
             ages.append((secs, _format_age(iso)))
-        except Exception:
+        except Exception as exc:
+            log.debug("Skipping invalid trade listing timestamp %r: %s", iso, exc)
             continue
     if not ages:
         return ""

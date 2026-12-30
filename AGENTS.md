@@ -4,18 +4,22 @@ Instructions for AI coding agents and contributors working in this repository.
 
 ## Project Structure
 
-- `main.py` — Desktop entry point (`pywebview` WebView2 shell, `--smoke-test`, Win32 chrome & single-instance mutex).
+- `main.py` — Desktop entry point (`pywebview` WebView2 shell, `http_server=True`, rotating logs, `--smoke-test`, Win32 chrome & single-instance mutex).
 - `poe2advisor/` — Python backend modules:
-  - `app_api.py` — `Bridge` class exposed to JavaScript via `pywebview` `js_api`.
-  - `config.py` — Settings storage (`%APPDATA%\PoE2Advisor\config.json`), DPAPI secret protection, `atomic_write_text()`.
+  - `app_api.py` — `Bridge` class composed from `poe2advisor/services/` mixins and exposed to JavaScript via `pywebview` `js_api`.
+  - `services/` — Cohesive `Bridge` mixins (`desktop_service.py`, `profiles_service.py`, `import_service.py`, `ai_service.py`, `trade_service.py`, `tree_service.py`, `updater_service.py`).
+  - `config.py` — Settings storage (`%APPDATA%\PoE2Advisor\config.json`), log paths, DPAPI secret protection, `atomic_write_text()`.
+  - `logging_setup.py` — Rotating UTF-8 file logging with secret redaction and uncaught exception hooks.
+  - `backup.py` — Secret-free `.json` / `.zip` profile export and import.
   - `profiles.py` — Multi-character profiles, persistent chat, and PoB2/OAuth build snapshot storage.
   - `manual.py`, `pob.py`, `oauth.py`, `tree.py` — Character import and passive tree loading.
-  - `items.py`, `analysis.py`, `compare.py`, `explain.py` — Parsing, rule-based build analysis, comparison, and universal UK/EN item explainer.
-  - `trade.py`, `goals.py`, `client_log.py`, `llm.py`, `prompts.py`, `updater.py`, `clipboard.py`, `popup.py`, `i18n.py`.
-- `poe2advisor/web/` — Dark bilingual (`uk` / `en`) frontend (`index.html`, `app.js`, `style.css`, `icon.png`).
+  - `items.py`, `analysis.py`, `compare.py`, `explain.py` — Parsing, rule-based build analysis, comparison, and universal UK/EN item explainer backed by `poe2advisor/data/*.json`.
+  - `data/` — Bilingual JSON databases (`explain_badges.json`, `explain_currency.json`, `explain_items.json`, `explain_gems.json`).
+  - `trade.py`, `economy.py`, `goals.py`, `client_log.py`, `llm.py`, `prompts.py`, `updater.py`, `clipboard.py`, `popup.py`, `tray.py`, `hotkeys.py`, `i18n.py`.
+- `poe2advisor/web/` — Dark bilingual (`uk` / `en`) ES-module frontend (`index.html`, `app.js`, `js/*`, `js/views/*`, `style.css`, `icon.png`).
 - `installer/PoE2Advisor.iss` — Inno Setup Windows installer script.
-- `tests/` — Unit tests (`test_core.py`) and headless Playwright UI E2E tests (`test_ui_e2e.py`).
-- `.github/workflows/` — `ci.yml` (Linux unit + Playwright E2E, Windows unit, Windows installer) and `release.yml` (tag-triggered release with `SHA256SUMS.txt`).
+- `tests/` — Modular unit tests (`test_*.py` + `helpers.py`) and headless Playwright UI E2E tests (`test_ui_e2e.py`).
+- `.github/workflows/` — `ci.yml` (Linux ruff + unit + Playwright E2E, Windows unit, Windows installer) and `release.yml` (tag-triggered release with `SHA256SUMS.txt`).
 - `ROADMAP.md` — Living plan of upcoming milestones and completed versions.
 
 ## Mandatory Roadmap Maintenance
@@ -36,7 +40,7 @@ When bumping the app version (e.g., `X.Y.Z`), update all of these files together
 2. `poe2advisor/web/index.html` — `#app-ver` and `#s-cur-ver` (`vX.Y.Z`)
 3. `installer/PoE2Advisor.iss` — `#define AppVersion "X.Y.Z"`
 4. `README.md` — title, download filename, and `Get-FileHash` example (`vX.Y.Z`)
-5. `tests/test_core.py` — `ser["version"]` assertion
+5. `tests/test_storage_profiles.py` — `ser["version"]` assertion
 6. `tests/test_ui_e2e.py` — `#app-ver` assertion and mock update `current` fields
 7. `ROADMAP.md` — update **Current release**, check off shipped items, move milestone to **Completed Milestones**
 
@@ -47,8 +51,9 @@ After committing on `main`, create and push the release tag (`git tag vX.Y.Z && 
 Run these before committing:
 
 ```bash
-.venv/bin/python -m py_compile main.py poe2advisor/*.py tests/*.py
-node --check poe2advisor/web/app.js
+.venv/bin/python -m py_compile main.py poe2advisor/*.py poe2advisor/services/*.py tests/*.py
+ruff check main.py poe2advisor tests
+find poe2advisor/web -name '*.js' -print0 | xargs -0 -n1 node --check
 APPDATA=/tmp/poe2-smoke .venv/bin/python main.py --smoke-test
 .venv/bin/python -m unittest discover -s tests -v
 ```

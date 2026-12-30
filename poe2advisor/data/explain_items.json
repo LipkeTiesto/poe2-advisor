@@ -1,0 +1,238 @@
+{
+  "waystone_hazards": [
+    {
+      "pattern": "elemental penetration|penetrate\\s+\\d+%?\\s+elemental resistances?",
+      "cond": "all",
+      "uk": "Увага: модифікатор пробиття резистів (Elemental Penetration) — дуже небезпечно!",
+      "en": "Danger: monsters penetrate Elemental Resistances on this Waystone!"
+    },
+    {
+      "pattern": "reduced maximum player resistances",
+      "cond": "all",
+      "uk": "Увага: знижує твій максимальний кап резистів — високий ризик ваншоту.",
+      "en": "Danger: lowers your maximum resistance caps — high one-shot risk."
+    },
+    {
+      "pattern": "cannot leech",
+      "cond": "attack",
+      "uk": "Увага: вимикає Leech — небезпечно, якщо виживання залежить від вампіризму.",
+      "en": "Warning: disables Leech — dangerous if your sustain relies on leech."
+    },
+    {
+      "pattern": "extra chaos damage",
+      "cond": "neg_chaos",
+      "uk": "Увага: додаткова Chaos шкода при твоєму від'ємному Chaos Res!",
+      "en": "Warning: extra Chaos damage while your Chaos Resistance is negative!"
+    },
+    {
+      "pattern": "less recovery rate of energy shield",
+      "cond": "es",
+      "uk": "Увага: ріже відновлення Energy Shield (ти ES-білд).",
+      "en": "Warning: lowers Energy Shield recovery rate on your ES-based build."
+    },
+    {
+      "pattern": "less recovery rate of life",
+      "cond": "life",
+      "uk": "Увага: знижує відновлення Life на цій карті.",
+      "en": "Warning: lowers Life recovery rate on this Waystone."
+    }
+  ],
+  "trials": {
+    "ultimatum": {
+      "what": {
+        "uk": "Ключ до Trial of Chaos (нагороди, Soul Cores та Ascendancy).",
+        "en": "Key to the Trial of Chaos (currency, Soul Cores, and Ascendancy points)."
+      },
+      "where": {
+        "uk": "Використай у Temple of Chaos в Акті 3 / ендгеймі.",
+        "en": "Use at the Temple of Chaos in Act 3 or endgame."
+      }
+    },
+    "relic": {
+      "what": {
+        "uk": "Реліквія для підсилення проходжень Trial of the Sekhemas.",
+        "en": "Relic that buffs your Trial of the Sekhemas runs."
+      },
+      "where": {
+        "uk": "Поклади в Relic Altar перед початком Trial of the Sekhemas.",
+        "en": "Place into the Relic Altar before starting a Trial of the Sekhemas."
+      }
+    },
+    "sekhemas": {
+      "what": {
+        "uk": "Ключ до Trial of the Sekhemas (очки Ascendancy та лут).",
+        "en": "Key to the Trial of the Sekhemas (Ascendancy points and rewards)."
+      },
+      "where": {
+        "uk": "Використай у Relic Altar у Trial of the Sekhemas (Акт 2 / ендгейм).",
+        "en": "Insert at the Relic Altar in Trial of the Sekhemas (Act 2 or endgame)."
+      }
+    }
+  },
+  "static_categories": {
+    "tablet": {
+      "what": {
+        "uk": "Табличка Атласу — додає ліга-механіки та бонуси до мап.{desc_suffix}",
+        "en": "Atlas Tablet — adds league mechanics and bonuses to maps.{desc_suffix}"
+      },
+      "where": {
+        "uk": "Вставляй у Map Device разом із Waystone для кращого луту/досвіду.",
+        "en": "Slot into the Map Device alongside a Waystone for better loot and XP."
+      }
+    },
+    "fragment": {
+      "what": {
+        "uk": "Ендгейм-фрагмент або логбук для спеціального боса / Expedition.{desc_suffix}",
+        "en": "Endgame boss fragment or Expedition logbook.{desc_suffix}"
+      },
+      "where": {
+        "uk": "Фрагменти — у Map Device; Logbook — віддай NPC Dannig для запуску Expedition.",
+        "en": "Fragments go into the Map Device; take Logbooks to Dannig for Expedition."
+      }
+    },
+    "flask": {
+      "what": {
+        "uk": "Флакон відновлення ({cls}){rec_suffix}.",
+        "en": "Recovery Flask ({cls}){rec_suffix}."
+      },
+      "where": {
+        "uk": "Постав у слот Life/Mana Flask, якщо відновлює більше або має кращі моди.",
+        "en": "Equip in your Life/Mana Flask slot if it recovers more or has better mods."
+      }
+    },
+    "charm": {
+      "what": {
+        "uk": "Шарм — спрацьовує автоматично проти небезпечних ефектів.{desc_suffix}",
+        "en": "Charm — auto-triggers against dangerous ailments or hits.{desc_suffix}"
+      },
+      "where": {
+        "uk": "Встав у вільний слот Charm на поясі (Belt).",
+        "en": "Slot into an open Charm slot on your Belt."
+      }
+    },
+    "omen": {
+      "what": {
+        "uk": "Омен (Ритуал) — спрацьовує автоматично з інвентарю, коли активовано. {raw}",
+        "en": "Ritual Omen — triggers automatically when kept active in your inventory. {raw}"
+      },
+      "where_craft": {
+        "uk": "Крафтовий омен (може коштувати дорого!) — перевір ціну на трейді перед використанням.",
+        "en": "Crafting Omen (can be very valuable!) — price check before using."
+      },
+      "where_default": {
+        "uk": "Тримай у інвентарі та активуй ПКМ для захисту/ефекту в бою, або продай.",
+        "en": "Keep active in your inventory via right-click to trigger automatically, or sell."
+      }
+    },
+    "jewel": {
+      "what": {
+        "uk": "Самоцвіт для сокету в пасивному дереві (Passive Tree, клавіша P).",
+        "en": "Jewel that slots into a Jewel Socket on your Passive Tree (P)."
+      },
+      "where_tree": {
+        "uk": "Відкрий дерево пасивок (P) — у тебе вже відкрито {count} jewel-сокетів. {stats_note}",
+        "en": "Open Passive Tree (P) — you have {count} allocated jewel socket(s). {stats_note}"
+      },
+      "where_default": {
+        "uk": "Встав у jewel-сокет у дереві (P) або продай.{stats_suffix}",
+        "en": "Socket into a Jewel Socket on your Passive Tree (P), or sell.{stats_suffix}"
+      }
+    },
+    "augment": {
+      "default_summary": {
+        "uk": "Вставляється у вільний augment-сокет на зброї або броні.",
+        "en": "Sockets into an open augment socket on weapons or armour."
+      },
+      "what": {
+        "uk": "Аугмент для сокетів ({base}): {summary}",
+        "en": "Socketable augment ({base}): {summary}"
+      },
+      "where_res": {
+        "uk": "Встав в Armour-сокет прямо зараз — закриє дефіцит резистів ({hits})!",
+        "en": "Socket into Armour right now — helps fix your missing {hits_slash} resistance!"
+      },
+      "where_weapon": {
+        "uk": "Встав у вільний сокет зброї ({weapon}) для бусту DPS.",
+        "en": "Socket into your weapon ({weapon}) for a direct DPS boost."
+      },
+      "where_es": {
+        "uk": "Чудово підходить у броню твого ES-білда!",
+        "en": "Great fit for an Armour socket on your ES build!"
+      },
+      "where_life": {
+        "uk": "Можна вставити в сокет броні для додаткового Life.",
+        "en": "Good fit in an Armour socket for extra maximum Life."
+      },
+      "where_default": {
+        "uk": "Встав у вільний сокет зброї або броні (якщо сокета ще немає — відкрий Artificer's Orb).",
+        "en": "Place into an open weapon or armour socket (use an Artificer's Orb if needed)."
+      }
+    },
+    "waystone": {
+      "what": {
+        "uk": "Waystone{tier_suffix} — ключ для запуску ендгейм-мапи в Map Device.",
+        "en": "Waystone{tier_suffix_en} — map key used in your Atlas Map Device."
+      },
+      "where": {
+        "uk": "Встав у Map Device на Атласі. Якщо є попередження нижче — краще перекрутити або продати.",
+        "en": "Insert into your Map Device on the Atlas. Reroll or sell if danger warnings appear below."
+      }
+    },
+    "gear_verdicts": {
+      "nobuild": {
+        "uk": "Імпортуй персонажа, щоб порівняти з поточним слотом.",
+        "en": "Import a character to compare against your equipped slot."
+      },
+      "blocked": {
+        "uk": "Слот «{slot_uk}» зараз заблоковано — екіпірувати не можна ({reason}).",
+        "en": "Slot {slot} is currently blocked ({reason})."
+      },
+      "mismatch": {
+        "uk": "Інший тип зброї ({nc} замість {cc}) — скіли PoE2 прив'язані до типу зброї. Залиш для іншого білда або продай.",
+        "en": "Different weapon class ({nc} vs {cc}) — PoE2 skills are weapon-locked. Save for another build or sell."
+      },
+      "check_unique": {
+        "uk": "Унік має особливі ефекти, які не видно в простих цифрах — натисни «Спитати AI» перед заміною!",
+        "en": "This Unique has special mechanics beyond raw numbers — click Ask AI before swapping!"
+      },
+      "up_unmet": {
+        "uk": "Предмет сильніший за річ у слоті «{slot_uk}», але зараз вдягнути не можна — не виконано вимоги ({req_txt}). Збережи на виріст.",
+        "en": "Stronger than your {slot}, but you can't equip it right now — requirements not met ({req_txt}). Save it for later."
+      },
+      "up": {
+        "uk": "Можна вдягати в слот «{slot_uk}» прямо зараз — виглядає краще за поточне!",
+        "en": "Equip in {slot} — looks like a real upgrade over your current item!"
+      },
+      "side": {
+        "uk": "Схоже по силі на річ у слоті «{slot_uk}». Порівняй резисти, шкоду і вимоги або натисни «Спитати AI».",
+        "en": "Roughly equal to your {slot}. Check resists, DPS, and requirements or Ask AI."
+      },
+      "down_normal_high": {
+        "uk": "Порожня біла база високого ilvl — годиться під крафт (Transmute/Alchemy/Essence) або продаж.",
+        "en": "High-ilvl Normal crafting base — consider crafting (Transmute/Alchemy/Essence) or sell."
+      },
+      "down": {
+        "uk": "Гірше за річ у слоті «{slot_uk}» — краще продати, розібрати на Salvage або Disenchant.",
+        "en": "Worse than your {slot} — vendor, salvage, or disenchant it."
+      },
+      "default": {
+        "uk": "Натисни «Спитати AI» або оціни ціну на трейді.",
+        "en": "Click Ask AI or check its trade price."
+      },
+      "unmet_tip": {
+        "uk": "Увага: вимоги ще не виконано — зараз вдягнути не можна.",
+        "en": "Note: requirements are not met yet — cannot be equipped right now."
+      }
+    },
+    "other": {
+      "what": {
+        "uk": "Предмет класу «{cls}».{desc_suffix}",
+        "en": "Item of class '{cls}'.{desc_suffix}"
+      },
+      "where": {
+        "uk": "Натисни «Спитати AI», щоб отримати детальну пораду під твій білд.",
+        "en": "Click Ask AI for tailored advice for your build."
+      }
+    }
+  }
+}

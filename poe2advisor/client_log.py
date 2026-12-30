@@ -1,13 +1,17 @@
 """Auto-detect and tail PoE2 Client.txt to track character level-ups safely."""
 from __future__ import annotations
 
+import contextlib
 import ctypes
+import logging
 import re
 import threading
 import time
 from pathlib import Path
 
 from .tree import normalize_class_ascendancy
+
+log = logging.getLogger(__name__)
 
 LEVEL_UP_RE = re.compile(r"\]\s*:\s*([^\(\r\n:]+?)\s*\(([^)\r\n]+)\)\s+is now level\s+(\d+)\b")
 
@@ -36,8 +40,8 @@ def _steam_roots() -> list[Path]:
             val, _ = winreg.QueryValueEx(k, "SteamPath")
             if val:
                 roots.append(Path(val))
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("Steam registry lookup skipped: %s", exc)
     for default in (r"C:\Program Files (x86)\Steam", r"C:\Steam"):
         p = Path(default)
         if p not in roots:
@@ -53,8 +57,8 @@ def _steam_roots() -> list[Path]:
                     lib = Path(m.group(1).replace("\\\\", "\\"))
                     if lib not in expanded:
                         expanded.append(lib)
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("Failed to parse Steam libraryfolders.vdf %s: %s", vdf, exc)
     return expanded
 
 
@@ -65,7 +69,8 @@ def _available_drives() -> str:
         bitmask = ctypes.windll.kernel32.GetLogicalDrives()
         drives = "".join(chr(ord("A") + i) for i in range(26) if bitmask & (1 << i))
         return drives or "CDEFGA"
-    except Exception:
+    except Exception as exc:
+        log.debug("GetLogicalDrives failed: %s", exc)
         return "CDEFGA"
 
 
@@ -88,11 +93,9 @@ def detect_client_log() -> Path | None:
         if key in seen:
             continue
         seen.add(key)
-        try:
+        with contextlib.suppress(OSError):
             if p.is_file():
                 return p
-        except OSError:
-            pass
     return None
 
 
@@ -106,7 +109,8 @@ def scan_recent_characters(path: Path, max_bytes: int = 512_000) -> list[dict]:
             if size > max_bytes:
                 f.seek(size - max_bytes)
             chunk = f.read().decode("utf-8", errors="replace")
-    except Exception:
+    except Exception as exc:
+        log.warning("Failed to scan Client.txt %s: %s", path, exc)
         return []
 
     latest: dict[str, dict] = {}
@@ -183,6 +187,6 @@ class ClientLogWatcher:
                             parsed = parse_level_up_line(line)
                             if parsed:
                                 self._on_level_up(*parsed)
-            except Exception:
-                pass
+            except Exception as exc:
+                log.warning("ClientLogWatcher error: %s", exc)
             time.sleep(self._interval)

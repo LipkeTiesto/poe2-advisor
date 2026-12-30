@@ -1,0 +1,276 @@
+{
+  "entries": [
+    {
+      "keys": ["orb of transmutation"],
+      "uk": "Покращує Normal (білий) предмет до Magic (синього) з 1–2 модами.",
+      "en": "Upgrades a Normal (white) item to Magic (blue) with 1–2 mods.",
+      "tag": "craft_base"
+    },
+    {
+      "keys": ["orb of augmentation"],
+      "uk": "Додає 1 випадковий мод до Magic (синього) предмета, якщо є вільний слот.",
+      "en": "Adds 1 random mod to a Magic (blue) item with an open affix.",
+      "tag": "craft_magic"
+    },
+    {
+      "keys": ["regal orb"],
+      "uk": "Покращує Magic (синій) предмет до Rare (жовтого) і додає 1 мод.",
+      "en": "Upgrades a Magic (blue) item to Rare (yellow) and adds 1 mod.",
+      "tag": "craft_magic"
+    },
+    {
+      "keys": ["orb of alchemy"],
+      "uk": "Перетворює Normal (білий) предмет одразу на Rare (жовтий) з 4 модами.",
+      "en": "Upgrades a Normal (white) item directly to Rare (yellow) with 4 mods.",
+      "tag": "craft_base"
+    },
+    {
+      "keys": ["exalted orb"],
+      "uk": "Додає 1 випадковий мод до Rare предмета — також основна валюта для торгівлі.",
+      "en": "Adds 1 random mod to a Rare item — also a core trade currency.",
+      "tag": "exalt"
+    },
+    {
+      "keys": ["chaos orb"],
+      "uk": "Замінює 1 випадковий мод на Rare предметі іншим модом.",
+      "en": "Removes 1 random mod on a Rare item and replaces it with a new one.",
+      "tag": "chaos"
+    },
+    {
+      "keys": ["orb of annulment"],
+      "uk": "Видаляє 1 випадковий мод з Magic або Rare предмета.",
+      "en": "Removes 1 random mod from a Magic or Rare item.",
+      "tag": "valuable"
+    },
+    {
+      "keys": ["divine orb"],
+      "uk": "Перекручує числові значення модів (роли) на предметі. Дуже дорога валюта!",
+      "en": "Rerolls numeric values of existing mods on an item. Very valuable currency!",
+      "tag": "divine"
+    },
+    {
+      "keys": ["mirror of kalandra"],
+      "uk": "Створює дзеркальну копію предмета. Найдорожча валюта в усій грі!",
+      "en": "Creates a mirrored copy of an item. The rarest currency in PoE2!",
+      "tag": "mirror"
+    },
+    {
+      "keys": ["vaal orb"],
+      "uk": "Незворотно коруптит предмет (може дати +1 рівень/слот, змінити моди або зіпсувати).",
+      "en": "Unpredictably corrupts an item (can add power, socket, +1 level, or brick it).",
+      "tag": "vaal"
+    },
+    {
+      "keys": ["orb of chance"],
+      "uk": "Перетворює Normal предмет на випадковий Unique того ж базового типу (або знищує його).",
+      "en": "Turns a Normal item into a Unique of the same base type (or destroys it).",
+      "tag": "chance"
+    },
+    {
+      "keys": ["fracturing orb"],
+      "uk": "Фіксує (fracture) 1 випадковий мод на Rare предметі з 4+ модами назавжди. Дорога валюта!",
+      "en": "Permanently locks (fractures) 1 random mod on a 4+ mod Rare. Very valuable!",
+      "tag": "valuable"
+    },
+    {
+      "keys": ["artificer's shard"],
+      "uk": "Збери 10 уламків, щоб отримати Artificer's Orb (відкриває сокет для руни).",
+      "en": "Combine 10 shards into an Artificer's Orb (adds an augment socket).",
+      "tag": "shard"
+    },
+    {
+      "keys": ["artificer's orb"],
+      "uk": "Відкриває сокет для руни / Soul Core на зброї або броні.",
+      "en": "Adds a Rune / Soul Core augment socket to a weapon or armour piece.",
+      "tag": "socket_item"
+    },
+    {
+      "keys": ["perfect jeweller's orb"],
+      "uk": "Збільшує кількість сокетів підтримки на гемі вміння до максимуму (5 сапортів). Дуже цінний!",
+      "en": "Expands a skill gem to the maximum 5 support sockets. Very valuable!",
+      "tag": "jeweller_hi"
+    },
+    {
+      "keys": ["greater jeweller's orb"],
+      "uk": "Збільшує кількість сокетів підтримки на гемі вміння до 4.",
+      "en": "Expands a skill gem to 4 support sockets.",
+      "tag": "jeweller_hi"
+    },
+    {
+      "keys": ["lesser jeweller's orb"],
+      "uk": "Збільшує кількість сокетів підтримки на гемі вміння до 3.",
+      "en": "Expands a skill gem to 3 support sockets.",
+      "tag": "jeweller_lo"
+    },
+    {
+      "keys": ["jeweller's orb"],
+      "uk": "Додає сокети підтримки на гем вміння для додаткових сапортів.",
+      "en": "Adds support sockets to a skill gem so you can link more supports.",
+      "tag": "jeweller_lo"
+    },
+    {
+      "keys": ["gemcutter's prism"],
+      "uk": "Підвищує якість (Quality) гему вміння (до 20%).",
+      "en": "Increases the Quality of a skill gem (up to 20%).",
+      "tag": "gcp"
+    },
+    {
+      "keys": ["blacksmith's whetstone"],
+      "uk": "Підвищує якість (Quality) зброї — прямо збільшує її базову шкоду.",
+      "en": "Increases a weapon's Quality — directly boosts its physical damage.",
+      "tag": "whetstone"
+    },
+    {
+      "keys": ["armourer's scrap"],
+      "uk": "Підвищує якість (Quality) броні — збільшує Armour / Evasion / ES.",
+      "en": "Increases armour Quality — boosts its Armour / Evasion / ES.",
+      "tag": "scrap"
+    },
+    {
+      "keys": ["arcanist's etcher"],
+      "uk": "Підвищує якість (Quality) палиць (Wand / Staff / Sceptre).",
+      "en": "Increases Quality of caster weapons (Wand / Staff / Sceptre).",
+      "tag": "etcher"
+    },
+    {
+      "keys": ["glassblower's bauble"],
+      "uk": "Підвищує якість (Quality) флакона Life або Mana.",
+      "en": "Increases Quality of a Life or Mana Flask.",
+      "tag": "bauble"
+    },
+    {
+      "keys": ["scroll of wisdom"],
+      "uk": "Ідентифікує нерозпізнаний предмет, показуючи його справжні моди.",
+      "en": "Identifies an unidentified item to reveal its modifiers.",
+      "tag": "wisdom"
+    },
+    {
+      "keys": ["essence of"],
+      "uk": "Крафтить предмет із гарантованим модом певного типу (залежно від класу предмета).",
+      "en": "Crafts an item with a guaranteed modifier type based on the item class.",
+      "tag": "craft_weak"
+    },
+    {
+      "keys": ["catalyst"],
+      "uk": "Підвищує якість кільця або амулета під конкретну групу модів (Life, Res, Attributes тощо).",
+      "en": "Improves Ring or Amulet quality to scale a specific group of mods.",
+      "tag": "jewellery"
+    },
+    {
+      "keys": ["distilled ", "liquid "],
+      "uk": "Валюта Delirium: застосовується до амулетів (анойнт пасивки) або карт для додаткової нагороди.",
+      "en": "Delirium currency: anoints a notable passive onto an Amulet or layers Waystones.",
+      "tag": "delirium"
+    },
+    {
+      "keys": ["rib", "collarbone", "cranium", "vertebrae"],
+      "uk": "Abyssal кістка для Desecration-крафту: додає спеціальний мод на Rare предмети.",
+      "en": "Abyssal crafting bone used for Desecration mods on Rare items.",
+      "tag": "craft_weak"
+    },
+    {
+      "keys": ["splinter", "shard"],
+      "uk": "Збирається у стек, щоб створити ключ до боса або повноцінну сферу.",
+      "en": "Collect enough pieces to combine into a boss key or full currency orb.",
+      "tag": "shard"
+    }
+  ],
+  "hints": {
+    "jeweller_lo": {
+      "uk": "Встав у основний скіл{main_paren} через ПКМ у панелі Skills (G), щоб відкрити 3-й сокет підтримки.",
+      "en": "Apply to your main skill{main_paren} in Skills (G) to open a 3rd support socket."
+    },
+    "jeweller_hi": {
+      "uk": "Застосовуй тільки до фінального основного скіла{main_paren} або продай на Currency Exchange!",
+      "en": "Save for your endgame main skill{main_paren}, or sell on Currency Exchange!"
+    },
+    "gcp": {
+      "uk": "Натисни ПКМ на основний скіл{main_paren} або продай за Exalted/Divine.",
+      "en": "Use on your main skill{main_paren} or sell for Exalted/Divine."
+    },
+    "whetstone": {
+      "uk": "Використай на зброю ({w1_name}), якщо це вже хороша база надовго.",
+      "en": "Use on {w1_name} if you plan to keep it for a while."
+    },
+    "scrap": {
+      "uk": "Покращуй найкращу броню (особливо Body Armour) для +Armour/Evasion/ES.",
+      "en": "Apply to your best armour piece (especially Body Armour) for extra defences."
+    },
+    "etcher": {
+      "uk": "Використай на основний Wand / Staff / Sceptre високої якості.",
+      "en": "Apply to your main Wand / Staff / Sceptre."
+    },
+    "bauble": {
+      "uk": "Використай на свій найкращий Life або Mana Flask.",
+      "en": "Apply to your best Life or Mana Flask."
+    },
+    "socket_item": {
+      "uk": "Додай сокет у {w1_name} або у найкращий шмот (наприклад, {weak_or_body}), щоб вставити руну.",
+      "en": "Add a socket to {w1_name} or your best gear ({weak_or_body}) to fit a Rune/Soul Core."
+    },
+    "divine": {
+      "uk": "Не витрачай на прохідний шмот! Залиш для купівлі апгрейдів на трейді або для топових уніків/рарок.",
+      "en": "Do NOT waste on leveling gear! Save to trade for upgrades or reroll endgame uniques/rares."
+    },
+    "mirror": {
+      "uk": "НЕ витрачай на звичайні речі! Збережи або продай — вистачить на весь білд.",
+      "en": "Do NOT spend casually! Save or trade it — it funds an entire endgame build."
+    },
+    "valuable": {
+      "uk": "Цінна ендгейм-валюта: збережи для фінального крафту або продай на Currency Exchange.",
+      "en": "High-value endgame currency: save for serious crafting or sell on Currency Exchange."
+    },
+    "exalt": {
+      "uk": "Докрути сильний Rare із вільним модом (напр. {weak_or_slot}) або тримай як валюту для трейду.",
+      "en": "Slam onto a strong Rare with an open mod (e.g. {weak_or_slot_en}), or hold for trading."
+    },
+    "vaal": {
+      "uk": "Лише на дублікати або предмети, які не шкода зіпсувати (ризик незворотний).",
+      "en": "Only use on duplicates or items you can afford to brick (irreversible)."
+    },
+    "craft_base": {
+      "uk": "Кидай на хороші білі бази під твій рівень{weak_paren}.",
+      "en": "Use on good Normal bases for your level{weak_paren_en}."
+    },
+    "craft_magic": {
+      "uk": "Докрути сильний синій предмет із корисними модами{weak_paren}.",
+      "en": "Upgrade a promising Magic item with good starter mods{weak_paren_en}."
+    },
+    "craft_weak": {
+      "uk": "Крафт на хорошу базу для слабкого слота ({weak_or_gear}) або продаж на трейді.",
+      "en": "Craft a good base for a weak slot ({weak_or_gear_en}) or sell on trade."
+    },
+    "jewellery": {
+      "uk": "Використай на фінальне кільце/амулет (особливо на резисти або Life/ES).",
+      "en": "Use on an endgame Ring or Amulet (especially for resists or Life/ES)."
+    },
+    "delirium": {
+      "uk": "Збережи для анойнту амулета (потрібна комбінація 3 банок) або посилення Waystones.",
+      "en": "Save to anoint a notable on your Amulet (needs 3 matching liquids) or juice Waystones."
+    },
+    "wisdom": {
+      "uk": "ПКМ по неідентифікованому предмету.",
+      "en": "Right-click an unidentified item."
+    },
+    "chance": {
+      "uk": "Використовуй лише на цільових білих базах дорогих уніків або продай.",
+      "en": "Only use on Normal bases of valuable target Uniques, or sell."
+    },
+    "shard": {
+      "uk": "Збирай у стеку в stash — автоматично з'єднається в цілий предмет.",
+      "en": "Keep stacking in stash until it combines into a full item."
+    },
+    "default": {
+      "uk": "Збережи у stash або перевір ціну на Currency Exchange / трейді.",
+      "en": "Keep in stash or check price on Currency Exchange / trade."
+    }
+  },
+  "fallback_desc": {
+    "uk": "Крафтова або торгова валюта Path of Exile 2.",
+    "en": "Path of Exile 2 crafting or trade currency."
+  },
+  "perfect_tip": {
+    "uk": "Рідкісний Perfect-варіант — бережи лише під ендгейм крафт!",
+    "en": "Rare Perfect tier — save strictly for endgame items!"
+  }
+}

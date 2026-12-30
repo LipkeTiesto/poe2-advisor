@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from dataclasses import asdict, dataclass
 
 from . import config
 from .items import STAT_LABELS
+
+log = logging.getLogger(__name__)
 
 VALID_CATEGORIES = ("gear", "skills", "passives", "defences", "other")
 
@@ -70,7 +73,8 @@ def load(path=None) -> list[Goal]:
                 g.priority = max(1, min(3, int(g.priority or 2)))
                 out.append(g)
         return sort_goals(out)
-    except Exception:
+    except Exception as exc:
+        log.warning("Failed to load goals from %s: %s", p, exc)
         return []
 
 

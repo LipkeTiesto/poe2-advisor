@@ -8,10 +8,13 @@ import os
 import tempfile
 import threading
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
-from poe2advisor import analysis as analysis_mod, app_api, config, pob, tree as tree_mod
+from poe2advisor import analysis as analysis_mod
+from poe2advisor import app_api, config, pob
+from poe2advisor import tree as tree_mod
 
 try:
     from playwright.sync_api import sync_playwright
@@ -38,10 +41,16 @@ class _FakeWindow:
     def __init__(self):
         self.events: list[str] = []
         self._lock = threading.Lock()
+        self.next_dialog_result = None
 
     def evaluate_js(self, script: str):
         with self._lock:
             self.events.append(script)
+
+    def create_file_dialog(self, dialog_type=10, directory="", allow_multiple=False, save_filename="", file_types=()):
+        res = self.next_dialog_result
+        self.next_dialog_result = None
+        return res
 
     def minimize(self):
         pass
@@ -121,6 +130,7 @@ class TestWebUIE2E(unittest.TestCase):
 
                         page.goto(f"http://127.0.0.1:{port}/index.html", wait_until="domcontentloaded")
                         page.evaluate("window.dispatchEvent(new Event('pywebviewready'));")
+                        page.wait_for_function("document.documentElement.dataset.appReady === '1'")
                         page.wait_for_selector("#app-ver")
 
                         def emit(ev_type: str, data):
@@ -128,12 +138,12 @@ class TestWebUIE2E(unittest.TestCase):
                             page.evaluate(f"window.onAppEvent && window.onAppEvent({payload});")
 
                         # 1. Version badge + update pill opens Settings update box + check/progress UI
-                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.7.3")
+                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.8.0")
                         self.assertTrue(page.locator("#btn-update-pill").is_hidden())
                         emit("update_available", {
                             "available": True,
                             "latest": "v9.9.9",
-                            "current": "0.7.3",
+                            "current": "0.8.0",
                             "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v9.9.9",
                             "notes": "Updater release notes",
                             "is_installer": True,
@@ -150,7 +160,7 @@ class TestWebUIE2E(unittest.TestCase):
                             "update_info": {
                                 "available": True,
                                 "latest": "v9.9.9",
-                                "current": "0.7.3",
+                                "current": "0.8.0",
                                 "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v9.9.9",
                                 "is_installer": True,
                             },
@@ -261,8 +271,46 @@ class TestWebUIE2E(unittest.TestCase):
                         synced["show_popup"] = False
                         emit("settings_updated", synced)
                         self.assertFalse(page.locator("#s-popup").is_checked())
+
+                        # 2c. v0.8.0 Backup & Diagnostics (secret-free export/import + open logs)
+                        self.assertTrue(page.locator("#s-diagnostics-section").is_visible())
+                        for sel in ("#btn-export-profile", "#btn-export-backup", "#btn-import-backup", "#btn-open-logs"):
+                            self.assertEqual(page.locator(sel).count(), 1)
+                        with mock.patch.object(br, "open_logs_folder", return_value={"ok": True, "path": str(tdp / "logs")}) as mp_logs:
+                            page.click("#btn-open-logs")
+                            page.wait_for_timeout(120)
+                        mp_logs.assert_called_once()
+
+                        exp_json = tdp / "e2e_profile.json"
+                        br._s.api_keys["gemini"] = "AIzaE2ESecret123456"
+                        br._win.next_dialog_result = str(exp_json)
+                        page.click("#btn-export-profile")
+                        page.wait_for_timeout(200)
+                        self.assertTrue(exp_json.is_file())
+                        self.assertNotIn("AIzaE2ESecret123456", exp_json.read_text(encoding="utf-8"))
+
+                        exp_zip = tdp / "e2e_backup.zip"
+                        br._win.next_dialog_result = str(exp_zip)
+                        page.click("#btn-export-backup")
+                        page.wait_for_timeout(200)
+                        self.assertTrue(exp_zip.is_file())
+                        with zipfile.ZipFile(exp_zip, "r") as zf:
+                            for arc in zf.namelist():
+                                self.assertNotIn("AIzaE2ESecret123456", zf.read(arc).decode("utf-8"))
+
+                        br._win.next_dialog_result = [str(exp_json)]
+                        page.click("#btn-import-backup")
+                        page.wait_for_function("document.querySelectorAll('#profile-select option').length === 2")
+                        self.assertEqual(br._s.api_keys.get("gemini"), "AIzaE2ESecret123456")
+                        imp_id = page.locator("#profile-select").input_value()
                         page.keyboard.press("Escape")
                         self.assertTrue(page.locator("#settings-modal").is_hidden())
+
+                        # Clean up imported profile so the remaining profile isolation tests start with 1 profile
+                        page.evaluate("window.confirm = () => true;")
+                        page.click("#btn-profile-del")
+                        page.wait_for_function("document.querySelectorAll('#profile-select option').length === 1")
+                        self.assertNotEqual(imp_id, "default")
 
                         # 3. Multi-character profiles create / switch / delete
                         page.evaluate("window.prompt = () => 'AltRanger'; window.confirm = () => true;")

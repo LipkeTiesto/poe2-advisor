@@ -1,0 +1,120 @@
+{
+  "uncut_support": {
+    "what": {
+      "uk": "Заготовка для вирізання будь-якого Support-гему (підсилення активного вміння).",
+      "en": "Blank gem used to engrave a Support Gem that modifies an active skill."
+    },
+    "where_unlinked": {
+      "uk": "ПКМ у грі → виріж сапорт для скіла без підтримки: {skills}.",
+      "en": "Right-click in game → engrave a support for unlinked skill(s): {skills}."
+    },
+    "where_main": {
+      "uk": "ПКМ у грі → підбери сильніший сапорт для основного скіла ({main}) або залиш на трейд/альта.",
+      "en": "Right-click in game → cut a stronger support for your main skill ({main}), or stash/sell."
+    },
+    "where_has_skills": {
+      "uk": "ПКМ у грі → виріж потрібний Support-гем.",
+      "en": "Right-click in game → engrave a Support Gem."
+    },
+    "where_default": {
+      "uk": "ПКМ у грі → виріж потрібний Support-гем для своїх активних скілів.",
+      "en": "Right-click in game → engrave a Support Gem for your active skills."
+    }
+  },
+  "uncut_spirit": {
+    "what": {
+      "uk": "Заготовка для вирізання Spirit/Persistent-гему (аури, бафи, Herald){lvl_uk}.",
+      "en": "Blank gem used to engrave or upgrade a persistent Spirit buff/aura{lvl_en}."
+    },
+    "where_free": {
+      "uk": "У тебе вільно {free_sp:g} Spirit — ПКМ і постав ауру/Herald/баф прямо зараз!",
+      "en": "You have {free_sp:g} free Spirit — right-click to cut an aura/Herald/buff right now!"
+    },
+    "where_upgrade": {
+      "uk": "Вільного Spirit мало ({free_sp:g}). Можна апнути вже наявний скіл: {skills}, або продати.",
+      "en": "Low free Spirit ({free_sp:g}). Upgrade an existing gem ({skills}) or sell it."
+    },
+    "where_low": {
+      "uk": "Вільного Spirit мало ({free_sp:g}) — збережи до появи Spirit на речах або продай на Currency Exchange.",
+      "en": "Low free Spirit ({free_sp:g}) — save until you gain more Spirit on gear, or sell on Currency Exchange."
+    },
+    "where_default": {
+      "uk": "ПКМ у грі → виріж ауру/баф, якщо є вільний Spirit.",
+      "en": "Right-click in game → engrave an aura/buff if you have free Spirit."
+    }
+  },
+  "uncut_skill": {
+    "what": {
+      "uk": "Заготовка для створення нового або покращення наявного активного скіла{lvl_uk}.",
+      "en": "Blank gem to engrave a new active skill or upgrade an existing one{lvl_en}."
+    },
+    "where_upgrade": {
+      "uk": "ПКМ у грі: можна прямо зараз підняти рівень: {skills}, або вирізати новий скіл.",
+      "en": "Right-click in game: upgrade right now: {skills}, or cut a new skill."
+    },
+    "where_maxed": {
+      "uk": "Усі активні скіли вже Lv ≥ {lvl}. Залиш на новий скіл/альта або продай на Currency Exchange.",
+      "en": "Your active skills are already Lv ≥ {lvl}. Save for an alt/new skill or sell on Currency Exchange."
+    },
+    "where_default": {
+      "uk": "ПКМ у грі → обери потрібний активний скіл або підвищ рівень поточного.",
+      "en": "Right-click in game → cut a new active skill or level up an existing one."
+    }
+  },
+  "skill_gem": {
+    "what": {
+      "uk": "Активний скіл {gname}{meta}.{desc_suffix}",
+      "en": "Active skill {gname}{meta}.{desc_suffix}"
+    },
+    "where_no_build": {
+      "uk": "Імпортуй персонажа, щоб перевірити сумісність. У грі відкрий Skills (G) і встав у слот.",
+      "en": "Import a character to check fit. In game, open Skills (G) to equip it."
+    },
+    "where_upgrade": {
+      "uk": "Прямий апгрейд! У тебе зараз {gname} Lv {cur_lvl} — заміни на Lv {lvl} у панелі Skills (G).",
+      "en": "Direct upgrade! You have {gname} Lv {cur_lvl} — swap in Lv {lvl} in Skills (G)."
+    },
+    "where_equipped": {
+      "uk": "Вже є в білді ({gname} Lv {cur_lvl}). Можна залишити як копію під Vaal Orb або продати.",
+      "en": "Already equipped ({gname} Lv {cur_lvl}). Keep as a Vaal Orb candidate or sell."
+    },
+    "tip_weapon_mismatch": {
+      "uk": "Потребує «{req_w}», а в тебе екіпіровано {w1_cls}.",
+      "en": "Requires '{req_w}', but you have {w1_cls} equipped."
+    },
+    "where_spirit_free": {
+      "uk": "Вільно {free_sp:g} Spirit — можна увімкнути в панелі Skills (G) прямо зараз!",
+      "en": "You have {free_sp:g} free Spirit — you can enable this in Skills (G) right now!"
+    },
+    "where_spirit_low": {
+      "uk": "Spirit-баф: зараз вільно лише {free_sp:g} Spirit. Треба більше Spirit або вимкнути іншу ауру.",
+      "en": "Persistent Spirit skill: only {free_sp:g} Spirit free. Free up or add Spirit to run it."
+    },
+    "where_default": {
+      "uk": "Можеш протестувати у вільному слоті панелі Skills (G), якщо пасує під твій білд, або продати/відкласти на альта.",
+      "en": "Socket into an open slot in Skills (G) if it fits your build, or save for an alt / sell."
+    }
+  },
+  "support_gem": {
+    "what": {
+      "uk": "Support-гем {gname}{meta} — вставляється в сокет активного скіла.{desc_suffix}",
+      "en": "Support Gem {gname}{meta} — links into an active skill's socket.{desc_suffix}"
+    },
+    "where_no_skills": {
+      "uk": "Відкрий Skills (G) і встав у вільний сапорт-сокет підходящого активного скіла.",
+      "en": "Open Skills (G) and socket it into a matching active skill."
+    },
+    "tip_already": {
+      "uk": "Вже підключено до: {skills}.",
+      "en": "Already linked to: {skills}."
+    },
+    "where_targets": {
+      "uk": "Skills (G) — найперші кандидати (в дужках число сапортів): {targets}.",
+      "en": "Skills (G) — best candidates (current supports in parens): {targets}."
+    },
+    "where_default": {
+      "uk": "Встав у вільний сокет у панелі Skills (G).",
+      "en": "Socket into an open slot in Skills (G)."
+    }
+  }
+}

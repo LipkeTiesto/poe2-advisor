@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import ctypes
 import gc
+import logging
 import queue
 import threading
 from ctypes import wintypes
 
 from .clipboard import _POINT, get_cursor_pos
+
+log = logging.getLogger(__name__)
 
 GWL_EXSTYLE = -20
 WS_EX_TOOLWINDOW = 0x00000080
@@ -44,8 +47,8 @@ if _user32 is not None:
         _user32.GetMonitorInfoW.restype = wintypes.BOOL
         _user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
         _user32.GetAsyncKeyState.restype = ctypes.c_short
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("Failed to configure popup user32 argtypes: %s", exc)
 
 
 def scaled_font_size(base: int, font_scale: float) -> int:
@@ -66,7 +69,8 @@ def _prime_escape_state(state: dict, user32_mod=None) -> None:
     try:
         raw = int(u32.GetAsyncKeyState(VK_ESCAPE))
         state["esc_down"] = bool(raw & 0x8000)
-    except Exception:
+    except Exception as exc:
+        log.debug("GetAsyncKeyState prime failed: %s", exc)
         state["esc_down"] = False
 
 
@@ -77,7 +81,8 @@ def _poll_escape_pressed(state: dict, user32_mod=None) -> bool:
         return False
     try:
         raw = int(u32.GetAsyncKeyState(VK_ESCAPE))
-    except Exception:
+    except Exception as exc:
+        log.debug("GetAsyncKeyState poll failed: %s", exc)
         return False
     down = bool(raw & 0x8000)
     pressed_since = bool(raw & 0x0001)
@@ -98,8 +103,8 @@ def get_monitor_work_area(cx: int, cy: int, fallback_w: int, fallback_h: int) ->
         mi.cbSize = ctypes.sizeof(_MONITORINFO)
         if _user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
             return int(mi.rcWork.left), int(mi.rcWork.top), int(mi.rcWork.right), int(mi.rcWork.bottom)
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("get_monitor_work_area failed: %s", exc)
     return 0, 0, fallback_w, fallback_h
 
 
@@ -135,8 +140,8 @@ def _make_no_activate(hwnd: int) -> None:
     try:
         style = _user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
         _user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("_make_no_activate failed: %s", exc)
 
 
 _VALID_PLACEMENTS = ("cursor", "top-left", "top-right", "bottom-left", "bottom-right")
@@ -288,8 +293,8 @@ class CompareToast:
             if hide_job["id"] is not None:
                 try:
                     root.after_cancel(hide_job["id"])
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log.debug("after_cancel failed: %s", exc)
                 hide_job["id"] = None
             current["visible"] = False
             root.withdraw()
@@ -379,8 +384,8 @@ class CompareToast:
 
             try:
                 root.attributes("-alpha", max(0.4, min(1.0, opacity)))
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("Failed to set toast alpha: %s", exc)
 
             try:
                 hwnd = root.winfo_id()
@@ -413,8 +418,8 @@ class CompareToast:
                         if current["visible"]:
                             try:
                                 root.attributes("-alpha", max(0.4, min(1.0, float(cfg["opacity"]))))
-                            except Exception:
-                                pass
+                            except Exception as exc:
+                                log.debug("Failed to update toast alpha: %s", exc)
                     elif kind == "hide":
                         hide()
                     elif kind == "toast":
@@ -430,8 +435,8 @@ class CompareToast:
                             updated["price_color"] = payload.get("color", "#e6c656")
                             updated["duration_ms"] = int(current["payload"].get("duration_ms") or cfg["duration_ms"])
                             render(updated, keep_pos=True)
-                except Exception:
-                    pass  # one bad toast must not stop the following ones
+                except Exception as exc:
+                    log.warning("Toast event %r failed: %s", kind, exc)  # one bad toast must not stop the following ones
             if current["visible"] and cfg.get("dismiss_esc", True) and _poll_escape_pressed(esc_state):
                 hide()
             root.after(50 if current["visible"] else 80, poll)
@@ -439,5 +444,5 @@ class CompareToast:
         root.after(80, poll)
         try:
             root.mainloop()
-        except Exception:
-            pass
+        except Exception as exc:
+            log.warning("Toast Tk mainloop exited with error: %s", exc)

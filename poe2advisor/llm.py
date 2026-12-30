@@ -89,7 +89,7 @@ def _build_payload(settings, system: str, messages: list[dict], stream: bool = F
                 "role": "model" if m["role"] == "assistant" else "user",
                 "parts": parts,
             })
-        endpoint = f"streamGenerateContent?alt=sse" if stream else "generateContent"
+        endpoint = "streamGenerateContent?alt=sse" if stream else "generateContent"
         return (
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:{endpoint}",
             {"x-goog-api-key": key, "Content-Type": "application/json"},
@@ -178,8 +178,8 @@ def _chat_once(
     if p == "gemini":
         try:
             return "".join(part.get("text", "") for part in j["candidates"][0]["content"]["parts"])
-        except (KeyError, IndexError):
-            raise LLMError(f"Empty response: {str(j)[:300]}", retryable=True)
+        except (KeyError, IndexError) as exc:
+            raise LLMError(f"Empty response: {str(j)[:300]}", retryable=True) from exc
     if p == "openai":
         text = j["choices"][0]["message"].get("content")
         if not text:
@@ -307,7 +307,7 @@ def chat(
                 on_retry(attempt + 1, total, str(e))
             if cancel_event is not None:
                 if cancel_event.wait(delay):
-                    raise LLMCancelled("Cancelled")
+                    raise LLMCancelled("Cancelled") from None
             else:
                 time.sleep(delay)
         except (requests.Timeout, requests.ConnectionError) as e:
@@ -319,7 +319,7 @@ def chat(
                 on_retry(attempt + 1, total, str(last_err))
             if cancel_event is not None:
                 if cancel_event.wait(delay):
-                    raise LLMCancelled("Cancelled")
+                    raise LLMCancelled("Cancelled") from None
             else:
                 time.sleep(delay)
     raise last_err or LLMError("Unknown LLM error")

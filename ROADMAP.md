@@ -1,8 +1,8 @@
 # PoE2 Advisor Roadmap
 
-**Current release:** `v0.7.3` (2026-12-29)  
+**Current release:** `v0.8.0` (2026-12-30)  
 **Platform:** Windows 10/11 desktop companion (Python 3.12 + WebView2 / `pywebview`, Inno Setup installer)  
-**CI & Tests:** 88 unit tests (`tests/test_core.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
+**CI & Tests:** 95 unit tests (modular `tests/test_*.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + `ruff` lint + Windows smoke test & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
 
 > **How to maintain this file**
 > - Update `ROADMAP.md` in **every** feature PR or release commit.
@@ -14,21 +14,13 @@
 
 ## Upcoming Milestones
 
-### `v0.8.0` → `v1.0.0` — Architecture, Reliability & Distribution
+### `v0.9.0` → `v1.0.0` — Trusted Windows Distribution
 
-Focus: long-term maintainability, user diagnostics, and trusted Windows distribution.
+Focus: removing SmartScreen friction and enabling package-manager installs.
 
-- [ ] **Structured rotating logging & diagnostics**
-  - Add rotating file logging (`%APPDATA%\PoE2Advisor\logs\app.log`) replacing silent `except Exception: pass` blocks, plus an "Open logs folder" button in Settings.
-- [ ] **Codebase modularization & tooling**
-  - Split `poe2advisor/app_api.py` (~2.6k LOC) into cohesive service modules (profiles, AI/chat, trade, import, updater).
-  - Modularize `poe2advisor/web/app.js` (~4.8k LOC) into focused ES modules (`i18n`, `views/*`, `markdown`, `api`, `tree_canvas`).
-  - Extract bilingual item/currency/gem databases from `poe2advisor/explain.py` (~1k LOC) into JSON data files for faster PoE2 patch updates.
-  - Split `tests/test_core.py` (~3.7k LOC) by module, add `ruff` linting to `.github/workflows/ci.yml`, and expand Playwright E2E coverage.
-- [ ] **Distribution & backup**
+- [ ] **Distribution**
   - Open-source code signing (e.g., SignPath Foundation) to remove Windows SmartScreen warnings.
   - Publish to `winget` (`winget install LipkeTiesto.PoE2Advisor`).
-  - Profile export/import (`.json` / `.zip`, strictly excluding API keys and OAuth tokens).
 
 ---
 
@@ -42,6 +34,18 @@ Focus: long-term maintainability, user diagnostics, and trusted Windows distribu
 ---
 
 ## Completed Milestones
+
+### `v0.8.0` (2026-12-30)
+
+Diagnostics, secret-free profile backup/restore, modular backend/frontend architecture, JSON data extraction, and `ruff` CI quality gates.
+
+- [x] **Structured rotating logging & diagnostics** (`poe2advisor/logging_setup.py`) — Rotating UTF-8 file logging at `%APPDATA%\PoE2Advisor\logs\app.log` (`delay=True`), secret redaction filter (`AIza…`, `sk-…`, `dpapi:…`, `Bearer`/OAuth tokens), uncaught exception hooks, `NullHandler` on the package logger, elimination of all silent `except Exception: pass` / `continue` blocks (`S110`/`S112` clean), and an **Open logs folder** button in Settings.
+- [x] **Profile export / import** (`poe2advisor/backup.py`) — Export single profiles (`.json`) or full backups (`.zip`) with an explicit allowlist of non-secret settings and defense-in-depth `FORBIDDEN_SECRET_KEYS` / `dpapi:` checks, safe zip validation (zip-slip, symlink, entry-count, size limits), and fresh-UUID import that never overwrites existing profiles or API keys/OAuth tokens.
+- [x] **Codebase modularization & tooling**
+  - Split `poe2advisor/app_api.py` into 7 cohesive service mixins under `poe2advisor/services/`.
+  - Modularized `poe2advisor/web/app.js` into strict-DAG ES modules under `poe2advisor/web/js/` (served via `pywebview` local `http_server=True` with explicit JS/CSS MIME type registration and PyInstaller `--hidden-import bottle`).
+  - Extracted bilingual item/currency/gem/badge databases from `poe2advisor/explain.py` into `poe2advisor/data/*.json`.
+  - Split `tests/test_core.py` into 10 focused test modules + `tests/helpers.py`, added `tests/test_logging_backup.py`, expanded Playwright E2E coverage for `v0.8.0` backup/logs/ES modules, and added `ruff` linting (`pyproject.toml`) to `.github/workflows/ci.yml`.
 
 ### `v0.7.3` (2026-12-29)
 

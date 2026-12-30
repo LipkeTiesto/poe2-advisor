@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import asdict, dataclass, field
 
 from . import config, llm, pob
 from .items import ITEM_CLASS_MAP, WEAPON_SWAP_SLOTS, Item, extract_stats, parse_game_item
 from .tree import normalize_class_ascendancy
+
+log = logging.getLogger(__name__)
 
 STAT_KEYS = (
     "Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "CombinedDPS",
@@ -260,7 +263,8 @@ def load(path=None) -> ManualCharacter:
             notes=str(data.get("notes") or ""),
             _last_ring=str(data.get("_last_ring") or "Ring 2"),
         )
-    except Exception:
+    except Exception as exc:
+        log.warning("Failed to load manual character from %s: %s", p, exc)
         return ManualCharacter()
 
 

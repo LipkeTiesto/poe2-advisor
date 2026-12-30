@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import sys
 import threading
+from collections.abc import Callable
 from ctypes import wintypes
-from typing import Callable
+
+log = logging.getLogger(__name__)
 
 MOD_ALT = 0x0001
 MOD_CONTROL = 0x0002
@@ -94,8 +97,8 @@ class _MSG(ctypes.Structure):
 def _safe_call(cb: Callable[[], None]) -> None:
     try:
         cb()
-    except Exception:
-        pass
+    except Exception as exc:
+        log.warning("Hotkey callback failed: %s", exc)
 
 
 def parse_hotkey(spec: str) -> tuple[int, int, str] | None:
@@ -176,7 +179,8 @@ def _make_win32_libs():
         kernel32.GetCurrentThreadId.argtypes = []
         kernel32.GetCurrentThreadId.restype = wintypes.DWORD
         return user32, kernel32
-    except Exception:
+    except Exception as exc:
+        log.warning("Failed to load Win32 libs for hotkeys: %s", exc)
         return None, None
 
 
@@ -235,7 +239,8 @@ class HotkeyManager:
         self._reload_done.clear()
         try:
             self._user32.PostThreadMessageW(tid, WM_APP_RELOAD, 0, 0)
-        except Exception:
+        except Exception as exc:
+            log.debug("Failed to post hotkey reload message: %s", exc)
             return self.status()
         self._reload_done.wait(timeout=1.5)
         return self.status()
@@ -251,8 +256,8 @@ class HotkeyManager:
         if self._user32 is not None and tid is not None:
             try:
                 self._user32.PostThreadMessageW(tid, WM_QUIT, 0, 0)
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("Failed to post WM_QUIT to hotkey thread: %s", exc)
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=2.0)
         with self._lock:
@@ -268,8 +273,8 @@ class HotkeyManager:
             for hk_id in list(active_callbacks.keys()):
                 try:
                     u32.UnregisterHotKey(None, hk_id)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log.debug("UnregisterHotKey(%s) failed: %s", hk_id, exc)
             active_callbacks.clear()
 
         def _apply_reload() -> None:
@@ -296,7 +301,8 @@ class HotkeyManager:
                 next_id += 1
                 try:
                     ok = bool(u32.RegisterHotKey(None, hk_id, mods, vk))
-                except Exception:
+                except Exception as exc:
+                    log.warning("RegisterHotKey(%s) failed: %s", action, exc)
                     ok = False
                 if ok:
                     active_callbacks[hk_id] = cb
@@ -311,8 +317,8 @@ class HotkeyManager:
         try:
             # Force creation of the thread message queue before signaling ready.
             u32.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_NOREMOVE)
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("PeekMessageW init failed: %s", exc)
         with self._lock:
             self._thread_id = int(k32.GetCurrentThreadId())
         self._ready.set()

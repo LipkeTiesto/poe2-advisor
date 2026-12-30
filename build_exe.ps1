@@ -20,7 +20,9 @@ $modeFlag = if ($Mode -eq "onedir") { "--onedir" } else { "--onefile" }
     --name PoE2Advisor `
     --icon "assets/icon.ico" `
     --add-data "poe2advisor/web;poe2advisor/web" `
+    --add-data "poe2advisor/data;poe2advisor/data" `
     --add-data "assets;assets" `
+    --hidden-import bottle `
     --collect-all webview `
     --collect-all clr_loader `
     --collect-all pythonnet `

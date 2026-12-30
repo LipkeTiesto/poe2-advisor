@@ -293,7 +293,7 @@ def infer_item_class(item: Item) -> str:
 
 def parse_pob_item(raw: str) -> Item:
     """Parse PoB2's internal item text."""
-    lines = [l.strip() for l in raw.strip().splitlines() if l.strip()]
+    lines = [ln.strip() for ln in raw.strip().splitlines() if ln.strip()]
     it = Item()
     if not lines:
         return it
@@ -463,7 +463,7 @@ def parse_game_item(text: str) -> Item | None:
     text = text.replace("\r\n", "\n").strip()
     if "Rarity:" not in text or (SEPARATOR not in text and "Item Class:" not in text):
         return None
-    sections = [[l.strip() for l in s.strip().split("\n") if l.strip()] for s in text.split(SEPARATOR)]
+    sections = [[ln.strip() for ln in s.strip().split("\n") if ln.strip()] for s in text.split(SEPARATOR)]
     sections = [s for s in sections if s]
     head = sections[0]
     it = Item()
@@ -494,7 +494,7 @@ def parse_game_item(text: str) -> Item | None:
         if first.startswith("Item Level:"):
             it.item_level = int(re.sub(r"\D", "", first) or 0)
             continue
-        if all(l in ("Corrupted", "Unidentified", "Mirrored", "Sanctified") for l in sec):
+        if all(ln in ("Corrupted", "Unidentified", "Mirrored", "Sanctified") for ln in sec):
             if "Corrupted" in sec:
                 it.corrupted = True
             if "Unidentified" in sec:
@@ -503,16 +503,16 @@ def parse_game_item(text: str) -> Item | None:
         if len(sec) == 1 and _looks_like_tags_line(sec[0], is_gem=is_gem):
             it.tags.extend(p.strip() for p in sec[0].split(",") if p.strip())
             continue
-        has_augment_effect = is_augment or any(_AUGMENT_PREFIX_RE.match(l) for l in sec)
-        prop_like = sum(1 for l in sec if re.match(r"^[A-Za-z ]+: ", l))
+        has_augment_effect = is_augment or any(_AUGMENT_PREFIX_RE.match(ln) for ln in sec)
+        prop_like = sum(1 for ln in sec if re.match(r"^[A-Za-z ]+: ", ln))
         if (
             not has_augment_effect
             and prop_like
             and prop_like >= len(sec) - 1
-            and not any(_SUFFIX_RE.search(l) and "implicit" in l for l in sec)
+            and not any(_SUFFIX_RE.search(ln) and "implicit" in ln for ln in sec)
         ):
-            for l in sec:
-                m = re.match(r"^([A-Za-z ]+): (.*)$", l)
+            for ln in sec:
+                m = re.match(r"^([A-Za-z ]+): (.*)$", ln)
                 if m:
                     key, val = m.group(1), _SUFFIX_RE.sub("", m.group(2)).strip()
                     if key == "Requires":
@@ -520,26 +520,26 @@ def parse_game_item(text: str) -> Item | None:
                         it.properties[key] = val
                     elif key in _PROP_KEYS | {"Quality", "Item Class"}:
                         it.properties[key] = val
-                elif _looks_like_tags_line(l, is_gem=is_gem):
-                    it.tags.extend(p.strip() for p in l.split(",") if p.strip())
+                elif _looks_like_tags_line(ln, is_gem=is_gem):
+                    it.tags.extend(p.strip() for p in ln.split(",") if p.strip())
             continue
         if it.rarity in ("Unique", "Relic") and it.explicits and _is_flavour_section(sec):
             it.description.extend(sec)
             continue
-        for l in sec:
-            if l.startswith("{"):
+        for ln in sec:
+            if ln.startswith("{"):
                 continue  # Ctrl+Alt+C affix headers
-            if l == "Corrupted":
+            if ln == "Corrupted":
                 it.corrupted = True
                 continue
-            if l == "Unidentified":
+            if ln == "Unidentified":
                 it.unidentified = True
                 continue
-            if l.lower().startswith(_INSTRUCTION_PREFIXES):
-                it.description.append(l)
+            if ln.lower().startswith(_INSTRUCTION_PREFIXES):
+                it.description.append(ln)
                 continue
-            tag = _SUFFIX_RE.search(l)
-            clean = _clean_mod(_SUFFIX_RE.sub("", l))
+            tag = _SUFFIX_RE.search(ln)
+            clean = _clean_mod(_SUFFIX_RE.sub("", ln))
             if not clean:
                 continue
             if tag and tag.group(1) in ("implicit", "enchant", "rune"):

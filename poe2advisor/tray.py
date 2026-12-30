@@ -1,10 +1,13 @@
 """Windows System Tray integration (WinForms NotifyIcon) and Run-at-Startup registry helpers."""
 from __future__ import annotations
 
+import logging
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
+
+log = logging.getLogger(__name__)
 
 RUN_REG_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_VALUE_NAME = "PoE2Advisor"
@@ -15,8 +18,8 @@ def _safe_call(cb: Callable[[], None] | None) -> None:
         return
     try:
         cb()
-    except Exception:
-        pass
+    except Exception as exc:
+        log.warning("Tray callback failed: %s", exc)
 
 
 def startup_command(
@@ -47,7 +50,8 @@ def get_start_with_windows(winreg_mod=None) -> bool:
             return bool(val)
     except OSError:
         return False
-    except Exception:
+    except Exception as exc:
+        log.debug("Failed to read startup registry value: %s", exc)
         return False
 
 
@@ -72,7 +76,8 @@ def set_start_with_windows(enabled: bool, command: str | None = None, winreg_mod
         except FileNotFoundError:
             pass
         return True
-    except Exception:
+    except Exception as exc:
+        log.warning("Failed to update startup registry value: %s", exc)
         return False
 
 
@@ -129,7 +134,8 @@ class SystemTray:
             else:
                 fn()
             return True
-        except Exception:
+        except Exception as exc:
+            log.debug("Tray UI invoke failed: %s", exc)
             return False
 
     def _dispatch(self, key: str) -> None:
@@ -157,8 +163,8 @@ class SystemTray:
             mi_toggle = WinForms.ToolStripMenuItem(labels["toggle_window"])
             try:
                 mi_toggle.Font = Font(mi_toggle.Font, FontStyle.Bold)
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("Failed to bold tray menu item: %s", exc)
             mi_watch = WinForms.ToolStripMenuItem(labels["watch_clipboard"])
             mi_watch.Checked = bool(state.get("watch_clipboard", True))
             mi_overlay = WinForms.ToolStripMenuItem(labels["show_popup"])
@@ -167,11 +173,20 @@ class SystemTray:
             mi_price.Checked = bool(state.get("auto_price_check", False))
             mi_exit = WinForms.ToolStripMenuItem(labels["exit"])
 
-            h_toggle = lambda _s, _e: self._dispatch("toggle_window")
-            h_watch = lambda _s, _e: self._dispatch("toggle_watch")
-            h_overlay = lambda _s, _e: self._dispatch("toggle_overlay")
-            h_price = lambda _s, _e: self._dispatch("toggle_auto_price")
-            h_exit = lambda _s, _e: self._dispatch("exit")
+            def h_toggle(_s, _e):
+                self._dispatch("toggle_window")
+
+            def h_watch(_s, _e):
+                self._dispatch("toggle_watch")
+
+            def h_overlay(_s, _e):
+                self._dispatch("toggle_overlay")
+
+            def h_price(_s, _e):
+                self._dispatch("toggle_auto_price")
+
+            def h_exit(_s, _e):
+                self._dispatch("exit")
 
             mi_toggle.Click += h_toggle
             mi_watch.Click += h_watch
@@ -218,7 +233,8 @@ class SystemTray:
 
         try:
             self._invoke(_create)
-        except Exception:
+        except Exception as exc:
+            log.warning("Failed to start SystemTray: %s", exc)
             return False
         return ok
 
@@ -277,22 +293,22 @@ class SystemTray:
             if ni is not None:
                 try:
                     ni.Visible = False
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log.debug("Tray icon hide failed: %s", exc)
                 try:
                     ni.Dispose()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log.debug("Tray icon dispose failed: %s", exc)
             if menu is not None:
                 try:
                     menu.Dispose()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log.debug("Tray menu dispose failed: %s", exc)
             if icon_obj is not None:
                 try:
                     icon_obj.Dispose()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log.debug("Tray Icon dispose failed: %s", exc)
 
         try:
             self._invoke(_dispose)

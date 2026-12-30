@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 import urllib.parse
@@ -9,6 +10,8 @@ import urllib.parse
 import requests
 
 from . import config
+
+log = logging.getLogger(__name__)
 
 CACHE_TTL = 1800  # 30 minutes
 POE2SCOUT_URL = "https://api.poe2scout.com/poe2/Leagues/{league}/Items"
@@ -89,7 +92,8 @@ def _fetch_poe2scout(league: str) -> dict | None:
             "divine_ex": divine_ex,
             "items": index,
         }
-    except Exception:
+    except Exception as exc:
+        log.warning("poe2scout fetch failed for %s: %s", league, exc)
         return None
 
 
@@ -159,7 +163,8 @@ def _fetch_poe_ninja(league: str) -> dict | None:
             merged.update(part)
             if div > 0:
                 divine_ex = div
-        except Exception:
+        except Exception as exc:
+            log.warning("poe.ninja fetch failed for %s/%s: %s", league, cat, exc)
             continue
     if not merged:
         return None
@@ -192,16 +197,16 @@ def load_rates(league: str) -> dict | None:
             ):
                 _MEM_CACHE[slug] = disk
                 return disk
-        except Exception:
-            pass
+        except Exception as exc:
+            log.warning("Failed to read economy cache %s: %s", path, exc)
 
     fresh = _fetch_poe2scout(lg) or _fetch_poe_ninja(lg)
     if fresh:
         _MEM_CACHE[slug] = fresh
         try:
             config.atomic_write_text(path, json.dumps(fresh, ensure_ascii=False))
-        except Exception:
-            pass
+        except Exception as exc:
+            log.warning("Failed to write economy cache %s: %s", path, exc)
         return fresh
     return None
 

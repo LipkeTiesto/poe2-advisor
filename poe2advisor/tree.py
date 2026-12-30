@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
 import time
@@ -11,6 +12,8 @@ from dataclasses import dataclass, field, replace
 import requests
 
 from .config import USER_AGENT, atomic_write_text, cache_dir
+
+log = logging.getLogger(__name__)
 
 RAW = "https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/dev/src/TreeData/{ver}/tree.json"
 FALLBACK_VERSIONS = ["1_0", "0_5", "0_4", "0_3"]
@@ -34,7 +37,7 @@ CLASS_ASCENDANCIES: dict[str, tuple[str, ...]] = {
 _PLACEHOLDER_CLASS_NAMES = {"", "exile", "none", "unknown", "-", "—"}
 
 
-def _build_class_maps(tree: "Tree | None" = None) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
+def _build_class_maps(tree: Tree | None = None) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
     class_canon: dict[str, str] = {}
     asc_canon: dict[str, str] = {}
     asc_to_class: dict[str, str] = {}
@@ -67,7 +70,7 @@ def _build_class_maps(tree: "Tree | None" = None) -> tuple[dict[str, str], dict[
 def normalize_class_ascendancy(
     class_name: str = "",
     ascendancy: str = "",
-    tree: "Tree | None" = None,
+    tree: Tree | None = None,
     nodes: list[int] | None = None,
 ) -> tuple[str, str]:
     """Return canonical (class_name, ascendancy), handling ascendancy-in-class from Client.txt/OAuth/screenshots."""
@@ -1098,7 +1101,7 @@ class Tree:
             "chaos", "fire", "cold", "lightning", "critical", "chance",
             "health", "life", "mana", "spirit", "block", "leech", "bleed",
             "poison", "ignite", "chill", "freeze", "shock", "power", "focus",
-            "mastery", "weapon", "skill", "skills", "bonus", "power", "range",
+            "mastery", "weapon", "skill", "skills", "bonus", "range",
         }
         cand_map: dict[str, tuple[Node, int | None, str]] = {}
         for n in self.nodes.values():
@@ -1551,7 +1554,8 @@ def load(version: str = "", force_refresh: bool = False, allow_network: bool = T
                 is_stale = (time.time() - path.stat().st_mtime) >= CACHE_TTL
                 if not force_refresh and (not is_stale or not allow_network):
                     data = json.loads(path.read_text(encoding="utf-8"))
-            except Exception:
+            except Exception as exc:
+                log.warning("Failed to read cached tree %s: %s", path, exc)
                 data = None
         if data is None and allow_network:
             try:
@@ -1559,12 +1563,14 @@ def load(version: str = "", force_refresh: bool = False, allow_network: bool = T
                 if r.status_code == 200:
                     data = r.json()
                     atomic_write_text(path, json.dumps(data))
-            except Exception:
+            except Exception as exc:
+                log.warning("Failed to download passive tree %s: %s", ver, exc)
                 data = None
         if data is None and path.exists():
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
-            except Exception:
+            except Exception as exc:
+                log.warning("Failed to read fallback cached tree %s: %s", path, exc)
                 data = None
         if data is None:
             continue

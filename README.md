@@ -1,10 +1,10 @@
-# PoE2 Advisor v0.7.3
+# PoE2 Advisor v0.8.0
 
-A Windows desktop companion (dark UI built on WebView2, English & Ukrainian) for **Path of Exile 2**. Press `Ctrl+C` on any item or gem in-game to see what it is, where to use it, and how it compares to your equipped gear without stealing focus — plus live market Price Check, cached economy rates, interactive Passive Skill Tree with manual node editing, PoE2 Trade search links, streaming AI build advice with upgrade goals, multi-character profiles, system tray, local global hotkeys, overlay customization, and one-click in-app updates.
+A Windows desktop companion (dark UI built on WebView2, English & Ukrainian) for **Path of Exile 2**. Press `Ctrl+C` on any item or gem in-game to see what it is, where to use it, and how it compares to your equipped gear without stealing focus — plus live market Price Check, cached economy rates, interactive Passive Skill Tree with manual node editing, PoE2 Trade search links, streaming AI build advice with upgrade goals, multi-character profiles with secret-free backup/restore, rotating diagnostics logs, system tray, local global hotkeys, overlay customization, and one-click in-app updates.
 
 ## Getting Started
 
-1. Download **`PoE2Advisor-Setup-v0.7.3.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
+1. Download **`PoE2Advisor-Setup-v0.8.0.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
 2. Run it (**Next → Install → Finish**) — per-user install (`%LOCALAPPDATA%\Programs\PoE2Advisor`) with no Python or administrator rights required. The wizard supports English and Ukrainian, creates Start Menu and optional Desktop shortcuts, and supports clean in-place upgrades and standard Windows uninstall.
 
 Settings, encrypted API keys, and character profiles are stored locally in `%APPDATA%\PoE2Advisor\`.
@@ -16,6 +16,12 @@ See the **[Full Installation & Setup Guide](docs/INSTALL.md)** for Windows Smart
 | Overview & Goals | Item Compare & Price Check |
 | --- | --- |
 | ![PoE2 Advisor Overview](docs/screenshots/overview.png) | ![PoE2 Advisor Compare and Price Check](docs/screenshots/compare.png) |
+
+## What's New in v0.8
+
+- **Rotating Diagnostics Logs:** logs are written to `%APPDATA%\PoE2Advisor\logs\app.log` with automatic rotation, secret redaction (`API keys`, `DPAPI` blobs, `Bearer`/OAuth tokens), uncaught exception hooks, and an **Open logs folder** button in **Settings**.
+- **Secret-Free Profile Export / Import:** export a single character profile (`.json`) or back up all profiles (`.zip`) from **Settings → Backup & Diagnostics** — strictly excluding API keys and OAuth tokens, and always importing as fresh profile(s) without overwriting existing data.
+- **Modular Architecture & Quality Gates:** split the backend `Bridge` into cohesive services (`poe2advisor/services/`), modularized the frontend into ES modules (`poe2advisor/web/js/`), extracted bilingual explainer databases to JSON (`poe2advisor/data/`), split unit tests by module, and added `ruff` linting to CI.
 
 ## What's New in v0.7
 
@@ -91,7 +97,7 @@ Run tests and smoke test:
 
 - Releases publish **`PoE2Advisor-Setup-vX.Y.Z.exe`** and **`SHA256SUMS.txt`**, built automatically from source by GitHub Actions. Verify locally in PowerShell (the in-app updater also verifies SHA-256 automatically):
   ```powershell
-  Get-FileHash PoE2Advisor-Setup-v0.7.3.exe -Algorithm SHA256
+  Get-FileHash PoE2Advisor-Setup-v0.8.0.exe -Algorithm SHA256
   ```
 - Because the installer is currently unsigned, Windows SmartScreen may show a warning on first launch (**More info → Run anyway**). You can also build it from source with `.\build_installer.ps1`.
 - API keys and OAuth tokens are encrypted locally via Windows DPAPI in `%APPDATA%\PoE2Advisor\config.json` and are only sent directly to your configured AI provider or Path of Exile API endpoints.

@@ -87,9 +87,12 @@ jobs:
           $setup = Get-Item "dist\installer\PoE2Advisor-Setup-v*.exe" | Select-Object -First 1
           foreach ($f in @((Get-Item "dist\PoE2Advisor\PoE2Advisor.exe"), $setup)) {
             $vi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($f.FullName)
-            Write-Host "$($f.Name): ProductName='$($vi.ProductName)' FileVersion='$($vi.FileVersion)' CompanyName='$($vi.CompanyName)'"
-            if ($vi.ProductName -ne "PoE2 Advisor") { throw "Unexpected ProductName on $($f.Name): '$($vi.ProductName)'" }
-            if (-not $vi.FileVersion.StartsWith($ver)) { throw "Unexpected FileVersion on $($f.Name): '$($vi.FileVersion)' (expected prefix '$ver')" }
+            $prod = "$($vi.ProductName)".Trim()
+            $fver = "$($vi.FileVersion)".Trim()
+            $comp = "$($vi.CompanyName)".Trim()
+            Write-Host "$($f.Name): ProductName='$prod' FileVersion='$fver' CompanyName='$comp'"
+            if ($prod -ne "PoE2 Advisor") { throw "Unexpected ProductName on $($f.Name): '$prod'" }
+            if (-not $fver.StartsWith($ver)) { throw "Unexpected FileVersion on $($f.Name): '$fver' (expected prefix '$ver')" }
           }
       - name: Test silent install, smoke-test, and uninstall
         shell: pwsh

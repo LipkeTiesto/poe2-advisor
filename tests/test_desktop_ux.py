@@ -1,6 +1,7 @@
 """Tests for clipboard, Client.txt, tray, hotkeys, popup overlay, and single-instance mutex."""
 from __future__ import annotations
 
+import sys
 import tempfile
 import threading
 import unittest
@@ -167,6 +168,7 @@ class TestDesktopUx(unittest.TestCase):
             w._run()
         self.assertEqual(seen, ["item", "item"])  # the double write at 10.2 is one Ctrl+C
 
+    @unittest.skipUnless(sys.platform == "win32", "needs a Windows desktop")
     def test_toast_survives_bad_payload_and_stops_its_thread(self):
         import time
 

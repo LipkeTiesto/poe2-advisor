@@ -80,7 +80,7 @@ class TestStorageProfiles(unittest.TestCase):
                 self.assertNotIn("api_keys", ser)
                 self.assertTrue(ser["api_keys_configured"]["gemini"])
                 self.assertNotIn("AIzaSecret123456", ser["api_keys_masked"]["gemini"])
-                self.assertEqual(ser["version"], "0.8.1")
+                self.assertEqual(ser["version"], "1.0.0")
 
                 # Blank string preserves existing key
                 br.save_settings({"api_keys": {"gemini": ""}})

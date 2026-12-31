@@ -183,7 +183,7 @@ class TestMsixBuildScriptsAndManifest(unittest.TestCase):
         filled = (
             raw.replace("{{IDENTITY_NAME}}", "LipkeTiesto.PoE2Advisor")
             .replace("{{PUBLISHER}}", "CN=00000000-0000-0000-0000-000000000000")
-            .replace("{{VERSION_4}}", "0.8.1.0")
+            .replace("{{VERSION_4}}", "1.0.0.0")
             .replace("{{DISPLAY_NAME}}", "PoE2 Advisor")
             .replace("{{PUBLISHER_DISPLAY_NAME}}", "LipkeTiesto")
         )
@@ -200,6 +200,9 @@ class TestMsixBuildScriptsAndManifest(unittest.TestCase):
 
         for rel in re.findall(r"Assets\\([A-Za-z0-9._-]+\.png)", filled):
             self.assertIn(rel, assets_mod.REQUIRED_ASSETS, f"Manifest references missing asset {rel}")
+
+        build_ps1 = (REPO_ROOT / "build_msix.ps1").read_text(encoding="utf-8")
+        self.assertIn("-lt 1", build_ps1)
 
 
 if __name__ == "__main__":

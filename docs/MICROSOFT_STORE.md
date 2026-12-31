@@ -6,7 +6,7 @@ Publishing the MSIX package to **Microsoft Store** removes Windows SmartScreen *
 
 ## 1. Create a Free Individual Developer Account
 
-1. Sign up for an individual Microsoft Store developer account at [Microsoft Partner Center](https://partner.microsoft.com/dashboard/apps-and-games/overview) (individual developer registration is free in supported regions).
+1. Sign up for an individual Microsoft Store developer account at [Microsoft Store Developer](https://storedeveloper.microsoft.com/) (this is the required entry point for the free individual developer onboarding flow in supported regions).
 2. Create a new app under **Apps and games → New product → MSIX or PWA app** and reserve the name **`PoE2 Advisor`**.
 
 ## 2. Copy Product Identity Values to GitHub
@@ -20,14 +20,14 @@ In Partner Center, open **Product management → Product Identity** and copy the
 | `MSIX_PUBLISHER_DISPLAY_NAME` | `Package/Properties/PublisherDisplayName` | `LipkeTiesto` |
 | `MSIX_DISPLAY_NAME` *(optional)* | Display name | `PoE2 Advisor` |
 
-> **Important:** `PublisherDisplayName` and `Publisher` must match Partner Center character-for-character or upload validation will fail.
+> **Important:** `PublisherDisplayName` and `Publisher` must match Partner Center character-for-character or upload validation will fail. Microsoft Store also requires MSIX package version `Major >= 1` with the fourth segment set to `0` (e.g., `1.0.0.0`), enforced by `build_msix.ps1`.
 
 ## 3. Download the Store-Ready Unsigned `.msix`
 
 Every tagged release run (`.github/workflows/release.yml`) automatically builds and attests an unsigned Store-ready package:
 
 1. Open the latest successful **Release** workflow run on GitHub Actions.
-2. Download the **`msix-store-package`** artifact (contains `PoE2Advisor-vX.Y.Z-x64.msix`, retained for 90 days).
+2. Download the **`msix-store-package`** artifact (GitHub downloads artifacts as a `.zip` retained for 90 days) and **extract the archive** to get `PoE2Advisor-vX.Y.Z-x64.msix`.
 3. In Partner Center, start a submission → **Packages** → upload `PoE2Advisor-vX.Y.Z-x64.msix`.
    - Do **not** self-sign packages uploaded to Partner Center — Microsoft signs them during certification.
    - Note that we intentionally keep the `.msix` out of public GitHub Release assets because Windows App Installer rejects unsigned `.msix` files.

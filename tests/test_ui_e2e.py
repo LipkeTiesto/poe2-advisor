@@ -138,12 +138,12 @@ class TestWebUIE2E(unittest.TestCase):
                             page.evaluate(f"window.onAppEvent && window.onAppEvent({payload});")
 
                         # 1. Version badge + update pill opens Settings update box + check/progress UI
-                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v0.8.1")
+                        self.assertEqual(page.locator("#app-ver").inner_text().strip(), "v1.0.0")
                         self.assertTrue(page.locator("#btn-update-pill").is_hidden())
                         emit("update_available", {
                             "available": True,
                             "latest": "v9.9.9",
-                            "current": "0.8.1",
+                            "current": "1.0.0",
                             "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v9.9.9",
                             "notes": "Updater release notes",
                             "is_installer": True,
@@ -160,7 +160,7 @@ class TestWebUIE2E(unittest.TestCase):
                             "update_info": {
                                 "available": True,
                                 "latest": "v9.9.9",
-                                "current": "0.8.1",
+                                "current": "1.0.0",
                                 "url": "https://github.com/LipkeTiesto/poe2-advisor/releases/tag/v9.9.9",
                                 "is_installer": True,
                             },

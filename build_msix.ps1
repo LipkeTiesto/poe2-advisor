@@ -23,6 +23,9 @@ $ver = $Version.TrimStart("v", "V")
 if ($ver -match '^(\d+)\.(\d+)\.(\d+)(?:\.\d+)?$') {
     $ver3 = "$($Matches[1]).$($Matches[2]).$($Matches[3])"
     $ver4 = "$ver3.0"
+    if ([int]$Matches[1] -lt 1) {
+        throw "Microsoft Store MSIX major version cannot be 0 (got '$ver4'). Bump app version to >= 1.0.0."
+    }
 } else {
     throw "Invalid version format: '$Version' (expected X.Y.Z)"
 }
@@ -90,12 +93,12 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $manifestTpl = Get-Content "installer\msix\AppxManifest.template.xml" -Raw -Encoding UTF8
-$manifestXml = $manifestTpl `
-    -replace '\{\{IDENTITY_NAME\}\}', [System.Security.SecurityElement]::Escape($IdentityName) `
-    -replace '\{\{PUBLISHER\}\}', [System.Security.SecurityElement]::Escape($Publisher) `
-    -replace '\{\{VERSION_4\}\}', [System.Security.SecurityElement]::Escape($ver4) `
-    -replace '\{\{DISPLAY_NAME\}\}', [System.Security.SecurityElement]::Escape($DisplayName) `
-    -replace '\{\{PUBLISHER_DISPLAY_NAME\}\}', [System.Security.SecurityElement]::Escape($PublisherDisplayName)
+$manifestXml = $manifestTpl.
+    Replace("{{IDENTITY_NAME}}", [System.Security.SecurityElement]::Escape($IdentityName)).
+    Replace("{{PUBLISHER}}", [System.Security.SecurityElement]::Escape($Publisher)).
+    Replace("{{VERSION_4}}", [System.Security.SecurityElement]::Escape($ver4)).
+    Replace("{{DISPLAY_NAME}}", [System.Security.SecurityElement]::Escape($DisplayName)).
+    Replace("{{PUBLISHER_DISPLAY_NAME}}", [System.Security.SecurityElement]::Escape($PublisherDisplayName))
 
 $manifestPath = Join-Path $stageDir "AppxManifest.xml"
 [System.IO.File]::WriteAllText($manifestPath, $manifestXml, (New-Object System.Text.UTF8Encoding($false)))

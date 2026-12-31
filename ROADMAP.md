@@ -1,6 +1,6 @@
 # PoE2 Advisor Roadmap
 
-**Current release:** `v0.8.1` (2026-12-30)  
+**Current release:** `v1.0.0` (2026-12-31)  
 **Platform:** Windows 10/11 desktop companion (Python 3.12 + WebView2 / `pywebview`, Inno Setup installer & Microsoft Store MSIX)  
 **CI & Tests:** 104 unit tests (modular `tests/test_*.py`) + Playwright E2E UI test (`tests/test_ui_e2e.py`, Linux CI) + `ruff` lint + PE metadata, MSIX package & silent installer verification (`.github/workflows/ci.yml`, `release.yml`).
 
@@ -14,13 +14,13 @@
 
 ## Upcoming Milestones
 
-### `v0.9.0` → `v1.0.0` — Trusted Windows Distribution
+### Post-`v1.0.0` — Microsoft Store Publication & `winget`
 
-Focus: removing SmartScreen friction and enabling package-manager installs.
+Focus: completing Microsoft Store review and enabling package-manager installs.
 
 - [ ] **Distribution**
-  - Complete Microsoft Partner Center submission for the `msix-store-package` artifact (`docs/MICROSOFT_STORE.md`) so Microsoft signs the Store MSIX package automatically and removes Windows SmartScreen warnings.
-  - Set GitHub repository variables `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER`, and `MSIX_PUBLISHER_DISPLAY_NAME` from Partner Center.
+  - Complete Microsoft Partner Center submission for the `v1.0.0` `msix-store-package` artifact (`docs/MICROSOFT_STORE.md`) so Microsoft signs the Store MSIX package automatically and removes Windows SmartScreen warnings.
+  - [x] Set GitHub repository variables `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER`, `MSIX_PUBLISHER_DISPLAY_NAME`, and `MSIX_DISPLAY_NAME` from Partner Center.
   - Verify `winget` (`msstore` source) availability after Store publication (and optionally add standalone manifest if desired).
 
 ---
@@ -35,6 +35,13 @@ Focus: removing SmartScreen friction and enabling package-manager installs.
 ---
 
 ## Completed Milestones
+
+### `v1.0.0` (2026-12-31)
+
+Microsoft Store-ready `1.0.0.0` MSIX identity and versioning.
+
+- [x] **Partner Center MSIX identity wired into CI/Release** — Configured `MSIX_IDENTITY_NAME` (`LipkeTiesto.PoE2Advisor`), `MSIX_PUBLISHER`, `MSIX_PUBLISHER_DISPLAY_NAME`, and `MSIX_DISPLAY_NAME` as GitHub repository variables, and switched `build_msix.ps1` template substitution from regex `-replace` to literal `.Replace()`.
+- [x] **Enforced Microsoft Store `Major >= 1` MSIX versioning** — Added a fail-fast check in `build_msix.ps1` rejecting `0.x.y.0` versions (which Microsoft Store rejects), bumped the app/installer/MSIX version to `1.0.0` / `1.0.0.0`, and updated [docs/MICROSOFT_STORE.md](docs/MICROSOFT_STORE.md) with the `storedeveloper.microsoft.com` free onboarding URL and `.zip` artifact extraction note.
 
 ### `v0.8.1` (2026-12-30)
 

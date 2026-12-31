@@ -1,10 +1,10 @@
-# PoE2 Advisor v0.8.1
+# PoE2 Advisor v1.0.0
 
 A Windows desktop companion (dark UI built on WebView2, English & Ukrainian) for **Path of Exile 2**. Press `Ctrl+C` on any item or gem in-game to see what it is, where to use it, and how it compares to your equipped gear without stealing focus — plus live market Price Check, cached economy rates, interactive Passive Skill Tree with manual node editing, PoE2 Trade search links, streaming AI build advice with upgrade goals, multi-character profiles with secret-free backup/restore, rotating diagnostics logs, system tray, local global hotkeys, overlay customization, and one-click in-app updates.
 
 ## Getting Started
 
-1. Download **`PoE2Advisor-Setup-v0.8.1.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
+1. Download **`PoE2Advisor-Setup-v1.0.0.exe`** from [GitHub Releases](https://github.com/LipkeTiesto/poe2-advisor/releases/latest).
 2. Run it (**Next → Install → Finish**) — per-user install (`%LOCALAPPDATA%\Programs\PoE2Advisor`) with no Python or administrator rights required. The wizard supports English and Ukrainian, creates Start Menu and optional Desktop shortcuts, and supports clean in-place upgrades and standard Windows uninstall.
 
 Settings, encrypted API keys, and character profiles are stored locally in `%APPDATA%\PoE2Advisor\` (or `%LOCALAPPDATA%\Packages\<PackageFamilyName>\LocalState\PoE2Advisor\` for the Microsoft Store MSIX edition).
@@ -16,6 +16,10 @@ See the **[Full Installation & Setup Guide](docs/INSTALL.md)** for Windows Smart
 | Overview & Goals | Item Compare & Price Check |
 | --- | --- |
 | ![PoE2 Advisor Overview](docs/screenshots/overview.png) | ![PoE2 Advisor Compare and Price Check](docs/screenshots/compare.png) |
+
+## What's New in v1.0
+
+- **Microsoft Store-Ready MSIX Identity & Versioning (`v1.0.0`):** wired the Partner Center Product Identity (`LipkeTiesto.PoE2Advisor`) into GitHub Actions release builds, enforced Store-compliant `Major >= 1` MSIX versioning (`1.0.0.0`) in `build_msix.ps1`, switched manifest token replacement to literal `.Replace()`, and updated [docs/MICROSOFT_STORE.md](docs/MICROSOFT_STORE.md) with the free onboarding URL (`storedeveloper.microsoft.com`) and artifact extraction notes.
 
 ## What's New in v0.8
 
@@ -98,8 +102,8 @@ Run tests and smoke test:
 
 - Releases publish **`PoE2Advisor-Setup-vX.Y.Z.exe`** and **`SHA256SUMS.txt`**, built automatically from source by GitHub Actions with SLSA build provenance attestations. Verify locally in PowerShell (the in-app updater also verifies SHA-256 automatically):
   ```powershell
-  Get-FileHash PoE2Advisor-Setup-v0.8.1.exe -Algorithm SHA256
-  gh attestation verify PoE2Advisor-Setup-v0.8.1.exe --repo LipkeTiesto/poe2-advisor
+  Get-FileHash PoE2Advisor-Setup-v1.0.0.exe -Algorithm SHA256
+  gh attestation verify PoE2Advisor-Setup-v1.0.0.exe --repo LipkeTiesto/poe2-advisor
   ```
 - Because the standalone GitHub installer is currently unsigned, Windows SmartScreen may show a warning on first launch (**More info → Run anyway**). The repository also builds a Microsoft Store-ready MSIX package (see [docs/MICROSOFT_STORE.md](docs/MICROSOFT_STORE.md)), which Microsoft signs automatically upon Store publication to eliminate SmartScreen warnings.
 - See [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md) for data handling and vulnerability reporting.
